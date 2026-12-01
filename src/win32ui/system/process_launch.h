@@ -22,6 +22,8 @@ DWORD LaunchElevated(HWND owner, const std::wstring& exe, const std::wstring& ar
 DWORD LaunchAsSystem(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error);
 DWORD LaunchAsTrustedInstaller(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error);
 DWORD LaunchAsShellUser(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error);
+DWORD ImpersonateSystem();
+DWORD ImpersonateTrustedInstaller();
 
 // with its id it names the process even after the id is reused
 ULONGLONG ProcessCreationTime(DWORD process_id);

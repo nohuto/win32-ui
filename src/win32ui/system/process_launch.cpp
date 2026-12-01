@@ -170,37 +170,63 @@ bool LaunchWithToken(HANDLE token, const std::wstring& exe, const std::wstring& 
     return true;
 }
 
-// SeDebugPrivilege on a thread token copy, then SYSTEM impersonation for the service and session
-bool LaunchElevatedToken(const std::wstring& exe, const std::wstring& arguments, const wchar_t* service_name)
+// SeDebugPrivilege on a thread token copy, then SYSTEM impersonation for the service, source is the service/SYSTEM token
+bool OpenSourceToken(DWORD session_id, const wchar_t* service_name, UniqueHandle* source_token)
 {
     UniqueHandle current_token;
     UniqueHandle current_impersonation;
-    UniqueHandle system_token;
     UniqueHandle system_impersonation;
-    UniqueHandle source_token;
-    UniqueHandle target_token;
-    DWORD session_id = 0;
     if (!OpenProcessToken(GetCurrentProcess(), MAXIMUM_ALLOWED, current_token.put()) ||
         !DuplicateTokenEx(current_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, current_impersonation.put()) ||
-        !EnablePrivilege(current_impersonation.get(), SE_DEBUG_NAME) || !SetThreadToken(nullptr, current_impersonation.get()) ||
-        !ProcessIdToSessionId(GetCurrentProcessId(), &session_id))
+        !EnablePrivilege(current_impersonation.get(), SE_DEBUG_NAME) || !SetThreadToken(nullptr, current_impersonation.get()))
     {
         return false;
     }
-    if (!OpenSystemToken(session_id, system_token.put()) ||
-        !DuplicateTokenEx(system_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, system_impersonation.put()) ||
+    if (!OpenSystemToken(session_id, source_token->put()) ||
+        !DuplicateTokenEx(source_token->get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, system_impersonation.put()) ||
         !EnableAllPrivileges(system_impersonation.get()) || !SetThreadToken(nullptr, system_impersonation.get()))
     {
         return false;
     }
-    if (service_name && !OpenServiceProcessToken(service_name, source_token.put()))
-    {
-        return false;
-    }
+    return !service_name || OpenServiceProcessToken(service_name, source_token->put());
+}
+
+bool LaunchElevatedToken(const std::wstring& exe, const std::wstring& arguments, const wchar_t* service_name)
+{
+    UniqueHandle source_token;
+    UniqueHandle target_token;
+    DWORD session_id = 0;
     // primary token joins this session before the UI starts
-    return DuplicateTokenEx(service_name ? source_token.get() : system_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) &&
+    return ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && OpenSourceToken(session_id, service_name, &source_token) &&
+           DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) &&
            SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) && EnableAllPrivileges(target_token.get()) &&
            LaunchWithToken(target_token.get(), exe, arguments, true);
+}
+
+DWORD Impersonate(const wchar_t* service_name)
+{
+    DWORD error = ERROR_SUCCESS;
+    try
+    {
+        UniqueHandle source_token;
+        UniqueHandle impersonation;
+        DWORD session_id = 0;
+        if (!ProcessIdToSessionId(GetCurrentProcessId(), &session_id) || !OpenSourceToken(session_id, service_name, &source_token) ||
+            !DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, impersonation.put()) ||
+            !EnableAllPrivileges(impersonation.get()) || !SetThreadToken(nullptr, impersonation.get()))
+        {
+            error = LastError();
+        }
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    if (error != ERROR_SUCCESS)
+    {
+        RevertToSelf();
+    }
+    return error;
 }
 
 DWORD LaunchImpersonated(const std::wstring& exe, const std::wstring& arguments, const wchar_t* service_name, DWORD* restore_error)
@@ -315,6 +341,16 @@ DWORD LaunchAsSystem(const std::wstring& exe, const std::wstring& arguments, DWO
 DWORD LaunchAsTrustedInstaller(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error)
 {
     return LaunchImpersonated(exe, arguments, L"TrustedInstaller", restore_error);
+}
+
+DWORD ImpersonateSystem()
+{
+    return Impersonate(nullptr);
+}
+
+DWORD ImpersonateTrustedInstaller()
+{
+    return Impersonate(L"TrustedInstaller");
 }
 
 DWORD LaunchAsShellUser(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error)
