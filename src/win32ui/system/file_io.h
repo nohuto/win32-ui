@@ -15,10 +15,10 @@ namespace win32ui
 
 enum class TextEncoding
 {
-    utf8,
-    utf8_bom,
-    utf16,
-    ansi,
+    kUtf8,
+    kUtf8Bom,
+    kUtf16,
+    kAnsi,
 };
 
 DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint64_t max_bytes);
@@ -32,6 +32,6 @@ DWORD CreateTempFolder(std::wstring_view prefix, std::wstring* path);
 // waits briefly while another process holds path
 DWORD WriteFileAtomic(const wchar_t* path, std::string_view bytes);
 // unpaired surrogates give ERROR_NO_UNICODE_TRANSLATION in UTF-8, ansi isnt written
-DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncoding encoding = TextEncoding::utf8);
+DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncoding encoding = TextEncoding::kUtf8);
 
 }

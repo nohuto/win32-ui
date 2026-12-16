@@ -306,9 +306,9 @@ std::wstring FormatDateTimeWith(const SYSTEMTIME& time, const wchar_t* date_patt
     return clock ? *date + L' ' + *clock : std::wstring();
 }
 
-std::wstring FormatDateTime(const SYSTEMTIME& time, bool with_seconds)
+std::wstring FormatDateTime(const SYSTEMTIME& time)
 {
-    return FormatDateTimeWith(time, nullptr, TimePattern(with_seconds).c_str());
+    return FormatDateTimeWith(time, nullptr, TimePattern(true).c_str());
 }
 
 std::wstring DateTimePattern()
@@ -360,7 +360,7 @@ bool LocalToFileTime(const SYSTEMTIME& local, FILETIME* utc) noexcept
 std::wstring FormatFileTime(const FILETIME& utc, bool with_seconds)
 {
     SYSTEMTIME local = {};
-    return FileTimeToLocal(utc, &local) ? FormatDateTime(local, with_seconds) : std::wstring();
+    return FileTimeToLocal(utc, &local) ? FormatDateTimeWith(local, nullptr, TimePattern(with_seconds).c_str()) : std::wstring();
 }
 
 }

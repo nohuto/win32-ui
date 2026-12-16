@@ -18,9 +18,9 @@ namespace win32ui
 
 enum class TextRole
 {
-    normal,
-    error,
-    disabled,
+    kNormal,
+    kError,
+    kDisabled,
 };
 
 void ApplyThemeToWindow(HWND window);

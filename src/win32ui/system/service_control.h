@@ -19,9 +19,9 @@ struct CloseServiceHandleFn
 };
 using UniqueService = UniqueNullable<SC_HANDLE, CloseServiceHandleFn>;
 
-bool QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
-bool WaitWhileServicePending(SC_HANDLE service, DWORD pending_state, SERVICE_STATUS_PROCESS* status);
+DWORD QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
+DWORD WaitWhileServicePending(SC_HANDLE service, DWORD pending_state, SERVICE_STATUS_PROCESS* status);
 // a service that stops instead of running gives its exit code
-bool StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
+DWORD StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
 
 }

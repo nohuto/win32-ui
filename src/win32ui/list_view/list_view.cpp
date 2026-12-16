@@ -674,7 +674,7 @@ void CopySelection(HWND list)
 void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)
 {
     POINT screen = {};
-    const int row = ContextMenuRow(list, lparam, &screen, true);
+    const int row = ContextMenuRow(list, lparam, &screen);
     // selection notification may close the list
     if (StateOf(list) != state)
     {
@@ -1982,7 +1982,7 @@ bool SelectOnlyListRow(HWND list, int row, bool ensure_visible)
     return true;
 }
 
-int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen, bool select_clicked)
+int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen)
 {
     *screen = {GET_X_LPARAM(screen_point), GET_Y_LPARAM(screen_point)};
     if (screen->x != -1 || screen->y != -1)
@@ -1992,7 +1992,7 @@ int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen, bool select_cl
         ScreenToClient(list, &hit.pt);
         const int row = ListView_HitTest(list, &hit);
         // mouse click selected the row already, a WM_CONTEXTMENU sent with a point did not
-        if (select_clicked && row >= 0 && !ListView_GetItemState(list, row, LVIS_SELECTED))
+        if (row >= 0 && !ListView_GetItemState(list, row, LVIS_SELECTED))
         {
             SelectOnlyListRow(list, row, false);
         }

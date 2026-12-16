@@ -33,19 +33,19 @@ struct ThemeColors
 
 enum class ThemeMode
 {
-    system,
-    light,
-    dark,
-    custom,
+    kSystem,
+    kLight,
+    kDark,
+    kCustom,
 };
 
 enum class ThemeFill
 {
-    background,
-    panel,
-    surface,
-    field,
-    header,
+    kBackground,
+    kPanel,
+    kSurface,
+    kField,
+    kHeader,
 };
 
 const ThemeColors& BuiltInThemeColors(bool dark);

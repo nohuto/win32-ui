@@ -12,8 +12,8 @@ namespace win32ui
 
 enum class ConsoleStream
 {
-    output,
-    error
+    kOutput,
+    kError
 };
 
 DWORD WriteConsoleText(ConsoleStream stream, std::wstring_view text);

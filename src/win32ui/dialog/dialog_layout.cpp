@@ -89,10 +89,10 @@ LRESULT CALLBACK ThemedBorderProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM
 
 enum class Kind
 {
-    other,
-    button,
-    link,
-    label,
+    kOther,
+    kButton,
+    kLink,
+    kLabel,
 };
 
 struct Fit
@@ -100,7 +100,7 @@ struct Fit
     std::wstring text;
     HFONT font = nullptr;
     LONG_PTR style = 0;
-    Kind kind = Kind::other;
+    Kind kind = Kind::kOther;
     UINT dpi = 0;
     int width = 0;
     int line = 0;
@@ -117,7 +117,7 @@ bool SameClass(const wchar_t* class_name, const wchar_t* expected)
 int Measure(HWND control, Kind kind, LONG_PTR style, const std::wstring& text, HFONT font, int* line)
 {
     SIZE ideal = {};
-    if (kind == Kind::button)
+    if (kind == Kind::kButton)
     {
         const LONG_PTR type = style & BS_TYPEMASK;
         // buttons without text or an image report their current size as ideal
@@ -129,7 +129,7 @@ int Measure(HWND control, Kind kind, LONG_PTR style, const std::wstring& text, H
         const bool push = type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON;
         return ideal.cx + Scale(push ? 13 : 12, WindowDpi(control));
     }
-    if (kind == Kind::link)
+    if (kind == Kind::kLink)
     {
         SendMessageW(control, LM_GETIDEALSIZE, SHRT_MAX, reinterpret_cast<LPARAM>(&ideal));
         return ideal.cx;
@@ -253,11 +253,11 @@ int TextFitWidth(HWND control)
 {
     wchar_t class_name[16] = {};
     GetClassNameW(control, class_name, static_cast<int>(std::size(class_name)));
-    const Kind kind = SameClass(class_name, WC_BUTTONW)   ? Kind::button
-                      : SameClass(class_name, WC_LINK)    ? Kind::link
-                      : SameClass(class_name, WC_STATICW) ? Kind::label
-                                                          : Kind::other;
-    if (kind == Kind::other)
+    const Kind kind = SameClass(class_name, WC_BUTTONW)   ? Kind::kButton
+                      : SameClass(class_name, WC_LINK)    ? Kind::kLink
+                      : SameClass(class_name, WC_STATICW) ? Kind::kLabel
+                                                          : Kind::kOther;
+    if (kind == Kind::kOther)
     {
         return 0;
     }

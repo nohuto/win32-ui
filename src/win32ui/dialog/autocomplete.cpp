@@ -423,7 +423,7 @@ LRESULT CALLBACK PopupProc(HWND popup, UINT message, WPARAM wparam, LPARAM lpara
         {
             RECT rect = {};
             GetClientRect(popup, &rect);
-            FillRect(reinterpret_cast<HDC>(wparam), &rect, ThemeBrush(ThemeFill::surface));
+            FillRect(reinterpret_cast<HDC>(wparam), &rect, ThemeBrush(ThemeFill::kSurface));
             return TRUE;
         }
     default:
@@ -447,7 +447,7 @@ LRESULT CALLBACK SizeBoxProc(HWND box, UINT message, WPARAM wparam, LPARAM lpara
             HDC dc = BeginPaint(box, &ps);
             RECT rect = {};
             GetClientRect(box, &rect);
-            FillRect(dc, &rect, ThemeBrush(ThemeFill::surface));
+            FillRect(dc, &rect, ThemeBrush(ThemeFill::kSurface));
             if (HTHEME theme = OpenThemeData(box, VSCLASS_STATUS))
             {
                 SIZE grip = {};

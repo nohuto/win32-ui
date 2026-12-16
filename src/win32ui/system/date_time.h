@@ -21,7 +21,7 @@ constexpr FILETIME FileTimeFromTicks(uint64_t ticks) noexcept
     return {static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
 }
 
-std::wstring FormatDateTime(const SYSTEMTIME& time, bool with_seconds = false);
+std::wstring FormatDateTime(const SYSTEMTIME& time);
 std::wstring DateTimePattern();
 // daylight saving rule of that date, FileTimeToLocalFileTime applies the rule of today
 bool FileTimeToLocal(const FILETIME& utc, SYSTEMTIME* local) noexcept;

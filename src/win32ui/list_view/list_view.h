@@ -72,7 +72,7 @@ void ApplyListSelection(HWND list, const ListSelection& selection);
 void SelectAllListItems(HWND list);
 void InvertListSelection(HWND list);
 bool SelectOnlyListRow(HWND list, int row, bool ensure_visible = true);
-int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen, bool select_clicked = false);
+int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen);
 void AppendListRowCommands(HMENU menu, HWND list);
 bool RunListRowCommand(HWND list, UINT command);
 

@@ -68,7 +68,7 @@ DWORD WriteAll(size_t count, Write&& write)
 
 DWORD WriteConsoleText(ConsoleStream stream, std::wstring_view text)
 {
-    const HANDLE handle = stream == ConsoleStream::output ? ConsoleStreams().output : ConsoleStreams().error;
+    const HANDLE handle = stream == ConsoleStream::kOutput ? ConsoleStreams().output : ConsoleStreams().error;
     if (!Usable(handle))
     {
         return ERROR_INVALID_HANDLE;

@@ -15,9 +15,9 @@ namespace win32ui
 
 enum class FileDialogKind
 {
-    open,
-    save,
-    folder,
+    kOpen,
+    kSave,
+    kFolder,
 };
 
 std::vector<COMDLG_FILTERSPEC> ParseFileFilter(const wchar_t* filter);

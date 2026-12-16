@@ -7,11 +7,7 @@
 
 #include <windows.h>
 
-#include <functional>
 #include <initializer_list>
-#include <string>
-#include <string_view>
-#include <unordered_map>
 
 namespace win32ui
 {
@@ -26,7 +22,6 @@ int FontPointSize(const LOGFONTW& font, int zero_height_fallback = 0);
 int FontHeight(int point_size);
 int FontHeight(int point_size, UINT dpi);
 
-UniqueFont CreateMonoFont(HFONT size_from, UINT dpi);
 // the font lives until replaced or reset, a failed creation keeps the old one, call again after a DPI change
 bool SetMonoFont(HWND dialog, std::initializer_list<int> controls, HFONT size_from, UniqueFont* font);
 TEXTMETRICW FontMetrics(HFONT font);
@@ -56,22 +51,11 @@ class FontSet
     int TextWidth(const wchar_t* text) const;
 
   private:
-    struct TextHash
-    {
-        using is_transparent = void;
-
-        std::size_t operator()(std::wstring_view text) const noexcept
-        {
-            return std::hash<std::wstring_view>{}(text);
-        }
-    };
-
     UniqueFont ui_;
     UINT dpi_ = 96;
     int line_height_ = 16;
     int grow_percent_ = 100;
     int average_char_width_ = 7;
-    mutable std::unordered_map<std::wstring, int, TextHash, std::equal_to<>> widths_;
 };
 
 }

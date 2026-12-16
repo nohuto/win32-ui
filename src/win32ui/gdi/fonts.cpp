@@ -7,8 +7,10 @@
 #include "win32ui/window_metrics.h"
 
 #include <algorithm>
+#include <climits>
 #include <cwchar>
 #include <optional>
+#include <string_view>
 
 namespace win32ui
 {
@@ -54,6 +56,13 @@ LOGFONTW NonClientFont(UINT dpi, LOGFONTW NONCLIENTMETRICSW::* member)
         wcscpy_s(font.lfFaceName, L"Segoe UI");
     }
     return font;
+}
+
+UniqueFont CreateMonoFont(HFONT size_from, UINT dpi)
+{
+    LOGFONTW size = {};
+    const int height = size_from && GetObjectW(size_from, sizeof(size), &size) ? size.lfHeight : FontHeight(9, dpi);
+    return UniqueFont(CreateFontW(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, FF_MODERN, L"Consolas"));
 }
 
 }
@@ -109,7 +118,6 @@ void FontSet::Create(UINT dpi)
     // preserve font quality, message font follows Windows smoothing, custom fonts follow app settings
     const LOGFONTW base = UIFontLogFont(dpi_);
     ui_.reset(CreateFontIndirectW(&base));
-    widths_.clear();
     grow_percent_ = 100;
 
     HDC dc = GetDC(nullptr);
@@ -136,35 +144,17 @@ int FontSet::TextWidth(const wchar_t* text) const
     {
         return 0;
     }
-    if (const auto known = widths_.find(view); known != widths_.end())
-    {
-        return known->second;
-    }
-    std::wstring key(view);
     HDC dc = GetDC(nullptr);
     if (!dc)
     {
-        return static_cast<int>(key.size()) * average_char_width_;
+        return static_cast<int>(view.size()) * average_char_width_;
     }
     HGDIOBJ old = SelectObject(dc, ui_.get());
     SIZE size = {};
-    GetTextExtentPoint32W(dc, key.c_str(), static_cast<int>(key.size()), &size);
+    GetTextExtentPoint32W(dc, view.data(), static_cast<int>(view.size()), &size);
     SelectObject(dc, old);
     ReleaseDC(nullptr, dc);
-    // changing labels would grow the cache without bound
-    if (widths_.size() >= 512)
-    {
-        widths_.clear();
-    }
-    widths_.emplace(std::move(key), size.cx);
     return size.cx;
-}
-
-UniqueFont CreateMonoFont(HFONT size_from, UINT dpi)
-{
-    LOGFONTW size = {};
-    const int height = size_from && GetObjectW(size_from, sizeof(size), &size) ? size.lfHeight : FontHeight(9, dpi);
-    return UniqueFont(CreateFontW(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, FF_MODERN, L"Consolas"));
 }
 
 bool SetMonoFont(HWND dialog, std::initializer_list<int> controls, HFONT size_from, UniqueFont* font)

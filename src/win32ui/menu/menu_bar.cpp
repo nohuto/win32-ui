@@ -82,7 +82,7 @@ void MenuBar::ApplyTheme()
     const HFONT font = font_.get();
     MENUINFO info = {sizeof(info)};
     info.fMask = MIM_BACKGROUND;
-    info.hbrBack = ThemeBrush(ThemeFill::background);
+    info.hbrBack = ThemeBrush(ThemeFill::kBackground);
     SetMenuInfo(menu_, &info);
 
     HDC dc = GetDC(window_);
@@ -158,7 +158,7 @@ bool MenuBar::Draw(const DRAWITEMSTRUCT* info) const
     const bool selected = (info->itemState & (ODS_SELECTED | ODS_HOTLIGHT)) != 0;
     const bool disabled = (info->itemState & (ODS_DISABLED | ODS_GRAYED)) != 0;
     RECT rect = info->rcItem;
-    FillRect(info->hDC, &rect, selected ? CachedBrush(colors.hover) : ThemeBrush(ThemeFill::background));
+    FillRect(info->hDC, &rect, selected ? CachedBrush(colors.hover) : ThemeBrush(ThemeFill::kBackground));
     SetBkMode(info->hDC, TRANSPARENT);
     SetTextColor(info->hDC, disabled ? colors.muted_text : colors.text);
     HGDIOBJ old = font_ ? SelectObject(info->hDC, font_.get()) : nullptr;
@@ -193,7 +193,7 @@ void MenuBar::PaintSeparator() const
     line.bottom = line.top + 1;
     if (HDC dc = GetWindowDC(window_))
     {
-        FillRect(dc, &line, ThemeBrush(ThemeFill::background));
+        FillRect(dc, &line, ThemeBrush(ThemeFill::kBackground));
         ReleaseDC(window_, dc);
     }
 }

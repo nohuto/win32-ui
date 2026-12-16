@@ -18,6 +18,5 @@ void FilterComboItems(HWND combo, std::span<const std::wstring> labels, int kept
 void SetComboIndex(HWND combo, int index);
 bool SelectComboText(HWND combo, const wchar_t* text);
 int ComboFitWidth(HWND combo);
-void FitDroppedWidth(HWND combo);
 
 }

@@ -23,7 +23,7 @@ constexpr ThemeColors kLight = {RGB(245, 245, 245), RGB(255, 255, 255), RGB(242,
 
 struct PaletteState
 {
-    ThemeMode mode = ThemeMode::system;
+    ThemeMode mode = ThemeMode::kSystem;
     ThemeColors custom = kDark;
     ThemeColors colors = kDark;
     // dark and custom status bars paint themselves
@@ -81,10 +81,10 @@ bool SystemPrefersDark()
 
 bool Refresh(PaletteState& state)
 {
-    const ThemeColors colors = state.mode == ThemeMode::custom   ? state.custom
-                               : state.mode == ThemeMode::system ? BuiltInThemeColors(SystemPrefersDark())
-                                                                 : BuiltInThemeColors(state.mode == ThemeMode::dark);
-    const bool bar_custom = colors.dark || state.mode == ThemeMode::custom;
+    const ThemeColors colors = state.mode == ThemeMode::kCustom   ? state.custom
+                               : state.mode == ThemeMode::kSystem ? BuiltInThemeColors(SystemPrefersDark())
+                                                                  : BuiltInThemeColors(state.mode == ThemeMode::kDark);
+    const bool bar_custom = colors.dark || state.mode == ThemeMode::kCustom;
     const bool changed = !state.initialized || colors != state.colors || bar_custom != state.bar_custom;
     state.initialized = true;
     state.bar_custom = bar_custom;
@@ -186,11 +186,11 @@ const wchar_t* ThemeModeName(ThemeMode mode)
 {
     switch (mode)
     {
-    case ThemeMode::light:
+    case ThemeMode::kLight:
         return L"light";
-    case ThemeMode::dark:
+    case ThemeMode::kDark:
         return L"dark";
-    case ThemeMode::custom:
+    case ThemeMode::kCustom:
         return L"custom";
     default:
         return L"system";
@@ -199,7 +199,7 @@ const wchar_t* ThemeModeName(ThemeMode mode)
 
 bool ParseThemeMode(std::wstring_view name, ThemeMode* mode)
 {
-    for (const ThemeMode candidate : {ThemeMode::system, ThemeMode::light, ThemeMode::dark, ThemeMode::custom})
+    for (const ThemeMode candidate : {ThemeMode::kSystem, ThemeMode::kLight, ThemeMode::kDark, ThemeMode::kCustom})
     {
         const std::wstring_view known = ThemeModeName(candidate);
         if (EqualsInsensitive(name, known))

@@ -123,27 +123,29 @@ bool EnableAllPrivileges(HANDLE token)
     return GetLastError() == ERROR_SUCCESS;
 }
 
-bool OpenServiceProcessToken(const wchar_t* service_name, HANDLE* token)
+DWORD OpenServiceProcessToken(const wchar_t* service_name, HANDLE* token)
 {
     const UniqueService scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
     const UniqueService service(scm ? OpenServiceW(scm.get(), service_name, SERVICE_QUERY_STATUS | SERVICE_START) : nullptr);
-    SERVICE_STATUS_PROCESS status = {};
-    if (!service || !QueryServiceProcess(service.get(), &status) || !WaitWhileServicePending(service.get(), SERVICE_STOP_PENDING, &status))
+    if (!service)
     {
-        return false;
+        return LastError();
     }
+    SERVICE_STATUS_PROCESS status = {};
+    DWORD error = QueryServiceProcess(service.get(), &status);
+    error = error == ERROR_SUCCESS ? WaitWhileServicePending(service.get(), SERVICE_STOP_PENDING, &status) : error;
     // a running or starting service only reports ERROR_SERVICE_ALREADY_RUNNING to the start
-    if (!StartServiceAndWait(service.get(), &status))
+    error = error == ERROR_SUCCESS ? StartServiceAndWait(service.get(), &status) : error;
+    if (error != ERROR_SUCCESS)
     {
-        return false;
+        return error;
     }
     if (status.dwProcessId == 0)
     {
-        SetLastError(ERROR_SERVICE_NOT_ACTIVE);
-        return false;
+        return ERROR_SERVICE_NOT_ACTIVE;
     }
     const UniqueHandle process(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, status.dwProcessId));
-    return process && OpenProcessToken(process.get(), MAXIMUM_ALLOWED, token);
+    return process && OpenProcessToken(process.get(), MAXIMUM_ALLOWED, token) ? ERROR_SUCCESS : LastError();
 }
 
 bool LaunchWithToken(HANDLE token, const std::wstring& exe, const std::wstring& arguments, bool as_user)
@@ -171,7 +173,7 @@ bool LaunchWithToken(HANDLE token, const std::wstring& exe, const std::wstring& 
 }
 
 // SeDebugPrivilege on a thread token copy, then SYSTEM impersonation for the service, source is the service/SYSTEM token
-bool OpenSourceToken(DWORD session_id, const wchar_t* service_name, UniqueHandle* source_token)
+DWORD OpenSourceToken(DWORD session_id, const wchar_t* service_name, UniqueHandle* source_token)
 {
     UniqueHandle current_token;
     UniqueHandle current_impersonation;
@@ -180,27 +182,33 @@ bool OpenSourceToken(DWORD session_id, const wchar_t* service_name, UniqueHandle
         !DuplicateTokenEx(current_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, current_impersonation.put()) ||
         !EnablePrivilege(current_impersonation.get(), SE_DEBUG_NAME) || !SetThreadToken(nullptr, current_impersonation.get()))
     {
-        return false;
+        return LastError();
     }
     if (!OpenSystemToken(session_id, source_token->put()) ||
         !DuplicateTokenEx(source_token->get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, system_impersonation.put()) ||
         !EnableAllPrivileges(system_impersonation.get()) || !SetThreadToken(nullptr, system_impersonation.get()))
     {
-        return false;
+        return LastError();
     }
-    return !service_name || OpenServiceProcessToken(service_name, source_token->put());
+    return service_name ? OpenServiceProcessToken(service_name, source_token->put()) : ERROR_SUCCESS;
 }
 
-bool LaunchElevatedToken(const std::wstring& exe, const std::wstring& arguments, const wchar_t* service_name)
+DWORD LaunchElevatedToken(const std::wstring& exe, const std::wstring& arguments, const wchar_t* service_name)
 {
     UniqueHandle source_token;
     UniqueHandle target_token;
     DWORD session_id = 0;
+    const DWORD error = ProcessIdToSessionId(GetCurrentProcessId(), &session_id) ? OpenSourceToken(session_id, service_name, &source_token) : LastError();
+    if (error != ERROR_SUCCESS)
+    {
+        return error;
+    }
     // primary token joins this session before the UI starts
-    return ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && OpenSourceToken(session_id, service_name, &source_token) &&
-           DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) &&
-           SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) && EnableAllPrivileges(target_token.get()) &&
-           LaunchWithToken(target_token.get(), exe, arguments, true);
+    return DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) &&
+                   SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) && EnableAllPrivileges(target_token.get()) &&
+                   LaunchWithToken(target_token.get(), exe, arguments, true)
+               ? ERROR_SUCCESS
+               : LastError();
 }
 
 DWORD Impersonate(const wchar_t* service_name)
@@ -211,9 +219,10 @@ DWORD Impersonate(const wchar_t* service_name)
         UniqueHandle source_token;
         UniqueHandle impersonation;
         DWORD session_id = 0;
-        if (!ProcessIdToSessionId(GetCurrentProcessId(), &session_id) || !OpenSourceToken(session_id, service_name, &source_token) ||
-            !DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, impersonation.put()) ||
-            !EnableAllPrivileges(impersonation.get()) || !SetThreadToken(nullptr, impersonation.get()))
+        error = ProcessIdToSessionId(GetCurrentProcessId(), &session_id) ? OpenSourceToken(session_id, service_name, &source_token) : LastError();
+        if (error == ERROR_SUCCESS &&
+            (!DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, impersonation.put()) ||
+             !EnableAllPrivileges(impersonation.get()) || !SetThreadToken(nullptr, impersonation.get())))
         {
             error = LastError();
         }
@@ -248,7 +257,7 @@ DWORD LaunchImpersonated(const std::wstring& exe, const std::wstring& arguments,
     DWORD error = ERROR_SUCCESS;
     try
     {
-        error = LaunchElevatedToken(exe, arguments, service_name) ? ERROR_SUCCESS : LastError();
+        error = LaunchElevatedToken(exe, arguments, service_name);
     }
     catch (const std::bad_alloc&)
     {

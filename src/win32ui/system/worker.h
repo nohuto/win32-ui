@@ -70,7 +70,7 @@ class Session
     uint64_t Start(const wchar_t* name, Task task);
     // runs the task on the calling thread when no thread can be started
     uint64_t StartOrRun(const wchar_t* name, Task task);
-    bool StartIfIdle(const wchar_t* name, Task task, uint64_t* generation = nullptr);
+    bool StartIfIdle(const wchar_t* name, Task task);
     void Cancel() noexcept;
     void CancelAndJoin() noexcept;
     void Join() noexcept;

@@ -43,15 +43,11 @@ DWORD ReadRegistryString(HKEY root, const wchar_t* subkey, const wchar_t* name, 
     return ReadRegistryStringWith(RegGetValueW, root, subkey, name, value, flags);
 }
 
-DWORD ReadRegistryDword(HKEY root, const wchar_t* subkey, const wchar_t* name, DWORD* value, DWORD flags) noexcept
+DWORD ReadRegistryDword(HKEY root, const wchar_t* subkey, const wchar_t* name, DWORD* value) noexcept
 {
-    if (flags & RRF_RT_ANY)
-    {
-        return ERROR_INVALID_PARAMETER;
-    }
     DWORD data = 0;
     DWORD size = sizeof(data);
-    const LSTATUS result = RegGetValueW(root, subkey, name, RRF_RT_REG_DWORD | flags, nullptr, &data, &size);
+    const LSTATUS result = RegGetValueW(root, subkey, name, RRF_RT_REG_DWORD, nullptr, &data, &size);
     if (result == ERROR_SUCCESS)
     {
         *value = data;

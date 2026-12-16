@@ -8,13 +8,13 @@
 namespace win32ui
 {
 
-bool QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status)
+DWORD QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status)
 {
     DWORD bytes = 0;
-    return QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(status), sizeof(SERVICE_STATUS_PROCESS), &bytes) != FALSE;
+    return QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(status), sizeof(SERVICE_STATUS_PROCESS), &bytes) ? ERROR_SUCCESS : GetLastError();
 }
 
-bool WaitWhileServicePending(SC_HANDLE service, DWORD pending_state, SERVICE_STATUS_PROCESS* status)
+DWORD WaitWhileServicePending(SC_HANDLE service, DWORD pending_state, SERVICE_STATUS_PROCESS* status)
 {
     constexpr ULONGLONG kMaxWaitMs = 60000;
     const ULONGLONG start = GetTickCount64();
@@ -23,9 +23,9 @@ bool WaitWhileServicePending(SC_HANDLE service, DWORD pending_state, SERVICE_STA
     while (status->dwCurrentState == pending_state)
     {
         Sleep(std::clamp<DWORD>(status->dwWaitHint / 10, 100, 2000));
-        if (!QueryServiceProcess(service, status))
+        if (const DWORD error = QueryServiceProcess(service, status); error != ERROR_SUCCESS)
         {
-            return false;
+            return error;
         }
         if (status->dwCurrentState != pending_state)
         {
@@ -39,27 +39,23 @@ bool WaitWhileServicePending(SC_HANDLE service, DWORD pending_state, SERVICE_STA
         }
         if (now - progress > std::max<ULONGLONG>(status->dwWaitHint, 5000) || now - start > kMaxWaitMs)
         {
-            SetLastError(ERROR_SERVICE_REQUEST_TIMEOUT);
-            return false;
+            return ERROR_SERVICE_REQUEST_TIMEOUT;
         }
     }
-    return true;
+    return ERROR_SUCCESS;
 }
 
-bool StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status)
+DWORD StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status)
 {
-    if ((!StartServiceW(service, 0, nullptr) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING) || !QueryServiceProcess(service, status) ||
-        !WaitWhileServicePending(service, SERVICE_START_PENDING, status))
+    DWORD error = StartServiceW(service, 0, nullptr) ? ERROR_SUCCESS : GetLastError();
+    error = error == ERROR_SUCCESS || error == ERROR_SERVICE_ALREADY_RUNNING ? QueryServiceProcess(service, status) : error;
+    error = error == ERROR_SUCCESS ? WaitWhileServicePending(service, SERVICE_START_PENDING, status) : error;
+    if (error != ERROR_SUCCESS || status->dwCurrentState == SERVICE_RUNNING)
     {
-        return false;
+        return error;
     }
-    if (status->dwCurrentState != SERVICE_RUNNING)
-    {
-        const DWORD error = status->dwWin32ExitCode == ERROR_SERVICE_SPECIFIC_ERROR ? status->dwServiceSpecificExitCode : status->dwWin32ExitCode;
-        SetLastError(error != ERROR_SUCCESS ? error : ERROR_SERVICE_NOT_ACTIVE);
-        return false;
-    }
-    return true;
+    error = status->dwWin32ExitCode == ERROR_SERVICE_SPECIFIC_ERROR ? status->dwServiceSpecificExitCode : status->dwWin32ExitCode;
+    return error != ERROR_SUCCESS ? error : ERROR_SERVICE_NOT_ACTIVE;
 }
 
 }

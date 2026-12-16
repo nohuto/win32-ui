@@ -147,7 +147,6 @@ target_sources(win32ui
         src/win32ui/window.h
         src/win32ui/window_metrics.h
         src/win32ui/window_placement.h
-        src/win32ui/windows_config.h
 )
 target_compile_features(win32ui PUBLIC cxx_std_20)
 target_compile_definitions(win32ui PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0600 WINVER=0x0600)

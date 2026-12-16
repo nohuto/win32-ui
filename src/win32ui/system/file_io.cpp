@@ -180,7 +180,7 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
         return error;
     }
     std::string_view view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    TextEncoding found = TextEncoding::utf16;
+    TextEncoding found = TextEncoding::kUtf16;
     if (view.starts_with("\xFF\xFE"))
     {
         if (view.size() % sizeof(wchar_t) != 0)
@@ -197,12 +197,12 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
         if (std::optional<std::wstring> wide = Utf8ToWide(view))
         {
             *text = std::move(*wide);
-            found = bom ? TextEncoding::utf8_bom : TextEncoding::utf8;
+            found = bom ? TextEncoding::kUtf8Bom : TextEncoding::kUtf8;
         }
         else if (!bom && ansi_fallback)
         {
             *text = MultiByteToWide(view, CP_ACP);
-            found = TextEncoding::ansi;
+            found = TextEncoding::kAnsi;
         }
         else
         {
@@ -283,11 +283,11 @@ DWORD WriteFileAtomic(const wchar_t* path, std::string_view bytes)
 
 DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncoding encoding)
 {
-    if (encoding == TextEncoding::utf16)
+    if (encoding == TextEncoding::kUtf16)
     {
         return WriteParts(path, {std::string_view("\xFF\xFE", 2), std::string_view(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t))});
     }
-    if (encoding == TextEncoding::ansi)
+    if (encoding == TextEncoding::kAnsi)
     {
         return ERROR_INVALID_PARAMETER;
     }
@@ -296,7 +296,7 @@ DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncod
     {
         return ERROR_NO_UNICODE_TRANSLATION;
     }
-    return WriteParts(path, {encoding == TextEncoding::utf8_bom ? std::string_view("\xEF\xBB\xBF", 3) : std::string_view(), *bytes});
+    return WriteParts(path, {encoding == TextEncoding::kUtf8Bom ? std::string_view("\xEF\xBB\xBF", 3) : std::string_view(), *bytes});
 }
 
 }

@@ -88,7 +88,7 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     HDC hdc = draw->hdc;
     const RECT rect = draw->rc;
     const ThemeColors& colors = CurrentThemeColors();
-    HBRUSH fill = ThemeBrush(ThemeFill::background);
+    HBRUSH fill = ThemeBrush(ThemeFill::kBackground);
     if (HWND parent = GetParent(draw->hdr.hwndFrom))
     {
         if (const auto parent_fill = reinterpret_cast<HBRUSH>(SendMessageW(parent, WM_CTLCOLORBTN, reinterpret_cast<WPARAM>(hdc), reinterpret_cast<LPARAM>(draw->hdr.hwndFrom))))
@@ -412,7 +412,7 @@ void PaintGroupBox(HWND group, HDC hdc)
     const ThemeColors& colors = CurrentThemeColors();
     RECT rect = {};
     GetClientRect(group, &rect);
-    FillRect(hdc, &rect, ThemeBrush(ThemeFill::background));
+    FillRect(hdc, &rect, ThemeBrush(ThemeFill::kBackground));
     const auto font = reinterpret_cast<HFONT>(SendMessageW(group, WM_GETFONT, 0, 0));
     const HGDIOBJ old_font = font ? SelectObject(hdc, font) : nullptr;
     const std::wstring text = WindowText(group);
@@ -498,7 +498,7 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
         {
             RECT rect = {};
             GetClientRect(tree, &rect);
-            FillRect(reinterpret_cast<HDC>(wparam), &rect, ThemeBrush(ThemeFill::panel));
+            FillRect(reinterpret_cast<HDC>(wparam), &rect, ThemeBrush(ThemeFill::kPanel));
         }
         break;
     default:
@@ -696,11 +696,11 @@ HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)
     case WM_CTLCOLOREDIT:
         SetTextColor(hdc, colors.text);
         SetBkColor(hdc, colors.field);
-        return ThemeBrush(ThemeFill::field);
+        return ThemeBrush(ThemeFill::kField);
     case WM_CTLCOLORLISTBOX:
         SetTextColor(hdc, colors.text);
         SetBkColor(hdc, colors.surface);
-        return ThemeBrush(ThemeFill::surface);
+        return ThemeBrush(ThemeFill::kSurface);
     case WM_CTLCOLORSTATIC:
         {
             if (ClassIs(control, WC_EDITW))
@@ -709,28 +709,28 @@ HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)
                 const bool enabled = IsWindowEnabled(control) != FALSE;
                 SetTextColor(hdc, enabled ? colors.text : colors.muted_text);
                 SetBkColor(hdc, enabled ? colors.field : colors.background);
-                return ThemeBrush(enabled ? ThemeFill::field : ThemeFill::background);
+                return ThemeBrush(enabled ? ThemeFill::kField : ThemeFill::kBackground);
             }
             const TextRole role = GetTextRole(control);
             const COLORREF color = control && !IsWindowEnabled(control) ? colors.muted_text
-                                   : role == TextRole::error            ? colors.error
-                                   : role == TextRole::disabled         ? colors.muted_text
+                                   : role == TextRole::kError           ? colors.error
+                                   : role == TextRole::kDisabled        ? colors.muted_text
                                                                         : colors.text;
             SetTextColor(hdc, color);
             SetBkColor(hdc, colors.background);
             SetBkMode(hdc, TRANSPARENT);
-            return ThemeBrush(ThemeFill::background);
+            return ThemeBrush(ThemeFill::kBackground);
         }
     case WM_CTLCOLORBTN:
         SetTextColor(hdc, control && !IsWindowEnabled(control) ? colors.muted_text : colors.text);
         SetBkColor(hdc, colors.surface);
         SetBkMode(hdc, TRANSPARENT);
-        return ThemeBrush(ThemeFill::background);
+        return ThemeBrush(ThemeFill::kBackground);
     default:
         SetTextColor(hdc, colors.text);
         SetBkColor(hdc, colors.background);
         SetBkMode(hdc, TRANSPARENT);
-        return ThemeBrush(ThemeFill::background);
+        return ThemeBrush(ThemeFill::kBackground);
     }
 }
 
@@ -784,7 +784,7 @@ void SetTextRole(HWND label, TextRole role)
 TextRole GetTextRole(HWND label)
 {
     const uintptr_t value = label ? reinterpret_cast<uintptr_t>(GetPropW(label, RoleProperty())) : 0;
-    return value ? static_cast<TextRole>(value - 1) : TextRole::normal;
+    return value ? static_cast<TextRole>(value - 1) : TextRole::kNormal;
 }
 
 namespace

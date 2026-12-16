@@ -189,7 +189,7 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
         return ERROR_INVALID_PARAMETER;
     }
     UniqueCom<IFileDialog> dialog;
-    HRESULT hr = CoCreateInstance(kind == FileDialogKind::save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put()));
+    HRESULT hr = CoCreateInstance(kind == FileDialogKind::kSave ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put()));
     const std::vector<COMDLG_FILTERSPEC> filters = ParseFileFilter(spec.filter);
     if (SUCCEEDED(hr))
     {
@@ -292,8 +292,8 @@ HRESULT ConfigureFileDialog(IFileDialog* dialog, FileDialogKind kind, const File
         return hr;
     }
     options |= FOS_FORCEFILESYSTEM;
-    options |= kind == FileDialogKind::save ? FOS_OVERWRITEPROMPT : kind == FileDialogKind::open ? FOS_FILEMUSTEXIST
-                                                                                                 : FOS_PICKFOLDERS;
+    options |= kind == FileDialogKind::kSave ? FOS_OVERWRITEPROMPT : kind == FileDialogKind::kOpen ? FOS_FILEMUSTEXIST
+                                                                                                   : FOS_PICKFOLDERS;
     hr = dialog->SetOptions(options);
     if (FAILED(hr))
     {
@@ -327,17 +327,17 @@ HRESULT ConfigureFileDialog(IFileDialog* dialog, FileDialogKind kind, const File
 
 DWORD ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* path)
 {
-    return ShowFileDialog(owner, FileDialogKind::open, spec, path);
+    return ShowFileDialog(owner, FileDialogKind::kOpen, spec, path);
 }
 
 DWORD ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path)
 {
-    return ShowFileDialog(owner, FileDialogKind::save, spec, path);
+    return ShowFileDialog(owner, FileDialogKind::kSave, spec, path);
 }
 
 DWORD ChooseFolder(HWND owner, std::wstring* path)
 {
-    return ShowFileDialog(owner, FileDialogKind::folder, {}, path);
+    return ShowFileDialog(owner, FileDialogKind::kFolder, {}, path);
 }
 
 DWORD ChooseComputer(HWND owner, std::wstring* name)

@@ -32,11 +32,6 @@ void SetTextHook(TextHook hook) noexcept
     g_hook.store(hook, std::memory_order_release);
 }
 
-bool HasTextHook() noexcept
-{
-    return g_hook.load(std::memory_order_acquire) != nullptr;
-}
-
 const wchar_t* Text(const wchar_t* english) noexcept
 {
     const TextHook hook = g_hook.load(std::memory_order_acquire);
@@ -46,7 +41,7 @@ const wchar_t* Text(const wchar_t* english) noexcept
 
 void TranslateWindowTexts(HWND window)
 {
-    if (!window || !HasTextHook())
+    if (!window || !g_hook.load(std::memory_order_acquire))
     {
         return;
     }

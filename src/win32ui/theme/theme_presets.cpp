@@ -76,18 +76,18 @@ bool ApplyField(ThemePreset* preset, std::wstring_view key, std::wstring_view va
 
 ThemePresetResult ReadText(const std::wstring& path, std::wstring* content)
 {
-    TextEncoding encoding = TextEncoding::utf8;
+    TextEncoding encoding = TextEncoding::kUtf8;
     switch (const DWORD code = ReadTextFile(path.c_str(), content, kMaxFileBytes, true, &encoding))
     {
     case ERROR_SUCCESS:
         // empty file cant be read, a byte order mark alone isnt text
-        return content->empty() ? ThemePresetResult{encoding == TextEncoding::utf8 ? ThemePresetError::read_failed : ThemePresetError::bad_encoding} : ThemePresetResult{};
+        return content->empty() ? ThemePresetResult{encoding == TextEncoding::kUtf8 ? ThemePresetError::kReadFailed : ThemePresetError::kBadEncoding} : ThemePresetResult{};
     case ERROR_FILE_TOO_LARGE:
-        return {ThemePresetError::too_large};
+        return {ThemePresetError::kTooLarge};
     case ERROR_INVALID_DATA:
-        return {ThemePresetError::bad_encoding};
+        return {ThemePresetError::kBadEncoding};
     default:
-        return {ThemePresetError::read_failed, 0, code};
+        return {ThemePresetError::kReadFailed, 0, code};
     }
 }
 
@@ -96,19 +96,19 @@ ThemePresetResult WriteText(const std::wstring& path, const std::wstring& conten
 {
     if (content.size() > kMaxFileBytes)
     {
-        return {ThemePresetError::too_large};
+        return {ThemePresetError::kTooLarge};
     }
     const std::string bytes = WideToMultiByte(content, CP_UTF8);
     if (bytes.empty())
     {
-        return {ThemePresetError::write_failed};
+        return {ThemePresetError::kWriteFailed};
     }
     if (bytes.size() > kMaxFileBytes)
     {
-        return {ThemePresetError::too_large};
+        return {ThemePresetError::kTooLarge};
     }
     const DWORD code = WriteFileAtomic(path.c_str(), bytes);
-    return code == ERROR_SUCCESS ? ThemePresetResult{} : ThemePresetResult{ThemePresetError::write_failed, 0, code};
+    return code == ERROR_SUCCESS ? ThemePresetResult{} : ThemePresetResult{ThemePresetError::kWriteFailed, 0, code};
 }
 
 }
@@ -137,7 +137,7 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
 {
     if (!presets)
     {
-        return {ThemePresetError::bad_line};
+        return {ThemePresetError::kBadLine};
     }
     presets->clear();
     ThemePreset current;
@@ -169,7 +169,7 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
         {
             if (!finish())
             {
-                return fail(ThemePresetError::missing_name, section_line, kPresetSection);
+                return fail(ThemePresetError::kMissingName, section_line, kPresetSection);
             }
             current = {};
             current.colors.dark = true;
@@ -181,7 +181,7 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
             if (separator == std::wstring_view::npos ||
                 !ApplyField(&current, TrimView(line.substr(0, separator)), TrimView(line.substr(separator + 1))))
             {
-                return fail(ThemePresetError::bad_line, line_number, line);
+                return fail(ThemePresetError::kBadLine, line_number, line);
             }
         }
         if (end == std::wstring_view::npos)
@@ -195,7 +195,7 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
             ++line_number;
         }
     }
-    return finish() ? ThemePresetResult{} : fail(ThemePresetError::missing_name, section_line, kPresetSection);
+    return finish() ? ThemePresetResult{} : fail(ThemePresetError::kMissingName, section_line, kPresetSection);
 }
 
 std::wstring FormatThemePresets(const std::vector<ThemePreset>& presets)
@@ -225,11 +225,11 @@ ThemePresetResult ReadThemePresets(const std::wstring& path, std::vector<ThemePr
 {
     if (!presets)
     {
-        return {ThemePresetError::read_failed};
+        return {ThemePresetError::kReadFailed};
     }
     std::wstring content;
     const ThemePresetResult result = ReadText(path, &content);
-    return result.error == ThemePresetError::none ? ParseThemePresets(content, presets) : result;
+    return result.error == ThemePresetError::kNone ? ParseThemePresets(content, presets) : result;
 }
 
 ThemePresetResult WriteThemePresets(const std::wstring& path, const std::vector<ThemePreset>& presets)
@@ -242,24 +242,24 @@ std::wstring ThemePresetErrorText(const ThemePresetResult& result)
     std::wstring text;
     switch (result.error)
     {
-    case ThemePresetError::none:
+    case ThemePresetError::kNone:
         return text;
-    case ThemePresetError::read_failed:
+    case ThemePresetError::kReadFailed:
         text = result.code != ERROR_SUCCESS ? FormatWin32Error(result.code) : Text(L"The file could not be read.");
         break;
-    case ThemePresetError::too_large:
+    case ThemePresetError::kTooLarge:
         text = FileReadErrorText(ERROR_FILE_TOO_LARGE);
         break;
-    case ThemePresetError::bad_encoding:
+    case ThemePresetError::kBadEncoding:
         text = FileReadErrorText(ERROR_INVALID_DATA);
         break;
-    case ThemePresetError::missing_name:
+    case ThemePresetError::kMissingName:
         text = Text(L"A preset has no name.");
         break;
-    case ThemePresetError::bad_line:
+    case ThemePresetError::kBadLine:
         text = Text(L"A line is not a valid entry.");
         break;
-    case ThemePresetError::write_failed:
+    case ThemePresetError::kWriteFailed:
         text = result.code != ERROR_SUCCESS ? FormatWin32Error(result.code) : Text(L"The file could not be written.");
         break;
     }
@@ -279,11 +279,11 @@ ThemePresetLoad LoadThemePresetFile(const std::wstring& path, std::vector<ThemeP
     ThemePresetLoad load;
     load.result = ReadThemePresets(path, presets);
     const ThemePresetResult& result = load.result;
-    if (result.error != ThemePresetError::none || presets->empty())
+    if (result.error != ThemePresetError::kNone || presets->empty())
     {
         *presets = BuiltInThemePresets();
         // missing or empty file gets the built-ins, any other problem leaves the file for the user
-        const bool missing = result.error == ThemePresetError::read_failed &&
+        const bool missing = result.error == ThemePresetError::kReadFailed &&
                              (result.code == ERROR_SUCCESS || result.code == ERROR_FILE_NOT_FOUND || result.code == ERROR_PATH_NOT_FOUND);
         if (missing)
         {

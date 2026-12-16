@@ -39,19 +39,14 @@ uint64_t Session::StartOrRun(const wchar_t* name, Task task)
     return StartPrepared(name, std::move(task), true);
 }
 
-bool Session::StartIfIdle(const wchar_t* name, Task task, uint64_t* generation)
+bool Session::StartIfIdle(const wchar_t* name, Task task)
 {
     if (running_.load())
     {
         return false;
     }
     Join();
-    const uint64_t started = StartPrepared(name, std::move(task), false);
-    if (generation)
-    {
-        *generation = started;
-    }
-    return started != 0;
+    return StartPrepared(name, std::move(task), false) != 0;
 }
 
 void Session::Cancel() noexcept

@@ -20,18 +20,18 @@ struct ThemePreset
 
 enum class ThemePresetError
 {
-    none,
-    read_failed,
-    too_large,
-    bad_encoding,
-    missing_name,
-    bad_line,
-    write_failed,
+    kNone,
+    kReadFailed,
+    kTooLarge,
+    kBadEncoding,
+    kMissingName,
+    kBadLine,
+    kWriteFailed,
 };
 
 struct ThemePresetResult
 {
-    ThemePresetError error = ThemePresetError::none;
+    ThemePresetError error = ThemePresetError::kNone;
     int line = 0;
     DWORD code = 0;
     std::wstring line_text;

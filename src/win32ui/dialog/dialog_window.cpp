@@ -827,7 +827,7 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         SendMessageW(hwnd_, WM_COMMAND, MAKEWPARAM(IDCANCEL, BN_CLICKED), 0);
         return 0;
     case WM_ERASEBKGND:
-        EraseDialogBackground(hwnd_, reinterpret_cast<HDC>(wparam), ThemeBrush(ThemeFill::background));
+        EraseDialogBackground(hwnd_, reinterpret_cast<HDC>(wparam), ThemeBrush(ThemeFill::kBackground));
         return 1;
     case WM_NCHITTEST:
         if (IsOnSizeGrip(hwnd_, lparam))
