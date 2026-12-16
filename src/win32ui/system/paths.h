@@ -14,6 +14,8 @@ namespace win32ui
 std::wstring ModulePath(HMODULE module = nullptr);
 std::wstring ModuleDirectory();
 std::wstring FullPath(const wchar_t* path);
+// unprefixed paths stop at 260 characters, directories at 248, unless the process is long path aware
+std::wstring ExtendedPath(const wchar_t* path);
 std::wstring ParentDirectory(std::wstring_view path);
 std::wstring JoinPath(std::wstring_view left, std::wstring_view right);
 std::wstring FileName(std::wstring_view path);

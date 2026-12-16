@@ -13,8 +13,6 @@
 #include "win32ui/system_api.h"
 #include "win32ui/text/text.h"
 
-#include <aclapi.h>
-
 #include <algorithm>
 #include <atomic>
 #include <climits>
@@ -34,7 +32,6 @@ constexpr DWORD kChunkBytes = 1u << 20;
 constexpr int kTempAttempts = 16;
 constexpr int kMoveRetries = 20;
 constexpr DWORD kMoveRetryMs = 25;
-constexpr DWORD kKeptAttributes = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
 
 std::atomic<unsigned> g_suffix_sequence;
 
@@ -57,7 +54,7 @@ DWORD WriteAll(HANDLE file, std::string_view bytes)
     return ERROR_SUCCESS;
 }
 
-// read-only files and directories never become replaceable, retries only help against scanners
+// MoveFileExW reports a held target as access denied too, a read-only file or a directory never clears
 bool Replaceable(const wchar_t* path)
 {
     const DWORD attributes = GetFileAttributesW(path);
@@ -82,60 +79,16 @@ DWORD MoveOver(const wchar_t* from, const wchar_t* to)
     }
 }
 
-// a DACL that cannot be read or copied fails the save, so the new file never gets wider access than the old one
-DWORD CopyMetadata(const wchar_t* path, HANDLE staging)
-{
-    const UniqueFile target(CreateFileW(path, READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
-    if (!target)
-    {
-        const DWORD error = GetLastError();
-        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? ERROR_SUCCESS : error;
-    }
-    FILE_BASIC_INFO basic = {};
-    if (!GetFileInformationByHandleEx(target.get(), FileBasicInfo, &basic, sizeof(basic)))
-    {
-        return GetLastError();
-    }
-    PACL dacl = nullptr;
-    UniqueLocal<PSECURITY_DESCRIPTOR> descriptor;
-    if (const DWORD error = GetSecurityInfo(target.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, descriptor.put()))
-    {
-        return error;
-    }
-    SECURITY_DESCRIPTOR_CONTROL control = 0;
-    DWORD revision = 0;
-    if (!GetSecurityDescriptorControl(descriptor.get(), &control, &revision))
-    {
-        return GetLastError();
-    }
-    bool copy = dacl && (control & SE_DACL_PROTECTED);
-    ACE_HEADER* ace = nullptr;
-    for (DWORD index = 0; dacl && !copy && GetAce(dacl, index, reinterpret_cast<void**>(&ace)); ++index)
-    {
-        copy = (ace->AceFlags & INHERITED_ACE) == 0;
-    }
-    if (copy)
-    {
-        const SECURITY_INFORMATION protection = control & SE_DACL_PROTECTED ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
-        if (const DWORD error = SetSecurityInfo(staging, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | protection, nullptr, nullptr, dacl, nullptr))
-        {
-            return error;
-        }
-    }
-    basic = {.CreationTime = basic.CreationTime, .FileAttributes = (basic.FileAttributes & kKeptAttributes) | FILE_ATTRIBUTE_ARCHIVE};
-    return SetFileInformationByHandle(staging, FileBasicInfo, &basic, sizeof(basic)) ? ERROR_SUCCESS : GetLastError();
-}
-
 DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> parts)
 {
-    const std::wstring target = FullPath(path);
+    const std::wstring target = ExtendedPath(path);
     // own short names, the target name can already fill the component length limit
     const std::wstring folder(target.substr(0, target.find_last_of(L"\\/:") + 1));
     for (int attempt = 0; attempt < kTempAttempts; ++attempt)
     {
         const std::wstring temp_path = folder + RandomFileSuffix(L".tmp");
-        // DELETE keeps scanners that dont share delete out, so a failed write can always remove the file
-        const UniqueFile file(CreateFileW(temp_path.c_str(), GENERIC_WRITE | DELETE | WRITE_DAC, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        // DELETE lets a failed save delete the file by handle and shuts out openers that dont share delete
+        const UniqueFile file(CreateFileW(temp_path.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!file)
         {
             const DWORD error = GetLastError();
@@ -150,7 +103,6 @@ DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> pa
         {
             error = error == ERROR_SUCCESS ? WriteAll(file.get(), part) : error;
         }
-        error = error == ERROR_SUCCESS ? CopyMetadata(target.c_str(), file.get()) : error;
         if (error == ERROR_SUCCESS && !FlushFileBuffers(file.get()))
         {
             error = GetLastError();
@@ -174,7 +126,7 @@ DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> pa
 DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint64_t max_bytes)
 {
     bytes->clear();
-    const UniqueFile file(CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    const UniqueFile file(CreateFileW(ExtendedPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     LARGE_INTEGER size = {};
     if (!file || !GetFileSizeEx(file.get(), &size))
     {
@@ -201,7 +153,6 @@ DWORD ReadExactly(HANDLE file, size_t size, std::vector<unsigned char>* bytes)
             bytes->clear();
             return error;
         }
-        // file shrank while reading, the bytes are no consistent copy
         if (read == 0)
         {
             bytes->clear();

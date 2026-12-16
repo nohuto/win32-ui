@@ -143,6 +143,20 @@ std::wstring FullPath(const wchar_t* path)
     }
 }
 
+std::wstring ExtendedPath(const wchar_t* path)
+{
+    const std::wstring full = FullPath(path);
+    if (IsDevicePath(full))
+    {
+        return full;
+    }
+    if (IsSeparator(full, 0) && IsSeparator(full, 1))
+    {
+        return L"\\\\?\\UNC" + full.substr(1);
+    }
+    return IsDriveAbsolute(full) ? L"\\\\?\\" + full : full;
+}
+
 std::wstring ParentDirectory(std::wstring_view path)
 {
     const size_t root = RootLength(path);
@@ -173,7 +187,6 @@ std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
     {
         return path;
     }
-    // a rooted right side wins, a leading separator alone keeps the root of left
     const size_t right_root = RootLength(right);
     if (right_root > 1 || (right_root == 1 && RootLength(path) == 0))
     {
@@ -297,14 +310,10 @@ bool IsMissing(const wchar_t* path) noexcept
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
-// SHCreateDirectoryExW and unprefixed CreateDirectoryW stop at 248 characters
+// SHCreateDirectoryExW takes only full paths below 248 characters, extended ones too
 DWORD EnsureDirectory(const wchar_t* path)
 {
-    std::wstring full = FullPath(path);
-    if (full.size() >= MAX_PATH - 12 && !IsDevicePath(full))
-    {
-        full = IsSeparator(full, 0) ? L"\\\\?\\UNC" + full.substr(1) : L"\\\\?\\" + full;
-    }
+    const std::wstring full = ExtendedPath(path);
     std::vector<size_t> ends = {full.size()};
     while (!ends.empty())
     {
@@ -340,7 +349,7 @@ std::wstring KnownFolderPath(const GUID& folder, DWORD flags, HANDLE token)
 DWORD ForEachFile(const wchar_t* pattern, bool (*visit)(void* context, const WIN32_FIND_DATAW& data), void* context)
 {
     WIN32_FIND_DATAW data;
-    // no short names and larger batches, WinSxS 31.6 to 8.6 ms, Vista rejects both flags
+    // Vista rejects FindExInfoBasic and FIND_FIRST_EX_LARGE_FETCH
     UniqueFind find(FindFirstFileExW(pattern, FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH));
     if (!find && GetLastError() == ERROR_INVALID_PARAMETER)
     {

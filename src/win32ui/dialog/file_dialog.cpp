@@ -53,7 +53,7 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
         return;
     }
     const std::wstring own_desktop = g_missing_desktop_prompt ? KnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY) : std::wstring();
-    if (!own_desktop.empty() && IsMissing(own_desktop.c_str()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.c_str()))
+    if (!own_desktop.empty() && IsMissing(ExtendedPath(own_desktop.c_str()).c_str()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.c_str()))
     {
         EnsureDirectory(own_desktop.c_str());
     }
@@ -125,7 +125,6 @@ class ChoiceEvents final : public IFileDialogEvents
         {
             customize_->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
         }
-        // hidden selection moves to the closest shown choice before it
         const auto at = std::ranges::find(choices_, selected, &FileDialogChoice::id);
         if (at != choices_.end() && Hidden(*at, type))
         {
@@ -244,7 +243,6 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
         return Win32FromHResult(hr);
     }
     path->assign(text.get());
-    // outputs only change together, on success
     if (customize)
     {
         *spec.choice = chosen;

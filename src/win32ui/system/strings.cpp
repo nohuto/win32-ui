@@ -128,9 +128,16 @@ bool IsBlank(std::wstring_view text) noexcept
 std::wstring ToLowerText(std::wstring_view text)
 {
     std::wstring result(text);
-    for (size_t at = 0; at < result.size(); at += MAXDWORD)
+    for (size_t at = 0; at < result.size();)
     {
-        CharLowerBuffW(result.data() + at, static_cast<DWORD>(std::min<size_t>(result.size() - at, MAXDWORD)));
+        size_t chunk = std::min<size_t>(result.size() - at, MAXDWORD);
+        // a surrogate pair split between two calls stays unlowered
+        if (at + chunk < result.size() && IS_HIGH_SURROGATE(result[at + chunk - 1]))
+        {
+            --chunk;
+        }
+        CharLowerBuffW(result.data() + at, static_cast<DWORD>(chunk));
+        at += chunk;
     }
     return result;
 }
