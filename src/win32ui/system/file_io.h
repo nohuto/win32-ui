@@ -26,7 +26,7 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
 std::wstring FileReadErrorText(DWORD error);
 
 std::wstring RandomFileSuffix(const wchar_t* extension);
-// GetTempPath2W where it exists (SYSTEM gets SystemTemp)
+// GetTempPath2W where it exists, SYSTEM then gets SystemTemp
 DWORD TempDirectory(std::wstring* path);
 DWORD CreateTempFolder(std::wstring_view prefix, std::wstring* path);
 // waits briefly while another process holds path

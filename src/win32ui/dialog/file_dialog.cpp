@@ -52,11 +52,10 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
     {
         return;
     }
-    UniqueCoTask<PWSTR> own_desktop;
-    if (g_missing_desktop_prompt && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY, nullptr, own_desktop.put())) &&
-        IsMissing(own_desktop.get()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.get()))
+    const std::wstring own_desktop = g_missing_desktop_prompt ? KnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY) : std::wstring();
+    if (!own_desktop.empty() && IsMissing(own_desktop.c_str()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.c_str()))
     {
-        CreateDirectoryW(own_desktop.get(), nullptr);
+        CreateDirectoryW(own_desktop.c_str(), nullptr);
     }
     SetFolder(dialog, ShellUserDocuments(), true);
 }

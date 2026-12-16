@@ -56,7 +56,7 @@ DWORD Sha256(std::string_view bytes, Sha256Digest* digest)
     // ULONG pieces, the data may pass 4 GB
     for (size_t done = 0; BCRYPT_SUCCESS(status) && done < bytes.size();)
     {
-        const ULONG count = static_cast<ULONG>((std::min<size_t>)(bytes.size() - done, 0x40000000));
+        const ULONG count = static_cast<ULONG>(std::min<size_t>(bytes.size() - done, 0x40000000));
         status = BCryptHashData(hash.get(), reinterpret_cast<PUCHAR>(const_cast<char*>(bytes.data() + done)), count, 0);
         done += count;
     }

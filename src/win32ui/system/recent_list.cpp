@@ -6,6 +6,7 @@
 #include "win32ui/system/strings.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace win32ui
 {

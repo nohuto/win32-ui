@@ -14,12 +14,14 @@
 #include "win32ui/text/text.h"
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <initializer_list>
 #include <optional>
+#include <utility>
 
 namespace win32ui
 {
@@ -28,8 +30,10 @@ namespace
 
 constexpr DWORD kChunkBytes = 1u << 20;
 constexpr int kTempAttempts = 16;
-constexpr int kMoveRetries = 20;
-constexpr DWORD kMoveRetryMs = 25;
+constexpr int kHoldRetries = 20;
+constexpr DWORD kHoldRetryMs = 25;
+
+std::atomic<unsigned> g_suffix_sequence;
 
 DWORD WriteAll(HANDLE file, std::string_view bytes)
 {
@@ -50,38 +54,49 @@ DWORD WriteAll(HANDLE file, std::string_view bytes)
     return ERROR_SUCCESS;
 }
 
-// read-only files and directories never become replaceable, retries only help against scanners
-bool Replaceable(const wchar_t* path)
-{
-    const DWORD attributes = GetFileAttributesW(path);
-    return attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) == 0;
-}
-
-DWORD MoveOver(const wchar_t* from, const wchar_t* to)
+// the access ReplaceFileW needs, a held target gives a sharing violation here where MoveFileExW says access denied
+DWORD WaitForTarget(const wchar_t* path)
 {
     for (int retry = 0;; ++retry)
     {
-        if (MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        {
-            return ERROR_SUCCESS;
-        }
-        const DWORD error = GetLastError();
-        const bool transient = error == ERROR_SHARING_VIOLATION || (error == ERROR_ACCESS_DENIED && Replaceable(to));
-        if (!transient || retry == kMoveRetries)
+        const UniqueFile target(CreateFileW(path, GENERIC_READ | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+        const DWORD error = target ? ERROR_SUCCESS : GetLastError();
+        if (error != ERROR_SHARING_VIOLATION || retry == kHoldRetries)
         {
             return error;
         }
-        Sleep(kMoveRetryMs);
+        Sleep(kHoldRetryMs);
     }
+}
+
+// keeps DACL, attributes, streams and creation time, the backup holds the old file until the new one has its name
+DWORD ReplaceTarget(const wchar_t* temp_path, const wchar_t* path, const std::wstring& folder)
+{
+    const std::wstring backup = folder + RandomFileSuffix(L".tmp");
+    if (ReplaceFileW(path, temp_path, backup.c_str(), REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, nullptr, nullptr))
+    {
+        DeleteFileW(backup.c_str());
+        return ERROR_SUCCESS;
+    }
+    const DWORD error = GetLastError();
+    if (error == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
+    {
+        MoveFileExW(backup.c_str(), path, MOVEFILE_WRITE_THROUGH);
+    }
+    DeleteFileW(temp_path);
+    return error;
 }
 
 DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> parts)
 {
+    const std::wstring_view target(path);
+    // own short names, the target name can already fill the component length limit
+    const std::wstring folder(target.substr(0, target.find_last_of(L"\\/:") + 1));
     for (int attempt = 0; attempt < kTempAttempts; ++attempt)
     {
-        const std::wstring temp_path = path + RandomFileSuffix(L".tmp");
+        const std::wstring temp_path = folder + RandomFileSuffix(L".tmp");
         // DELETE keeps scanners that dont share delete out, so a failed write can always remove the file
-        const UniqueFile file(CreateFileW(temp_path.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        UniqueFile file(CreateFileW(temp_path.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!file)
         {
             const DWORD error = GetLastError();
@@ -102,7 +117,18 @@ DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> pa
         }
         if (error == ERROR_SUCCESS)
         {
-            error = MoveOver(temp_path.c_str(), path);
+            error = WaitForTarget(path);
+            if (error == ERROR_SUCCESS)
+            {
+                // ReplaceFileW opens the temporary file without sharing
+                file.reset();
+                return ReplaceTarget(temp_path.c_str(), path, folder);
+            }
+            // a missing target has no metadata, an unreadable one cannot give it
+            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_ACCESS_DENIED)
+            {
+                error = MoveFileExW(temp_path.c_str(), path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? ERROR_SUCCESS : GetLastError();
+            }
         }
         if (error != ERROR_SUCCESS)
         {
@@ -199,9 +225,14 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
             *text = std::move(*wide);
             found = bom ? TextEncoding::kUtf8Bom : TextEncoding::kUtf8;
         }
-        else if (!bom && ansi_fallback)
+        // a UTF-8 ACP would only hide the invalid bytes behind U+FFFD
+        else if (!bom && ansi_fallback && GetACP() != CP_UTF8)
         {
             *text = MultiByteToWide(view, CP_ACP);
+            if (text->empty())
+            {
+                return ERROR_INVALID_DATA;
+            }
             found = TextEncoding::kAnsi;
         }
         else
@@ -222,7 +253,8 @@ std::wstring RandomFileSuffix(const wchar_t* extension)
     unsigned low = 0;
     if (rand_s(&high) != 0 || rand_s(&low) != 0)
     {
-        high = GetTickCount();
+        // the sequence keeps retries within one tick apart
+        high = GetTickCount() + g_suffix_sequence.fetch_add(1, std::memory_order_relaxed);
         low = GetCurrentProcessId();
     }
     wchar_t suffix[20] = {};
@@ -248,7 +280,6 @@ DWORD TempDirectory(std::wstring* path)
             *path = std::move(buffer);
             return ERROR_SUCCESS;
         }
-        // too small, length is the size it needs
         buffer.resize(length);
     }
 }

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <vector>
 
 namespace win32ui
 {
@@ -35,7 +36,7 @@ bool IsDevicePath(std::wstring_view path) noexcept
     return path.size() >= 4 && IsSeparator(path, 0) && IsSeparator(path, 1) && (path[2] == L'?' || path[2] == L'.') && IsSeparator(path, 3);
 }
 
-// before Windows 11 "NUL.txt" and "NUL .txt" are still the NUL device
+// before Windows 11 NUL.txt and NUL .txt still name the NUL device
 bool IsDeviceName(std::wstring_view name) noexcept
 {
     std::wstring_view stem = name.substr(0, name.find(L'.'));
@@ -51,11 +52,11 @@ bool IsDeviceName(std::wstring_view name) noexcept
     return (EqualsInsensitive(stem.substr(0, 3), L"COM") || EqualsInsensitive(stem.substr(0, 3), L"LPT")) && ((digit >= L'0' && digit <= L'9') || digit == L'\x00B9' || digit == L'\x00B2' || digit == L'\x00B3');
 }
 
-// drive, UNC, \\?\ and \\.\ roots like PathCchRemoveFileSpec, "\\.\C:" is the volume, GLOBALROOT device roots too
+// roots like PathCchRemoveFileSpec, \\.\C: is the volume
 size_t RootLength(std::wstring_view path) noexcept
 {
     const auto is_separator = [&](size_t index) { return IsSeparator(path, index); };
-    // end of the second component from start ("server\share")
+    // end of the second component from start, server\share
     const auto share_end = [&](size_t start) {
         const size_t server_end = path.find_first_of(L"\\/", start);
         const size_t end = server_end == std::wstring_view::npos ? server_end : path.find_first_of(L"\\/", server_end + 1);
@@ -67,12 +68,12 @@ size_t RootLength(std::wstring_view path) noexcept
         {
             return share_end(8);
         }
-        // "\\?\GLOBALROOT\Device\HarddiskVolume1" is the volume, other GLOBALROOT paths have the plain device root
+        // \\?\GLOBALROOT\Device\HarddiskVolume1 is the volume, other GLOBALROOT paths have the plain device root
         if (path.size() > 22 && EqualsInsensitive(path.substr(4, 10), L"GLOBALROOT") && is_separator(14) && EqualsInsensitive(path.substr(15, 6), L"Device") &&
             is_separator(21) && !is_separator(22))
         {
             const size_t end = share_end(15);
-            // "\\?\GLOBALROOT\Device\Mup\server\share" is "\\server\share"
+            // \\?\GLOBALROOT\Device\Mup\server\share is \\server\share
             if (end == 25 && EqualsInsensitive(path.substr(22, 3), L"Mup") && is_separator(end))
             {
                 return share_end(26);
@@ -123,12 +124,12 @@ std::wstring ModuleDirectory()
     return ParentDirectory(ModulePath());
 }
 
-std::wstring FullPath(const std::wstring& path)
+std::wstring FullPath(const wchar_t* path)
 {
     std::wstring full(MAX_PATH, L'\0');
     for (;;)
     {
-        const DWORD length = path.empty() ? 0 : GetFullPathNameW(path.c_str(), static_cast<DWORD>(full.size()), full.data(), nullptr);
+        const DWORD length = *path ? GetFullPathNameW(path, static_cast<DWORD>(full.size()), full.data(), nullptr) : 0;
         if (length == 0)
         {
             return path;
@@ -152,18 +153,18 @@ std::wstring ParentDirectory(std::wstring_view path)
 
 std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
 {
-    // right side with \\?\ or \\.\ is absolute and must keep its prefix (see below)
+    // right side with \\?\ or \\.\ is absolute and keeps its prefix
     if (left.empty() || IsDevicePath(right))
     {
         return std::wstring(right);
     }
     std::wstring path(left);
-    // PathCchCombine only knows '\' as a separator
+    // PathCchCombine only takes backslash separators
     if (path.back() == L'/')
     {
         path.back() = L'\\';
     }
-    // PathCchCombine caps at MAX_PATH, drops \\?\ and reads the "." of \\.\ as a folder, those paths join below
+    // PathCchCombine caps at MAX_PATH, drops \\?\ and reads the dot of \\.\ as a folder, those paths join below
     static const auto combine = ImportProc<HRESULT(WINAPI*)(PWSTR, size_t, PCWSTR, PCWSTR)>(L"kernelbase.dll", "PathCchCombine");
     wchar_t combined[MAX_PATH];
     if (combine && !IsDevicePath(left) && SUCCEEDED(combine(combined, MAX_PATH, path.c_str(), std::wstring(right).c_str())))
@@ -181,7 +182,7 @@ std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
         path.resize(RootLength(path));
         right.remove_prefix(1);
     }
-    if (path.back() != L'\\')
+    if (!right.empty() && path.back() != L'\\')
     {
         path.push_back(L'\\');
     }
@@ -228,11 +229,10 @@ std::wstring EnsureFileExtension(std::wstring path, std::wstring_view extension)
 
 std::wstring ReplaceFileExtension(std::wstring path, std::wstring_view extension)
 {
-    const size_t dot = path.rfind(L'.');
-    const size_t separator = path.find_last_of(L"\\/");
-    if (dot != std::wstring::npos && (separator == std::wstring::npos || dot > separator))
+    const std::wstring_view name = NameOf(path);
+    if (const size_t dot = name.rfind(L'.'); dot != std::wstring_view::npos)
     {
-        path.erase(dot);
+        path.erase(path.size() - name.size() + dot);
     }
     return path.append(extension);
 }
@@ -295,19 +295,31 @@ bool IsMissing(const wchar_t* path) noexcept
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
+// SHCreateDirectoryExW takes only full paths below 248 characters, extended ones too
 DWORD EnsureDirectory(const wchar_t* path)
 {
-    const int result = SHCreateDirectoryExW(nullptr, path, nullptr);
-    if (result != ERROR_ALREADY_EXISTS && result != ERROR_FILE_EXISTS)
+    const std::wstring full = FullPath(path);
+    // ends of the directories still to create, the deepest missing one comes last
+    std::vector<size_t> ends = {full.size()};
+    while (!ends.empty())
     {
-        return static_cast<DWORD>(result);
+        const std::wstring directory = full.substr(0, ends.back());
+        const DWORD error = CreateDirectoryW(directory.c_str(), nullptr) ? ERROR_SUCCESS : GetLastError();
+        const size_t parent = ParentDirectory(directory).size();
+        if (error == ERROR_PATH_NOT_FOUND && parent < directory.size())
+        {
+            ends.push_back(parent);
+        }
+        else if (error != ERROR_SUCCESS && !IsDirectory(directory.c_str()))
+        {
+            return error;
+        }
+        else
+        {
+            ends.pop_back();
+        }
     }
-    const DWORD attributes = GetFileAttributesW(path);
-    if (attributes == INVALID_FILE_ATTRIBUTES)
-    {
-        return GetLastError();
-    }
-    return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? ERROR_SUCCESS : ERROR_ALREADY_EXISTS;
+    return ERROR_SUCCESS;
 }
 
 std::wstring KnownFolderPath(const GUID& folder, DWORD flags, HANDLE token)
@@ -323,7 +335,7 @@ std::wstring KnownFolderPath(const GUID& folder, DWORD flags, HANDLE token)
 DWORD ForEachFile(const wchar_t* pattern, bool (*visit)(void* context, const WIN32_FIND_DATAW& data), void* context)
 {
     WIN32_FIND_DATAW data;
-    // no short names and larger batches (WinSxS 31.6 -> 8.6 ms), Vista rejects both flags
+    // no short names and larger batches, WinSxS 31.6 to 8.6 ms, Vista rejects both flags
     UniqueFind find(FindFirstFileExW(pattern, FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH));
     if (!find && GetLastError() == ERROR_INVALID_PARAMETER)
     {

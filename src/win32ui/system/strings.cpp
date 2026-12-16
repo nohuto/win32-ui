@@ -17,6 +17,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <iterator>
+#include <limits>
 
 namespace win32ui
 {
@@ -25,10 +26,9 @@ namespace
 
 using FindStringOrdinalFn = int(WINAPI*)(DWORD, LPCWSTR, int, LPCWSTR, int, BOOL);
 
-constexpr DWORD kFindFromStart = 0x00400000;
 // CompareStringOrdinal and FindStringOrdinal take int lengths
 constexpr size_t kMaxPiece = INT_MAX;
-// decimal digits besides ASCII that wcstoul of the CRT takes (corecrt_internal_strtox.h)
+// decimal digits besides ASCII that the CRT wcstoul takes, see corecrt_internal_strtox.h
 constexpr wchar_t kDigitZeros[] = {0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0C66, 0x0CE6, 0x0D66, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x17E0, 0x1810, 0xFF10};
 
 int DigitValue(wchar_t character) noexcept
@@ -128,9 +128,13 @@ bool IsBlank(std::wstring_view text) noexcept
 std::wstring ToLower(std::wstring_view text)
 {
     std::wstring result(text);
-    for (size_t at = 0; at < result.size(); at += MAXDWORD)
+    // surrogate pairs keep their case like in registry names and CompareStringOrdinal, CharLowerBuffW would fold them
+    for (size_t at = 0; at < result.size();)
     {
-        CharLowerBuffW(result.data() + at, static_cast<DWORD>(std::min<size_t>(result.size() - at, MAXDWORD)));
+        const auto surrogate = std::find_if(result.begin() + at, result.end(), [](wchar_t character) { return character >= 0xD800 && character <= 0xDFFF; });
+        const size_t run = std::min<size_t>(static_cast<size_t>(surrogate - result.begin()) - at, MAXDWORD);
+        CharLowerBuffW(result.data() + at, static_cast<DWORD>(run));
+        at += std::max<size_t>(run, 1);
     }
     return result;
 }
@@ -167,7 +171,7 @@ size_t FindInsensitive(std::wstring_view text, std::wstring_view needle) noexcep
     {
         return FindInsensitiveScan(text, needle);
     }
-    const int found = find(kFindFromStart, text.data(), static_cast<int>(text.size()), needle.data(), static_cast<int>(needle.size()), TRUE);
+    const int found = find(FIND_FROMSTART, text.data(), static_cast<int>(text.size()), needle.data(), static_cast<int>(needle.size()), TRUE);
     return found < 0 ? std::wstring_view::npos : static_cast<size_t>(found);
 }
 

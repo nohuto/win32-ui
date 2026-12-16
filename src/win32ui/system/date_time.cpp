@@ -11,6 +11,7 @@
 #include <cstring>
 #include <cwchar>
 #include <iterator>
+#include <mutex>
 #include <optional>
 
 namespace win32ui
@@ -19,6 +20,7 @@ namespace
 {
 
 using ZoneConvertFn = BOOL(WINAPI*)(const DYNAMIC_TIME_ZONE_INFORMATION*, const SYSTEMTIME*, LPSYSTEMTIME);
+using YearRulesFn = BOOL(WINAPI*)(USHORT, PDYNAMIC_TIME_ZONE_INFORMATION, LPTIME_ZONE_INFORMATION);
 
 // LOCALE_SSHORTTIME, Windows 7 and later
 constexpr LCTYPE kShortTime = 0x00000079;
@@ -67,7 +69,7 @@ bool DynamicZone(DYNAMIC_TIME_ZONE_INFORMATION* zone) noexcept
     return GetDynamicTimeZoneInformation(zone) != TIME_ZONE_ID_INVALID && !zone->DynamicDaylightTimeDisabled;
 }
 
-// each UTC year caches the ticks of its offset changes, a conversion in another year reads the registry (5 us)
+// each UTC year caches the ticks of its offset changes, a conversion in another year reads the registry, 5 us
 constexpr ULONGLONG kTicksPerMs = 10'000;
 constexpr ULONGLONG kTicksPerDay = 86'400'000 * kTicksPerMs;
 // near New Year the rules of the other year can apply, those days convert one by one
@@ -83,7 +85,7 @@ struct YearOffsets
 {
     ULONGLONG begin = 0;
     ULONGLONG end = 0;
-    // 0 = convert one by one
+    // 0 means convert one by one
     size_t count = 0;
     ULONGLONG at[kMaxChanges] = {};
     LONGLONG offset[kMaxChanges] = {};
@@ -91,7 +93,7 @@ struct YearOffsets
 
 struct OffsetCache
 {
-    SRWLOCK lock = SRWLOCK_INIT;
+    std::mutex lock;
     DYNAMIC_TIME_ZONE_INFORMATION current = {};
     bool current_dynamic = false;
     bool current_read = false;
@@ -128,15 +130,19 @@ bool ProbeOffset(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG tick, LONG
     return true;
 }
 
+bool YearRules(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD year, TIME_ZONE_INFORMATION* rules) noexcept
+{
+    // Vista SP1 and later, the headers declare it from Windows 7 on
+    static const auto year_rules = ImportProc<YearRulesFn>(L"kernel32.dll", "GetTimeZoneInformationForYear");
+    DYNAMIC_TIME_ZONE_INFORMATION copy = zone;
+    return year_rules && year_rules(year, &copy, rules);
+}
+
 // valid rules can put both DST changes into one week, weekly samples would miss them
 bool ChangesFarApart(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD year) noexcept
 {
-    // Vista SP1 and later, the headers declare it from Windows 7 on
-    using YearRulesFn = BOOL(WINAPI*)(USHORT, PDYNAMIC_TIME_ZONE_INFORMATION, LPTIME_ZONE_INFORMATION);
-    static const auto year_rules = ImportProc<YearRulesFn>(L"kernel32.dll", "GetTimeZoneInformationForYear");
-    DYNAMIC_TIME_ZONE_INFORMATION copy = zone;
     TIME_ZONE_INFORMATION rules = {};
-    if (!year_rules || !year_rules(year, &copy, &rules))
+    if (!YearRules(zone, year, &rules))
     {
         return false;
     }
@@ -163,7 +169,7 @@ void FillYear(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD utc_year, YearOffs
     const ULONGLONG last = year->end - kTicksPerMs;
     for (ULONGLONG sample = year->begin; sample < last;)
     {
-        const ULONGLONG next = (std::min)(sample + kSampleStep, last);
+        const ULONGLONG next = std::min(sample + kSampleStep, last);
         LONGLONG next_offset = 0;
         if (!ProbeOffset(zone, next, &next_offset))
         {
@@ -242,13 +248,13 @@ const YearOffsets* YearOf(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG t
     return &year;
 }
 
-// zone null = the current zone, false when it has no dynamic rules
+// null zone is the current zone, false when it has no dynamic rules
 bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& utc, const SYSTEMTIME& system, SYSTEMTIME* local) noexcept
 {
     // SYSTEMTIME holds whole ms
     const ULONGLONG tick = FileTimeTicks(utc) / kTicksPerMs * kTicksPerMs;
     OffsetCache& cache = g_offsets;
-    AcquireSRWLockExclusive(&cache.lock);
+    std::unique_lock lock(cache.lock);
     if (!zone)
     {
         const int64_t frequency = QpcClock::Frequency();
@@ -263,7 +269,6 @@ bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& ut
         t_last_conversion = now;
         if (!cache.current_dynamic)
         {
-            ReleaseSRWLockExclusive(&cache.lock);
             return false;
         }
     }
@@ -283,10 +288,10 @@ bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& ut
     {
         // copy, the current zone can change once the lock is gone
         const DYNAMIC_TIME_ZONE_INFORMATION copy = rules;
-        ReleaseSRWLockExclusive(&cache.lock);
+        lock.unlock();
         return ZoneTimeToLocal(copy, system, local);
     }
-    ReleaseSRWLockExclusive(&cache.lock);
+    lock.unlock();
     const ULONGLONG converted = tick + static_cast<ULONGLONG>(offset);
     const FILETIME local_file = FileTimeFromTicks(converted);
     return FileTimeToSystemTime(&local_file, local) != FALSE;
@@ -316,17 +321,27 @@ std::wstring DateTimePattern()
     return LocaleText(LOCALE_SSHORTDATE) + L' ' + TimePattern(false);
 }
 
-// Windows 7 and later pick the year rules by local time, the UTC year is wrong near New Year
 bool ZoneTimeToLocal(const DYNAMIC_TIME_ZONE_INFORMATION& zone, const SYSTEMTIME& utc, SYSTEMTIME* local) noexcept
 {
     static const auto to_local = ImportProc<ZoneConvertFn>(L"kernel32.dll", "SystemTimeToTzSpecificLocalTimeEx");
-    return to_local && to_local(&zone, &utc, local);
+    if (to_local)
+    {
+        return to_local(&zone, &utc, local);
+    }
+    // Vista SP1, the Windows 7 export differs only near New Year in zones that changed their rules there
+    TIME_ZONE_INFORMATION rules = {};
+    return YearRules(zone, utc.wYear, &rules) && SystemTimeToTzSpecificLocalTime(&rules, &utc, local);
 }
 
 bool ZoneLocalToUtc(const DYNAMIC_TIME_ZONE_INFORMATION& zone, const SYSTEMTIME& local, SYSTEMTIME* utc) noexcept
 {
     static const auto to_utc = ImportProc<ZoneConvertFn>(L"kernel32.dll", "TzSpecificLocalTimeToSystemTimeEx");
-    return to_utc && to_utc(&zone, &local, utc);
+    if (to_utc)
+    {
+        return to_utc(&zone, &local, utc);
+    }
+    TIME_ZONE_INFORMATION rules = {};
+    return YearRules(zone, local.wYear, &rules) && TzSpecificLocalTimeToSystemTime(&rules, &local, utc);
 }
 
 bool FileTimeToLocal(const FILETIME& utc, SYSTEMTIME* local) noexcept
