@@ -21,7 +21,6 @@ struct TypedText
         return !text.empty() && GetTickCount64() - at <= 1000;
     }
 
-    // false for non search characters, spaces only extend existing text
     bool Feed(wchar_t character)
     {
         if (character != L'\b' && (!std::iswprint(character) || character == L'\t'))

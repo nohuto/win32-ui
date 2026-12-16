@@ -18,7 +18,6 @@ struct LanguagePack
     std::wstring name;
 };
 
-// translations stay valid until exit
 DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code);
 std::vector<LanguagePack> InstalledLanguages(const wchar_t* folder);
 const wchar_t* Translate(const wchar_t* english) noexcept;

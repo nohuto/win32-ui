@@ -21,8 +21,7 @@
 namespace win32ui
 {
 
-// success can be positive, test with SUCCEEDED
-HRESULT NameThread(HANDLE thread, const wchar_t* name) noexcept;
+DWORD NameThread(HANDLE thread, const wchar_t* name) noexcept;
 
 // virtual destructor lets a queue drain free any payload
 class PostedPayload

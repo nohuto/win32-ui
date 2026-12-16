@@ -46,7 +46,6 @@ class UniqueResource
     {
         return value_;
     }
-    // closes the current handle before an API writes a new one through an out parameter
     value_type* put() noexcept
     {
         reset();
@@ -188,7 +187,6 @@ struct CoTaskMemoryTraits
     }
 };
 
-// COM interface pointers, one reference
 template <typename T>
 struct ComTraits
 {

@@ -6,7 +6,6 @@
 namespace win32ui
 {
 
-// call before CoUninitialize
 void ReleaseAccessibility();
 
 }

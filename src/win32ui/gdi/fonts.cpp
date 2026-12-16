@@ -45,7 +45,6 @@ LOGFONTW NonClientFont(UINT dpi, LOGFONTW NONCLIENTMETRICSW::* member)
     }
     else if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0))
     {
-        // metrics use system DPI
         font = metrics.*member;
         font.lfHeight = MulDiv(font.lfHeight, static_cast<int>(dpi), SystemFontDpi());
     }

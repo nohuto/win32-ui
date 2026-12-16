@@ -8,14 +8,12 @@
 namespace win32ui
 {
 
-// for exports newer than the build target
 template <typename Fn>
 Fn ImportProc(HMODULE module, const char* name) noexcept
 {
     return module ? reinterpret_cast<Fn>(GetProcAddress(module, name)) : nullptr;
 }
 
-// module must already be loaded
 template <typename Fn>
 Fn ImportProc(const wchar_t* module, const char* name) noexcept
 {

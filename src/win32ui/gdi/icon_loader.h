@@ -14,7 +14,6 @@ inline constexpr int kIconDip = 16;
 
 HICON LoadIconResource(int resource_id, UINT dpi);
 HICON LoadIconFromFile(PCWSTR path, UINT dpi);
-// false when nothing was added, the indexes after it would shift
 bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size);
 
 }

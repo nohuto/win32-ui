@@ -21,9 +21,7 @@ int FontPointSize(const LOGFONTW& font, int zero_height_fallback = 0);
 int FontHeight(int point_size);
 int FontHeight(int point_size, UINT dpi);
 
-// the font lives until replaced or reset, a failed creation keeps the old one, call again after a DPI change
 bool SetMonoFont(HWND dialog, std::initializer_list<int> controls, HFONT size_from, UniqueFont* font);
-// measures on the DC of window, a null font takes the WM_GETFONT font of window
 TEXTMETRICW FontMetrics(HFONT font, HWND window = nullptr);
 
 class FontSet

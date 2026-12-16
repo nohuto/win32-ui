@@ -14,87 +14,6 @@ namespace win32ui
 namespace
 {
 
-const wchar_t* ErrorMessage(JsonErrorCode code) noexcept
-{
-    switch (code)
-    {
-    case JsonErrorCode::kExpectedCharacter:
-        return TextNoop(L"Expected '%c'.");
-    case JsonErrorCode::kTooDeep:
-        return TextNoop(L"The file is nested too deeply.");
-    case JsonErrorCode::kUnterminatedComment:
-        return TextNoop(L"An unterminated block comment is not allowed.");
-    case JsonErrorCode::kUnexpectedToken:
-        return TextNoop(L"Unexpected token.");
-    case JsonErrorCode::kStringTooLong:
-        return TextNoop(L"A text member is longer than the format allows.");
-    case JsonErrorCode::kUnterminatedString:
-        return TextNoop(L"The file ends inside a string.");
-    case JsonErrorCode::kUnescapedControl:
-        return TextNoop(L"A string contains an unescaped control character.");
-    case JsonErrorCode::kMalformedEscape:
-        return TextNoop(L"A string contains a malformed escape.");
-    case JsonErrorCode::kUnsupportedEscape:
-        return TextNoop(L"A string contains an unsupported escape.");
-    case JsonErrorCode::kUnsignedExpected:
-        return TextNoop(L"An unsigned number was expected.");
-    case JsonErrorCode::kLeadingZero:
-        return TextNoop(L"A number has a leading zero.");
-    case JsonErrorCode::kNumberOutOfRange:
-        return TextNoop(L"A number is out of range.");
-    case JsonErrorCode::kIntegersOnly:
-        return TextNoop(L"Only integers are supported.");
-    case JsonErrorCode::kBooleanExpected:
-        return TextNoop(L"A boolean was expected.");
-    case JsonErrorCode::kEmptyFraction:
-        return TextNoop(L"A number has an empty fraction.");
-    case JsonErrorCode::kEmptyExponent:
-        return TextNoop(L"A number has an empty exponent.");
-    case JsonErrorCode::kTrailingContent:
-        return TextNoop(L"The file contains trailing content.");
-    default:
-        return L"";
-    }
-}
-
-void WriteErrorText(void* context, const JsonDiagnostic& diagnostic, std::wstring_view custom_text)
-{
-    auto* destination = static_cast<std::wstring*>(context);
-    if (!destination || !destination->empty() || !diagnostic.first_failure || diagnostic.code == JsonErrorCode::kNone)
-    {
-        return;
-    }
-    if (diagnostic.code == JsonErrorCode::kCustom)
-    {
-        if (custom_text.empty())
-        {
-            destination->assign(Text(L"The file isn't valid JSON."));
-        }
-        else
-        {
-            destination->assign(custom_text);
-        }
-    }
-    else
-    {
-        destination->assign(Text(ErrorMessage(diagnostic.code)));
-        // replaced by hand, a translated format must not reach printf
-        if (const size_t mark = destination->find(L"%c"); diagnostic.code == JsonErrorCode::kExpectedCharacter && mark != std::wstring::npos)
-        {
-            destination->replace(mark, 2, 1, diagnostic.expected);
-        }
-    }
-    destination->append(L" (")
-        .append(Text(L"Line"))
-        .append(L": ")
-        .append(std::to_wstring(diagnostic.position.line))
-        .append(L", ")
-        .append(Text(L"Column"))
-        .append(L": ")
-        .append(std::to_wstring(diagnostic.position.column))
-        .append(L")");
-}
-
 bool Digit(wchar_t character)
 {
     return character >= L'0' && character <= L'9';
@@ -123,49 +42,60 @@ bool Hex4(std::wstring_view text, std::size_t* cursor, unsigned* value)
 
 }
 
-JsonErrorSink JsonErrorText(std::wstring* destination) noexcept
-{
-    return {WriteErrorText, destination};
-}
-
-JsonReader::JsonReader(std::wstring_view text, JsonErrorSink errors, int max_depth) noexcept
-    : text_(text), errors_(errors), max_depth_(max_depth)
+JsonReader::JsonReader(std::wstring_view text, std::wstring* error, int max_depth) noexcept
+    : text_(text), error_(error), max_depth_(max_depth)
 {
 }
 
 bool JsonReader::Fail(std::wstring_view app_text)
 {
-    return Fail(JsonErrorCode::kCustom, 0, app_text);
+    return Reject(TextNoop(L"The file isn't valid JSON."), 0, app_text);
 }
 
-bool JsonReader::Fail(JsonErrorCode code, wchar_t expected, std::wstring_view custom_text)
+bool JsonReader::Reject(const wchar_t* message, wchar_t expected, std::wstring_view custom_text)
 {
-    JsonDiagnostic diagnostic;
-    diagnostic.code = code;
-    diagnostic.position = error_position_;
-    diagnostic.position.offset = cursor_;
-    diagnostic.expected = expected;
-    diagnostic.first_failure = !failed_;
-    for (std::size_t scan = error_position_.offset; scan < cursor_; ++scan)
+    if (!failed_ && error_ && error_->empty())
     {
-        // CR, LF and CRLF each end one line
-        if (text_[scan] == L'\n' || (text_[scan] == L'\r' && (scan + 1 == text_.size() || text_[scan + 1] != L'\n')))
+        std::size_t line = 1;
+        std::size_t column = 1;
+        for (std::size_t scan = 0; scan < cursor_; ++scan)
         {
-            ++diagnostic.position.line;
-            diagnostic.position.column = 1;
+            // CR, LF and CRLF each end one line
+            if (text_[scan] == L'\n' || (text_[scan] == L'\r' && (scan + 1 == text_.size() || text_[scan + 1] != L'\n')))
+            {
+                ++line;
+                column = 1;
+            }
+            else
+            {
+                ++column;
+            }
+        }
+        if (!custom_text.empty())
+        {
+            error_->assign(custom_text);
         }
         else
         {
-            ++diagnostic.position.column;
+            error_->assign(Text(message));
+            // replaced by hand, a translated format must not reach printf
+            if (const size_t mark = error_->find(L"%c"); expected && mark != std::wstring::npos)
+            {
+                error_->replace(mark, 2, 1, expected);
+            }
         }
+        error_->append(L" (")
+            .append(Text(L"Line"))
+            .append(L": ")
+            .append(std::to_wstring(line))
+            .append(L", ")
+            .append(Text(L"Column"))
+            .append(L": ")
+            .append(std::to_wstring(column))
+            .append(L")");
     }
-    error_position_ = diagnostic.position;
     cursor_ = text_.size();
     failed_ = true;
-    if (errors_.callback)
-    {
-        errors_.callback(errors_.context, diagnostic, custom_text);
-    }
     return false;
 }
 
@@ -202,7 +132,7 @@ void JsonReader::SkipSpace()
         }
         if (text_.size() - cursor_ < 2)
         {
-            Fail(JsonErrorCode::kUnterminatedComment);
+            Reject(TextNoop(L"An unterminated block comment is not allowed."));
             return;
         }
         cursor_ += 2;
@@ -219,7 +149,7 @@ bool JsonReader::Expect(wchar_t character)
 {
     if (Next() != character)
     {
-        return Fail(JsonErrorCode::kExpectedCharacter, character);
+        return Reject(TextNoop(L"Expected '%c'."), character);
     }
     ++cursor_;
     return true;
@@ -229,7 +159,7 @@ bool JsonReader::Open(wchar_t bracket)
 {
     if (++depth_ > max_depth_)
     {
-        return Fail(JsonErrorCode::kTooDeep);
+        return Reject(TextNoop(L"The file is nested too deeply."));
     }
     return Expect(bracket);
 }
@@ -259,7 +189,7 @@ bool JsonReader::Word(std::wstring_view word)
 {
     if (text_.substr(cursor_, word.size()) != word)
     {
-        return Fail(JsonErrorCode::kUnexpectedToken);
+        return Reject(TextNoop(L"Unexpected token."));
     }
     cursor_ += word.size();
     return true;
@@ -282,12 +212,12 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
         // checked before appending, so the limit also bounds the allocation
         if (out->size() + (cursor_ - run) > limit)
         {
-            return Fail(JsonErrorCode::kStringTooLong);
+            return Reject(TextNoop(L"A text member is longer than the format allows."));
         }
         out->append(text_.substr(run, cursor_ - run));
         if (cursor_ == text_.size())
         {
-            return Fail(JsonErrorCode::kUnterminatedString);
+            return Reject(TextNoop(L"The file ends inside a string."));
         }
         const wchar_t character = text_[cursor_++];
         if (character == L'"')
@@ -297,11 +227,11 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
         if (character != L'\\')
         {
             --cursor_;
-            return Fail(JsonErrorCode::kUnescapedControl);
+            return Reject(TextNoop(L"A string contains an unescaped control character."));
         }
         if (cursor_ == text_.size())
         {
-            return Fail(JsonErrorCode::kUnterminatedString);
+            return Reject(TextNoop(L"The file ends inside a string."));
         }
         const wchar_t escape = text_[cursor_++];
         switch (escape)
@@ -331,14 +261,14 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
                 unsigned unit = 0;
                 if (!Hex4(text_, &cursor_, &unit))
                 {
-                    return Fail(JsonErrorCode::kMalformedEscape);
+                    return Reject(TextNoop(L"A string contains a malformed escape."));
                 }
                 // one escape produces one UTF-16 unit
                 out->push_back(static_cast<wchar_t>(unit));
                 break;
             }
         default:
-            return Fail(JsonErrorCode::kUnsupportedEscape);
+            return Reject(TextNoop(L"A string contains an unsupported escape."));
         }
     }
 }
@@ -347,11 +277,11 @@ bool JsonReader::Unsigned(std::uint64_t* out)
 {
     if (!Digit(Next()))
     {
-        return Fail(JsonErrorCode::kUnsignedExpected);
+        return Reject(TextNoop(L"An unsigned number was expected."));
     }
     if (text_[cursor_] == L'0' && text_.size() - cursor_ >= 2 && Digit(text_[cursor_ + 1]))
     {
-        return Fail(JsonErrorCode::kLeadingZero);
+        return Reject(TextNoop(L"A number has a leading zero."));
     }
     std::uint64_t value = 0;
     for (; cursor_ < text_.size() && Digit(text_[cursor_]); ++cursor_)
@@ -359,13 +289,13 @@ bool JsonReader::Unsigned(std::uint64_t* out)
         const std::uint64_t digit = static_cast<std::uint64_t>(text_[cursor_] - L'0');
         if (value > (UINT64_MAX - digit) / 10)
         {
-            return Fail(JsonErrorCode::kNumberOutOfRange);
+            return Reject(TextNoop(L"A number is out of range."));
         }
         value = value * 10 + digit;
     }
     if (cursor_ < text_.size() && std::wcschr(L".eE-+", text_[cursor_]))
     {
-        return Fail(JsonErrorCode::kIntegersOnly);
+        return Reject(TextNoop(L"Only integers are supported."));
     }
     *out = value;
     return true;
@@ -377,7 +307,7 @@ bool JsonReader::Signed(std::int64_t* out)
     // Unsigned skips space and comments, none may follow the minus
     if (negative && (++cursor_ == text_.size() || !Digit(text_[cursor_])))
     {
-        return Fail(JsonErrorCode::kUnsignedExpected);
+        return Reject(TextNoop(L"An unsigned number was expected."));
     }
     std::uint64_t magnitude = 0;
     if (!Unsigned(&magnitude))
@@ -387,7 +317,7 @@ bool JsonReader::Signed(std::int64_t* out)
     const std::uint64_t limit = negative ? static_cast<std::uint64_t>(INT64_MAX) + 1 : static_cast<std::uint64_t>(INT64_MAX);
     if (magnitude > limit)
     {
-        return Fail(JsonErrorCode::kNumberOutOfRange);
+        return Reject(TextNoop(L"A number is out of range."));
     }
     *out = negative ? (magnitude == limit ? INT64_MIN : -static_cast<std::int64_t>(magnitude)) : static_cast<std::int64_t>(magnitude);
     return true;
@@ -398,7 +328,7 @@ bool JsonReader::Bool(bool* out)
     const wchar_t next = Next();
     if (next != L't' && next != L'f')
     {
-        return Fail(JsonErrorCode::kBooleanExpected);
+        return Reject(TextNoop(L"A boolean was expected."));
     }
     const bool value = next == L't';
     if (!Word(value ? L"true" : L"false"))
@@ -439,7 +369,7 @@ bool JsonReader::Skip()
     }
     if (cursor_ == digits || (text_[digits] == L'0' && cursor_ - digits > 1))
     {
-        return Fail(JsonErrorCode::kUnexpectedToken);
+        return Reject(TextNoop(L"Unexpected token."));
     }
     if (cursor_ < text_.size() && text_[cursor_] == L'.')
     {
@@ -450,7 +380,7 @@ bool JsonReader::Skip()
         }
         if (cursor_ == fraction)
         {
-            return Fail(JsonErrorCode::kEmptyFraction);
+            return Reject(TextNoop(L"A number has an empty fraction."));
         }
     }
     if (cursor_ < text_.size() && (text_[cursor_] == L'e' || text_[cursor_] == L'E'))
@@ -467,7 +397,7 @@ bool JsonReader::Skip()
         }
         if (cursor_ == exponent)
         {
-            return Fail(JsonErrorCode::kEmptyExponent);
+            return Reject(TextNoop(L"A number has an empty exponent."));
         }
     }
     return true;
@@ -476,7 +406,7 @@ bool JsonReader::Skip()
 bool JsonReader::End()
 {
     SkipSpace();
-    return !failed_ && (cursor_ == text_.size() || Fail(JsonErrorCode::kTrailingContent));
+    return !failed_ && (cursor_ == text_.size() || Reject(TextNoop(L"The file contains trailing content.")));
 }
 
 }

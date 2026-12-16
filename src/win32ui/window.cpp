@@ -141,6 +141,7 @@ DWORD RegisterWindowClass(HINSTANCE instance, const wchar_t* name, WNDPROC proc,
     return error == ERROR_CLASS_ALREADY_EXISTS ? ERROR_SUCCESS : error;
 }
 
+// WM_SETREDRAW TRUE would show a hidden window
 RedrawScope::RedrawScope(HWND window, UINT redraw_flags) noexcept
     : window_(window && (GetWindowLongPtrW(window, GWL_STYLE) & WS_VISIBLE) ? window : nullptr), flags_(redraw_flags)
 {

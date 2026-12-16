@@ -58,6 +58,7 @@ class ObjectCache
         }
 
         Entry& entry = entries_[next_];
+        entry.handle.reset();
         entry = {color, width, UniqueGdiObject<Handle>(factory())};
         next_ = (next_ + 1) % Capacity;
         return entry.handle.get();

@@ -8,7 +8,6 @@
 namespace win32ui
 {
 
-// caller must destroy it
 HICON LoadSystemIcon(PCWSTR id, int size, UINT dpi);
 
 }

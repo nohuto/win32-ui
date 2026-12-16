@@ -3,6 +3,7 @@
 
 #include "win32ui/system/worker.h"
 
+#include "win32ui/system/error_text.h"
 #include "win32ui/system_api.h"
 
 namespace win32ui
@@ -16,7 +17,7 @@ std::atomic<uint64_t> g_generation{0};
 
 }
 
-HRESULT NameThread(HANDLE thread, const wchar_t* name) noexcept
+DWORD NameThread(HANDLE thread, const wchar_t* name) noexcept
 {
     using SetDescription = HRESULT(WINAPI*)(HANDLE, PCWSTR);
     // windows 10 1607 and server 2016 export it from kernelbase only
@@ -24,7 +25,7 @@ HRESULT NameThread(HANDLE thread, const wchar_t* name) noexcept
         const SetDescription exported = ImportProc<SetDescription>(L"kernel32.dll", "SetThreadDescription");
         return exported ? exported : ImportProc<SetDescription>(L"kernelbase.dll", "SetThreadDescription");
     }();
-    return set_description ? set_description(thread, name) : E_NOTIMPL;
+    return set_description ? Win32FromHResult(set_description(thread, name)) : ERROR_CALL_NOT_IMPLEMENTED;
 }
 
 Session::~Session()

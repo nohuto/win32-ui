@@ -52,7 +52,6 @@ std::wstring Unquote(std::wstring_view line)
     return text;
 }
 
-// full directives of a format in order, none for an incomplete or unknown one
 std::optional<std::wstring> Directives(std::wstring_view text)
 {
     constexpr std::wstring_view kConversions = L"cCdiouxXeEfFgGaApsSZ";
@@ -89,8 +88,9 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
     auto flush = [&] {
         if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty())
         {
+            // a msgid with an incomplete directive is never a format, so any translation goes
             const std::optional<std::wstring> directives = Directives(id);
-            if (directives && directives == Directives(str))
+            if (!directives || directives == Directives(str))
             {
                 (*catalog)[id] = str;
             }

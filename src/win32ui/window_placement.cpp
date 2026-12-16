@@ -26,7 +26,7 @@ POINT WorkspaceOffset(const RECT& rect)
     return {info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top};
 }
 
-// saved rects come from files, false when the result leaves the coordinate range
+// saved rects come from files and can hold any value
 bool ScaledRect(const RECT& normal, POINT offset, UINT from_dpi, UINT to_dpi, RECT* rect)
 {
     LONGLONG width = LONGLONG{normal.right} - normal.left;
@@ -38,7 +38,7 @@ bool ScaledRect(const RECT& normal, POINT offset, UINT from_dpi, UINT to_dpi, RE
     }
     const LONGLONG left = LONGLONG{normal.left} + offset.x;
     const LONGLONG top = LONGLONG{normal.top} + offset.y;
-    if (left < LONG_MIN || top < LONG_MIN || left + width > LONG_MAX || top + height > LONG_MAX)
+    if (width <= 0 || height <= 0 || left < LONG_MIN || top < LONG_MIN || left + width > LONG_MAX || top + height > LONG_MAX)
     {
         return false;
     }

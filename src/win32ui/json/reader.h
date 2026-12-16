@@ -11,58 +11,10 @@
 namespace win32ui
 {
 
-enum class JsonErrorCode
-{
-    kNone,
-    kExpectedCharacter,
-    kTooDeep,
-    kUnterminatedComment,
-    kUnexpectedToken,
-    kStringTooLong,
-    kUnterminatedString,
-    kUnescapedControl,
-    kMalformedEscape,
-    kUnsupportedEscape,
-    kUnsignedExpected,
-    kLeadingZero,
-    kNumberOutOfRange,
-    kIntegersOnly,
-    kBooleanExpected,
-    kEmptyFraction,
-    kEmptyExponent,
-    kTrailingContent,
-    kCustom
-};
-
-struct JsonPosition
-{
-    std::size_t offset = 0;
-    std::size_t line = 1;
-    std::size_t column = 1;
-};
-
-struct JsonDiagnostic
-{
-    JsonErrorCode code = JsonErrorCode::kNone;
-    JsonPosition position;
-    wchar_t expected = 0;
-    bool first_failure = false;
-};
-
-using JsonErrorCallback = void (*)(void* context, const JsonDiagnostic& diagnostic, std::wstring_view custom_text);
-
-struct JsonErrorSink
-{
-    JsonErrorCallback callback = nullptr;
-    void* context = nullptr;
-};
-
-JsonErrorSink JsonErrorText(std::wstring* destination) noexcept;
-
 class JsonReader
 {
   public:
-    explicit JsonReader(std::wstring_view text, JsonErrorSink errors = {}, int max_depth = 16) noexcept;
+    explicit JsonReader(std::wstring_view text, std::wstring* error = nullptr, int max_depth = 16) noexcept;
 
     template <typename Member>
     bool Object(Member&& member)
@@ -122,12 +74,11 @@ class JsonReader
     bool Expect(wchar_t character);
     bool Word(std::wstring_view word);
     void SkipSpace();
-    bool Fail(JsonErrorCode code, wchar_t expected = 0, std::wstring_view custom_text = {});
+    bool Reject(const wchar_t* message, wchar_t expected = 0, std::wstring_view custom_text = {});
 
     std::wstring_view text_;
     std::size_t cursor_ = 0;
-    JsonErrorSink errors_;
-    JsonPosition error_position_;
+    std::wstring* error_ = nullptr;
     int max_depth_ = 16;
     int depth_ = 0;
     bool failed_ = false;

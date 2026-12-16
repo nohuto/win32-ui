@@ -21,7 +21,6 @@ HICON LoadScaledDown(HINSTANCE instance, PCWSTR name, int size)
     return load && SUCCEEDED(load(instance, name, size, size, &icon)) ? icon : nullptr;
 }
 
-// 0 means the system DPI
 int IconSize(int dip, UINT dpi)
 {
     return Scale(dip, dpi ? dpi : DpiForWindow(nullptr));

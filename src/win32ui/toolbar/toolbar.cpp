@@ -96,7 +96,7 @@ void LoadIcons(HWND toolbar, ToolbarState* state)
         {
             DestroyIcon(icon);
         }
-        // a short list would shift the icons of later buttons, the old list stays
+        // a short list would shift the icons of later buttons
         if (!added)
         {
             ImageList_Destroy(images);
