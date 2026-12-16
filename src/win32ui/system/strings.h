@@ -25,7 +25,9 @@ constexpr int HexDigitValue(wchar_t character) noexcept
 std::wstring_view TrimView(std::wstring_view text) noexcept;
 std::wstring TrimWhitespace(std::wstring_view text);
 bool IsBlank(std::wstring_view text) noexcept;
+// surrogate pairs keep their case like registry and NTFS names, ToLowerText folds them for free text
 std::wstring ToLower(std::wstring_view text);
+std::wstring ToLowerText(std::wstring_view text);
 
 int CompareInsensitive(std::wstring_view left, std::wstring_view right) noexcept;
 bool EqualsInsensitive(std::wstring_view left, std::wstring_view right) noexcept;

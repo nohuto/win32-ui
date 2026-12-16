@@ -40,7 +40,6 @@ std::wstring FormatWin32Error(DWORD code)
     {
         return {};
     }
-    // WinHTTP keeps its texts in its own message table
     std::wstring text = code >= WINHTTP_ERROR_BASE && code <= WINHTTP_ERROR_LAST ? FormatModuleError(code, L"winhttp.dll") : Format(FORMAT_MESSAGE_FROM_SYSTEM, nullptr, code);
     return text.empty() ? Text(L"Unknown error.") : text;
 }

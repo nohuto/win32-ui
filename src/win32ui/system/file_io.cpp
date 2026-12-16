@@ -13,6 +13,8 @@
 #include "win32ui/system_api.h"
 #include "win32ui/text/text.h"
 
+#include <aclapi.h>
+
 #include <algorithm>
 #include <atomic>
 #include <climits>
@@ -30,8 +32,9 @@ namespace
 
 constexpr DWORD kChunkBytes = 1u << 20;
 constexpr int kTempAttempts = 16;
-constexpr int kHoldRetries = 20;
-constexpr DWORD kHoldRetryMs = 25;
+constexpr int kMoveRetries = 20;
+constexpr DWORD kMoveRetryMs = 25;
+constexpr DWORD kKeptAttributes = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
 
 std::atomic<unsigned> g_suffix_sequence;
 
@@ -54,49 +57,85 @@ DWORD WriteAll(HANDLE file, std::string_view bytes)
     return ERROR_SUCCESS;
 }
 
-// the access ReplaceFileW needs, a held target gives a sharing violation here where MoveFileExW says access denied
-DWORD WaitForTarget(const wchar_t* path)
+// read-only files and directories never become replaceable, retries only help against scanners
+bool Replaceable(const wchar_t* path)
+{
+    const DWORD attributes = GetFileAttributesW(path);
+    return attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) == 0;
+}
+
+DWORD MoveOver(const wchar_t* from, const wchar_t* to)
 {
     for (int retry = 0;; ++retry)
     {
-        const UniqueFile target(CreateFileW(path, GENERIC_READ | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
-        const DWORD error = target ? ERROR_SUCCESS : GetLastError();
-        if (error != ERROR_SHARING_VIOLATION || retry == kHoldRetries)
+        if (MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            return ERROR_SUCCESS;
+        }
+        const DWORD error = GetLastError();
+        const bool transient = error == ERROR_SHARING_VIOLATION || (error == ERROR_ACCESS_DENIED && Replaceable(to));
+        if (!transient || retry == kMoveRetries)
         {
             return error;
         }
-        Sleep(kHoldRetryMs);
+        Sleep(kMoveRetryMs);
     }
 }
 
-// keeps DACL, attributes, streams and creation time, the backup holds the old file until the new one has its name
-DWORD ReplaceTarget(const wchar_t* temp_path, const wchar_t* path, const std::wstring& folder)
+// a DACL that cannot be read or copied fails the save, so the new file never gets wider access than the old one
+DWORD CopyMetadata(const wchar_t* path, HANDLE staging)
 {
-    const std::wstring backup = folder + RandomFileSuffix(L".tmp");
-    if (ReplaceFileW(path, temp_path, backup.c_str(), REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, nullptr, nullptr))
+    const UniqueFile target(CreateFileW(path, READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+    if (!target)
     {
-        DeleteFileW(backup.c_str());
-        return ERROR_SUCCESS;
+        const DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? ERROR_SUCCESS : error;
     }
-    const DWORD error = GetLastError();
-    if (error == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
+    FILE_BASIC_INFO basic = {};
+    if (!GetFileInformationByHandleEx(target.get(), FileBasicInfo, &basic, sizeof(basic)))
     {
-        MoveFileExW(backup.c_str(), path, MOVEFILE_WRITE_THROUGH);
+        return GetLastError();
     }
-    DeleteFileW(temp_path);
-    return error;
+    PACL dacl = nullptr;
+    UniqueLocal<PSECURITY_DESCRIPTOR> descriptor;
+    if (const DWORD error = GetSecurityInfo(target.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, descriptor.put()))
+    {
+        return error;
+    }
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    if (!GetSecurityDescriptorControl(descriptor.get(), &control, &revision))
+    {
+        return GetLastError();
+    }
+    bool copy = dacl && (control & SE_DACL_PROTECTED);
+    ACE_HEADER* ace = nullptr;
+    for (DWORD index = 0; dacl && !copy && GetAce(dacl, index, reinterpret_cast<void**>(&ace)); ++index)
+    {
+        copy = (ace->AceFlags & INHERITED_ACE) == 0;
+    }
+    if (copy)
+    {
+        const SECURITY_INFORMATION protection = control & SE_DACL_PROTECTED ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
+        if (const DWORD error = SetSecurityInfo(staging, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | protection, nullptr, nullptr, dacl, nullptr))
+        {
+            return error;
+        }
+    }
+    basic = {.CreationTime = basic.CreationTime, .FileAttributes = (basic.FileAttributes & kKeptAttributes) | FILE_ATTRIBUTE_ARCHIVE};
+    return SetFileInformationByHandle(staging, FileBasicInfo, &basic, sizeof(basic)) ? ERROR_SUCCESS : GetLastError();
 }
 
 DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> parts)
 {
-    const std::wstring_view target(path);
+    const std::wstring target = FullPath(path);
     // own short names, the target name can already fill the component length limit
     const std::wstring folder(target.substr(0, target.find_last_of(L"\\/:") + 1));
     for (int attempt = 0; attempt < kTempAttempts; ++attempt)
     {
         const std::wstring temp_path = folder + RandomFileSuffix(L".tmp");
         // DELETE keeps scanners that dont share delete out, so a failed write can always remove the file
-        UniqueFile file(CreateFileW(temp_path.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        const UniqueFile file(CreateFileW(temp_path.c_str(), GENERIC_WRITE | DELETE | WRITE_DAC, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!file)
         {
             const DWORD error = GetLastError();
@@ -111,24 +150,14 @@ DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> pa
         {
             error = error == ERROR_SUCCESS ? WriteAll(file.get(), part) : error;
         }
+        error = error == ERROR_SUCCESS ? CopyMetadata(target.c_str(), file.get()) : error;
         if (error == ERROR_SUCCESS && !FlushFileBuffers(file.get()))
         {
             error = GetLastError();
         }
         if (error == ERROR_SUCCESS)
         {
-            error = WaitForTarget(path);
-            if (error == ERROR_SUCCESS)
-            {
-                // ReplaceFileW opens the temporary file without sharing
-                file.reset();
-                return ReplaceTarget(temp_path.c_str(), path, folder);
-            }
-            // a missing target has no metadata, an unreadable one cannot give it
-            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_ACCESS_DENIED)
-            {
-                error = MoveFileExW(temp_path.c_str(), path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? ERROR_SUCCESS : GetLastError();
-            }
+            error = MoveOver(temp_path.c_str(), target.c_str());
         }
         if (error != ERROR_SUCCESS)
         {

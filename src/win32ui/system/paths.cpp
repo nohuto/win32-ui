@@ -56,7 +56,6 @@ bool IsDeviceName(std::wstring_view name) noexcept
 size_t RootLength(std::wstring_view path) noexcept
 {
     const auto is_separator = [&](size_t index) { return IsSeparator(path, index); };
-    // end of the second component from start, server\share
     const auto share_end = [&](size_t start) {
         const size_t server_end = path.find_first_of(L"\\/", start);
         const size_t end = server_end == std::wstring_view::npos ? server_end : path.find_first_of(L"\\/", server_end + 1);
@@ -153,7 +152,6 @@ std::wstring ParentDirectory(std::wstring_view path)
 
 std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
 {
-    // right side with \\?\ or \\.\ is absolute and keeps its prefix
     if (left.empty() || IsDevicePath(right))
     {
         return std::wstring(right);
@@ -171,6 +169,10 @@ std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
     {
         return combined;
     }
+    if (right.empty())
+    {
+        return path;
+    }
     // a rooted right side wins, a leading separator alone keeps the root of left
     const size_t right_root = RootLength(right);
     if (right_root > 1 || (right_root == 1 && RootLength(path) == 0))
@@ -182,7 +184,7 @@ std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
         path.resize(RootLength(path));
         right.remove_prefix(1);
     }
-    if (!right.empty() && path.back() != L'\\')
+    if (path.back() != L'\\')
     {
         path.push_back(L'\\');
     }
@@ -295,11 +297,14 @@ bool IsMissing(const wchar_t* path) noexcept
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
-// SHCreateDirectoryExW takes only full paths below 248 characters, extended ones too
+// SHCreateDirectoryExW and unprefixed CreateDirectoryW stop at 248 characters
 DWORD EnsureDirectory(const wchar_t* path)
 {
-    const std::wstring full = FullPath(path);
-    // ends of the directories still to create, the deepest missing one comes last
+    std::wstring full = FullPath(path);
+    if (full.size() >= MAX_PATH - 12 && !IsDevicePath(full))
+    {
+        full = IsSeparator(full, 0) ? L"\\\\?\\UNC" + full.substr(1) : L"\\\\?\\" + full;
+    }
     std::vector<size_t> ends = {full.size()};
     while (!ends.empty())
     {

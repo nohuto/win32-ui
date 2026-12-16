@@ -97,7 +97,6 @@ struct OffsetCache
     DYNAMIC_TIME_ZONE_INFORMATION current = {};
     bool current_dynamic = false;
     bool current_read = false;
-    // performance counter ticks
     LONGLONG current_read_at = 0;
     DYNAMIC_TIME_ZONE_INFORMATION zone = {};
     YearOffsets years[kCachedYears];
@@ -115,7 +114,6 @@ bool SameZone(const DYNAMIC_TIME_ZONE_INFORMATION& left, const DYNAMIC_TIME_ZONE
            std::wcsncmp(left.TimeZoneKeyName, right.TimeZoneKeyName, std::size(left.TimeZoneKeyName)) == 0;
 }
 
-// local minus UTC at a whole ms
 bool ProbeOffset(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG tick, LONGLONG* offset) noexcept
 {
     const FILETIME utc = FileTimeFromTicks(tick);
@@ -154,7 +152,6 @@ bool ChangesFarApart(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD year) noexc
     return months >= 2 && months <= 10;
 }
 
-// count stays 0 when a sample fails or the changes dont fit
 void FillYear(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD utc_year, YearOffsets* year) noexcept
 {
     year->count = 0;
@@ -175,7 +172,6 @@ void FillYear(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD utc_year, YearOffs
         {
             return;
         }
-        // each change between the samples, found to the ms
         for (ULONGLONG low = sample; next_offset != current;)
         {
             ULONGLONG high = next;
@@ -248,7 +244,6 @@ const YearOffsets* YearOf(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG t
     return &year;
 }
 
-// null zone is the current zone, false when it has no dynamic rules
 bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& utc, const SYSTEMTIME& system, SYSTEMTIME* local) noexcept
 {
     // SYSTEMTIME holds whole ms

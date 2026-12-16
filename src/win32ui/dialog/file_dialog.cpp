@@ -55,7 +55,7 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
     const std::wstring own_desktop = g_missing_desktop_prompt ? KnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY) : std::wstring();
     if (!own_desktop.empty() && IsMissing(own_desktop.c_str()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.c_str()))
     {
-        CreateDirectoryW(own_desktop.c_str(), nullptr);
+        EnsureDirectory(own_desktop.c_str());
     }
     SetFolder(dialog, ShellUserDocuments(), true);
 }

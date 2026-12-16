@@ -125,16 +125,25 @@ bool IsBlank(std::wstring_view text) noexcept
     return TrimView(text).empty();
 }
 
-std::wstring ToLower(std::wstring_view text)
+std::wstring ToLowerText(std::wstring_view text)
 {
     std::wstring result(text);
-    // surrogate pairs keep their case like in registry names and CompareStringOrdinal, CharLowerBuffW would fold them
-    for (size_t at = 0; at < result.size();)
+    for (size_t at = 0; at < result.size(); at += MAXDWORD)
     {
-        const auto surrogate = std::find_if(result.begin() + at, result.end(), [](wchar_t character) { return character >= 0xD800 && character <= 0xDFFF; });
-        const size_t run = std::min<size_t>(static_cast<size_t>(surrogate - result.begin()) - at, MAXDWORD);
-        CharLowerBuffW(result.data() + at, static_cast<DWORD>(run));
-        at += std::max<size_t>(run, 1);
+        CharLowerBuffW(result.data() + at, static_cast<DWORD>(std::min<size_t>(result.size() - at, MAXDWORD)));
+    }
+    return result;
+}
+
+std::wstring ToLower(std::wstring_view text)
+{
+    std::wstring result = ToLowerText(text);
+    for (size_t at = 0; at < text.size(); ++at)
+    {
+        if (text[at] >= HIGH_SURROGATE_START && text[at] <= LOW_SURROGATE_END)
+        {
+            result[at] = text[at];
+        }
     }
     return result;
 }
@@ -284,7 +293,6 @@ std::wstring FormatFixed(double value, int digits)
         return {};
     }
     constexpr int kMaxDigits = 100;
-    // sign, every integer digit of the largest double, point, digits
     char buffer[1 + std::numeric_limits<double>::max_exponent10 + 1 + 1 + kMaxDigits] = {};
     const auto result = std::to_chars(std::begin(buffer), std::end(buffer), value, std::chars_format::fixed, std::clamp(digits, 0, kMaxDigits));
     return result.ec == std::errc{} ? std::wstring(std::begin(buffer), result.ptr) : std::wstring();
