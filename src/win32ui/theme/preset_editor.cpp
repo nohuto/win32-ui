@@ -6,7 +6,7 @@
 #include "win32ui/dialog/combo_box.h"
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_window.h"
-#include "win32ui/dialog/message_dialog.h"
+#include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/list_view/sort.h"
 #include "win32ui/menu/popup_menu.h"
 #include "win32ui/system/strings.h"
@@ -175,7 +175,7 @@ class PresetEditor final : public DialogWindow
             // leave clipboard unchanged when nothing can be copied
             if (const std::wstring text = SelectedRowsText(GetFocus() == color_list_ ? color_list_ : preset_list_); !text.empty())
             {
-                CopyTextToClipboard(hwnd(), text);
+                CopyTextOrShowError(hwnd(), text);
             }
             return true;
         case kSelectAllCommand:

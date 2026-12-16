@@ -4,7 +4,7 @@
 #include "win32ui/list_view/list_view.h"
 
 #include "win32ui/dialog/dialog_layout_internal.h"
-#include "win32ui/dialog/message_dialog.h"
+#include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/dialog/tooltip.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/gdi_cache.h"
@@ -668,7 +668,7 @@ void CopySelection(HWND list)
     {
         return;
     }
-    CopyTextToClipboard(GetAncestor(list, GA_ROOT), text);
+    CopyTextOrShowError(GetAncestor(list, GA_ROOT), text);
 }
 
 void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)

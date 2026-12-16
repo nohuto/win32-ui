@@ -23,7 +23,7 @@ class JsonReader
         {
             return false;
         }
-        if (!Empty(L'}'))
+        if (Next() != L'}')
         {
             std::wstring key;
             do
@@ -32,7 +32,7 @@ class JsonReader
                 {
                     return false;
                 }
-            } while (Comma() && !Empty(L'}'));
+            } while (Comma() && Next() != L'}');
         }
         return Close(L'}');
     }
@@ -44,7 +44,7 @@ class JsonReader
         {
             return false;
         }
-        if (!Empty(L']'))
+        if (Next() != L']')
         {
             do
             {
@@ -52,7 +52,7 @@ class JsonReader
                 {
                     return false;
                 }
-            } while (Comma() && !Empty(L']'));
+            } while (Comma() && Next() != L']');
         }
         return Close(L']');
     }
@@ -68,7 +68,6 @@ class JsonReader
 
   private:
     bool Open(wchar_t bracket);
-    bool Empty(wchar_t bracket);
     bool Close(wchar_t bracket);
     bool Comma();
     bool Expect(wchar_t character);

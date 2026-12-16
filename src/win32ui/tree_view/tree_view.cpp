@@ -36,24 +36,16 @@ struct TreeState
     std::vector<wchar_t> text;
 };
 
-struct AttachedTree
-{
-    HWND tree;
-    TreeState* state;
-};
-
-thread_local std::vector<AttachedTree> t_trees;
+LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data);
 
 TreeState* StateOf(HWND tree)
 {
-    for (const AttachedTree& entry : t_trees)
+    DWORD_PTR state = 0;
+    if (GetWindowThreadProcessId(tree, nullptr) != GetCurrentThreadId() || !GetWindowSubclass(tree, TreeProc, kTreeSubclassId, &state))
     {
-        if (entry.tree == tree)
-        {
-            return entry.state;
-        }
+        return nullptr;
     }
-    return nullptr;
+    return reinterpret_cast<TreeState*>(state);
 }
 
 // hooks run app code that can destroy the tree
@@ -264,7 +256,6 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
         break;
     case WM_NCDESTROY:
         RemoveWindowSubclass(tree, TreeProc, kTreeSubclassId);
-        std::erase_if(t_trees, [&](const AttachedTree& entry) { return entry.state == state; });
         delete state;
         break;
     default:
@@ -289,12 +280,11 @@ bool AttachTreeView(HWND tree, const TreeViewHooks* hooks)
     auto state = std::make_unique<TreeState>();
     state->hooks = hooks;
     state->native = reinterpret_cast<WNDPROC>(GetClassLongPtrW(tree, GCLP_WNDPROC));
-    t_trees.reserve(t_trees.size() + 1);
     if (!SetWindowSubclass(tree, TreeProc, kTreeSubclassId, reinterpret_cast<DWORD_PTR>(state.get())))
     {
         return false;
     }
-    t_trees.push_back({tree, state.release()});
+    state.release();
     TreeView_SetExtendedStyle(tree, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
     return true;
 }

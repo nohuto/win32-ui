@@ -18,7 +18,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
-#include <iterator>
 #include <string>
 #include <vector>
 
@@ -131,7 +130,8 @@ bool PressDefaultOnReturn(HWND dialog, const MSG& message)
     }
     const WORD id = LOWORD(default_id);
     const HWND button = GetDlgItem(dialog, id);
-    if (IsWindowEnabled(button))
+    // an id without a control still gets the command, like IsDialogMessage
+    if (!button || IsWindowEnabled(button))
     {
         SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
     }
@@ -468,9 +468,9 @@ bool DialogWindow::CreateTemplateWindow(HWND root_owner, const wchar_t* template
     fonts_.Create(WindowDpi(root_owner));
     // the first message binds the object, the dialog manager sends WM_INITDIALOG only with a procedure, so an empty one
     g_creating = this;
-    CreateDialogIndirectParamW(g_class_instance, reinterpret_cast<const DLGTEMPLATE*>(dialog.data()), root_owner, [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
+    const HWND created = CreateDialogIndirectParamW(g_class_instance, reinterpret_cast<const DLGTEMPLATE*>(dialog.data()), root_owner, [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
     g_creating = nullptr;
-    return hwnd_ != nullptr;
+    return created != nullptr;
 }
 
 void DialogWindow::InitTemplate()
@@ -608,13 +608,11 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
     {
         for (auto open = OpenDialogs().rbegin(); open != OpenDialogs().rend(); ++open)
         {
-            HWND chain = GetWindow(*open, GW_OWNER);
-            while (chain && chain != root_owner)
+            HWND chain = FromWindow(*open)->modeless_ ? nullptr : GetWindow(*open, GW_OWNER);
+            for (; chain && chain != root_owner; chain = GetWindow(chain, GW_OWNER))
             {
-                chain = GetWindow(chain, GW_OWNER);
             }
-            const DialogWindow* dialog = FromWindow(*open);
-            if (chain && dialog && !dialog->modeless_)
+            if (chain)
             {
                 root_owner = *open;
                 break;
@@ -627,13 +625,17 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
     }
 
     // reenable only owners disabled here, another modal window may still need them disabled
-    const bool owner_was_enabled = root_owner && IsWindowEnabled(root_owner);
+    const bool owner_was_enabled = !done_ && root_owner && IsWindowEnabled(root_owner);
     if (owner_was_enabled)
     {
         EnableWindow(root_owner, FALSE);
     }
-    ShowWindow(hwnd_, SW_SHOW);
-    FocusInitial();
+    // End from OnCreate or the first layout closes the dialog unseen
+    if (!done_)
+    {
+        ShowWindow(hwnd_, SW_SHOW);
+        FocusInitial();
+    }
 
     MSG message = {};
     while (!done_ && IsWindow(hwnd_))
@@ -776,13 +778,12 @@ LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam
     {
         LRESULT ignored = 0;
         self->OnMessage(message, wparam, lparam, &ignored);
-        auto& dialogs = OpenDialogs();
-        dialogs.erase(std::remove(dialogs.begin(), dialogs.end(), hwnd), dialogs.end());
-        const LRESULT result = self->DefaultProc(message, wparam, lparam);
+        std::erase(OpenDialogs(), hwnd);
+        const LRESULT result = DefDlgProcW(hwnd, message, wparam, lparam);
         SetWindowLongPtrW(hwnd, kObjectOffset, 0);
         self->hwnd_ = nullptr;
-        // a modal pump waiting in GetMessageW sees the destroy only with a posted message
-        if (!self->modeless_ && !self->done_)
+        // a modal pump waiting in GetMessageW sees the destroy only with a posted message, posts to the window go with it
+        if (!self->modeless_)
         {
             PostMessageW(nullptr, WM_NULL, 0, 0);
         }
@@ -790,11 +791,6 @@ LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam
         return result;
     }
     return self->Handle(message, wparam, lparam);
-}
-
-LRESULT DialogWindow::DefaultProc(UINT message, WPARAM wparam, LPARAM lparam)
-{
-    return DefDlgProcW(hwnd_, message, wparam, lparam);
 }
 
 LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
@@ -899,7 +895,7 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     default:
         break;
     }
-    return DefaultProc(message, wparam, lparam);
+    return DefDlgProcW(hwnd_, message, wparam, lparam);
 }
 
 }

@@ -19,7 +19,9 @@ std::wstring Label(const wchar_t* text, const wchar_t* shortcut)
     return shortcut && *shortcut ? std::wstring(text) + L'\t' + shortcut : std::wstring(text);
 }
 
-bool UpdateItems(HMENU popup, const MenuHooks& hooks)
+}
+
+bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
 {
     bool any_enabled = false;
     const int count = GetMenuItemCount(popup);
@@ -30,7 +32,7 @@ bool UpdateItems(HMENU popup, const MenuHooks& hooks)
         const UINT position = static_cast<UINT>(index);
         if (id == static_cast<UINT>(-1))
         {
-            const bool enabled = UpdateItems(GetSubMenu(popup, index), hooks);
+            const bool enabled = UpdateMenuPopup(GetSubMenu(popup, index), hooks);
             if (hooks.enabled)
             {
                 EnableMenuItem(popup, position, MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -63,8 +65,6 @@ bool UpdateItems(HMENU popup, const MenuHooks& hooks)
         any_enabled = any_enabled || enabled;
     }
     return any_enabled;
-}
-
 }
 
 std::wstring MenuName(std::wstring text, size_t max_chars)
@@ -182,11 +182,6 @@ int TrackDropdownMenu(HMENU menu, const RECT& button, HWND owner)
 {
     const ModalScope modal;
     return TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, button.left, button.bottom, 0, owner, nullptr);
-}
-
-void UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
-{
-    UpdateItems(popup, hooks);
 }
 
 void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span<const std::wstring> labels)

@@ -30,8 +30,8 @@ struct MenuHooks
     bool (*text)(void* context, int command, std::wstring* text) = nullptr;
 };
 
-// call from WM_INITMENUPOPUP
-void UpdateMenuPopup(HMENU popup, const MenuHooks& hooks);
+// call from WM_INITMENUPOPUP, true when an item is enabled
+bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks);
 
 void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span<const std::wstring> labels);
 

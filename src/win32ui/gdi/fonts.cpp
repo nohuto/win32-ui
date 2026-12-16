@@ -89,7 +89,7 @@ LOGFONTW UIFontLogFont(UINT dpi)
         return MessageFontLogFont(dpi);
     }
     LOGFONTW font = *g_custom_font;
-    font.lfHeight = FontHeight(FontPointSize(font, 9), dpi ? dpi : static_cast<UINT>(SystemFontDpi()));
+    font.lfHeight = FontHeight(FontPointSize(font, 9), dpi);
     return font;
 }
 
@@ -102,14 +102,9 @@ int FontPointSize(const LOGFONTW& font, int zero_height_fallback)
     return MulDiv(-font.lfHeight, 72, SystemFontDpi());
 }
 
-int FontHeight(int point_size)
-{
-    return -MulDiv(point_size, SystemFontDpi(), 72);
-}
-
 int FontHeight(int point_size, UINT dpi)
 {
-    return -MulDiv(point_size, static_cast<int>(dpi), 72);
+    return -MulDiv(point_size, dpi ? static_cast<int>(dpi) : SystemFontDpi(), 72);
 }
 
 void FontSet::Create(UINT dpi)

@@ -6,6 +6,7 @@
 #include "win32ui/system/strings.h"
 #include "win32ui/text/text.h"
 
+#include <algorithm>
 #include <cwchar>
 
 namespace win32ui
@@ -103,41 +104,29 @@ bool JsonReader::Reject(const wchar_t* message, wchar_t expected, std::wstring_v
 
 void JsonReader::SkipSpace()
 {
-    while (cursor_ < text_.size())
+    for (;;)
     {
-        if (text_[cursor_] == L' ' || text_[cursor_] == L'\t' || text_[cursor_] == L'\r' || text_[cursor_] == L'\n')
+        cursor_ = std::min(text_.find_first_not_of(L" \t\r\n", cursor_), text_.size());
+        const std::wstring_view comment = text_.substr(cursor_, 2);
+        if (comment == L"//")
         {
-            ++cursor_;
-            continue;
+            cursor_ = std::min(text_.find_first_of(L"\r\n", cursor_ + 2), text_.size());
         }
-        if (text_[cursor_] != L'/' || text_.size() - cursor_ < 2)
+        else if (comment == L"/*")
         {
-            return;
-        }
-        if (text_[cursor_ + 1] == L'/')
-        {
-            cursor_ += 2;
-            while (cursor_ < text_.size() && text_[cursor_] != L'\n' && text_[cursor_] != L'\r')
+            const std::size_t end = text_.find(L"*/", cursor_ + 2);
+            if (end == std::wstring_view::npos)
             {
-                ++cursor_;
+                cursor_ = std::max(cursor_ + 2, text_.size() - 1);
+                Reject(TextNoop(L"An unterminated block comment is not allowed."));
+                return;
             }
-            continue;
+            cursor_ = end + 2;
         }
-        if (text_[cursor_ + 1] != L'*')
+        else
         {
             return;
         }
-        cursor_ += 2;
-        while (text_.size() - cursor_ >= 2 && (text_[cursor_] != L'*' || text_[cursor_ + 1] != L'/'))
-        {
-            ++cursor_;
-        }
-        if (text_.size() - cursor_ < 2)
-        {
-            Reject(TextNoop(L"An unterminated block comment is not allowed."));
-            return;
-        }
-        cursor_ += 2;
     }
 }
 
@@ -164,11 +153,6 @@ bool JsonReader::Open(wchar_t bracket)
         return Reject(TextNoop(L"The file is nested too deeply."));
     }
     return Expect(bracket);
-}
-
-bool JsonReader::Empty(wchar_t bracket)
-{
-    return Next() == bracket;
 }
 
 bool JsonReader::Close(wchar_t bracket)
@@ -235,41 +219,26 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
             return Reject(TextNoop(L"The file ends inside a string."));
         }
         const wchar_t escape = text_[cursor_++];
-        switch (escape)
+        constexpr std::wstring_view kEscaped = L"\"\\/bfnrt";
+        constexpr std::wstring_view kDecoded = L"\"\\/\b\f\n\r\t";
+        unsigned unit = 0;
+        if (const std::size_t simple = kEscaped.find(escape); simple != std::wstring_view::npos)
         {
-        case L'"':
-        case L'\\':
-        case L'/':
-            out->push_back(escape);
-            break;
-        case L'b':
-            out->push_back(L'\b');
-            break;
-        case L'f':
-            out->push_back(L'\f');
-            break;
-        case L'n':
-            out->push_back(L'\n');
-            break;
-        case L'r':
-            out->push_back(L'\r');
-            break;
-        case L't':
-            out->push_back(L'\t');
-            break;
-        case L'u':
-            {
-                unsigned unit = 0;
-                if (!Hex4(text_, &cursor_, &unit))
-                {
-                    return Reject(TextNoop(L"A string contains a malformed escape."));
-                }
-                out->push_back(static_cast<wchar_t>(unit));
-                break;
-            }
-        default:
+            unit = kDecoded[simple];
+        }
+        else if (escape != L'u')
+        {
             return Reject(TextNoop(L"A string contains an unsupported escape."));
         }
+        else if (!Hex4(text_, &cursor_, &unit))
+        {
+            return Reject(TextNoop(L"A string contains a malformed escape."));
+        }
+        if (out->size() >= limit)
+        {
+            return Reject(TextNoop(L"A text member is longer than the format allows."));
+        }
+        out->push_back(static_cast<wchar_t>(unit));
     }
 }
 

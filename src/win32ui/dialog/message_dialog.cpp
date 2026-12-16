@@ -6,6 +6,7 @@
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window.h"
+#include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/dialog/tooltip.h"
 #include "win32ui/gdi/icon_loader_internal.h"
 #include "win32ui/handle_owner.h"
@@ -208,11 +209,7 @@ class MessageDialog final : public DialogWindow
         }
         if (control && control == copy_)
         {
-            if (!CopyTextToClipboard(hwnd(), details_))
-            {
-                const DWORD error = GetLastError();
-                ShowMessage(hwnd(), {.title = Text(L"Error"), .message = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
-            }
+            CopyTextOrShowError(hwnd(), details_);
             return true;
         }
         for (const auto& button : spec_.buttons)
@@ -344,8 +341,14 @@ class AboutDialog final : public DialogWindow
 INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
 {
     MessageDialog dialog(spec);
-    // a question that cant be shown must not count as yes or no
     const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_MESSAGE");
+    // a notice still reaches the user, the buttons of a question have no native match
+    if (result == -1 && spec.buttons.size() <= 1)
+    {
+        const std::wstring text = spec.details.empty() ? spec.message : spec.message + L"\n\n" + spec.details;
+        MessageBoxW(owner, text.c_str(), spec.title.c_str(), MB_OK | (spec.icon == IDI_ERROR ? MB_ICONERROR : 0));
+    }
+    // a question that cant be shown must not count as yes or no
     return result == -1 ? IDCANCEL : result;
 }
 
@@ -404,6 +407,15 @@ bool CopyTextToClipboard(HWND owner, std::wstring_view text)
         SetLastError(error);
     }
     return ok;
+}
+
+void CopyTextOrShowError(HWND owner, std::wstring_view text)
+{
+    if (!CopyTextToClipboard(owner, text))
+    {
+        const DWORD error = GetLastError();
+        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The text couldn't be copied to the clipboard."), .details = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
+    }
 }
 
 }

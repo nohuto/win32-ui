@@ -25,6 +25,7 @@ target_sources(win32ui
         src/win32ui/dialog/file_dialog_internal.h
         src/win32ui/dialog/font_picker.cpp
         src/win32ui/dialog/message_dialog.cpp
+        src/win32ui/dialog/message_dialog_internal.h
         src/win32ui/dialog/table_dialog.cpp
         src/win32ui/dialog/text_prompt.cpp
         src/win32ui/dialog/tooltip.cpp

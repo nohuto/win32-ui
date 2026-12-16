@@ -6,11 +6,10 @@
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_metrics.h"
 #include "win32ui/dialog/dialog_window.h"
-#include "win32ui/dialog/message_dialog.h"
+#include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/list_view/list_view.h"
 #include "win32ui/menu/popup_menu.h"
-#include "win32ui/system/error_text.h"
 #include "win32ui/text/text.h"
 #include "win32ui/theme/theme.h"
 #include "win32ui/window.h"
@@ -322,7 +321,14 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
     }
     if (message == WM_GETMINMAXINFO && state->min_width_dip > 0)
     {
-        RaiseMinTrackSize(dialog, reinterpret_cast<MINMAXINFO*>(lparam), {state->min_width_dip, state->min_height_dip}, DpiForWindow(dialog), true);
+        auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+        RaiseMinTrackSize(dialog, info, {state->min_width_dip, state->min_height_dip}, DpiForWindow(dialog), true);
+        // the minimum fits the work area of the opening monitor, another one can be smaller
+        MONITORINFO monitor = {sizeof(monitor)};
+        if (GetMonitorInfoW(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST), &monitor))
+        {
+            info->ptMinTrackSize.y = std::min(info->ptMinTrackSize.y, monitor.rcWork.bottom - monitor.rcWork.top);
+        }
         return TRUE;
     }
     switch (message)
@@ -363,11 +369,7 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             }
             return TRUE;
         case IDOK:
-            if (!CopyTextToClipboard(dialog, TablesText(*state->spec)))
-            {
-                const DWORD error = GetLastError();
-                ShowMessage(dialog, {.title = Text(L"Error"), .message = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
-            }
+            CopyTextOrShowError(dialog, TablesText(*state->spec));
             return TRUE;
         case IDCANCEL:
             EndDialogWindow(dialog, IDCANCEL);

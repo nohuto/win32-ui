@@ -47,11 +47,6 @@ int DigitValue(wchar_t character) noexcept
     return -1;
 }
 
-int CompareOrdinal(std::wstring_view left, std::wstring_view right) noexcept
-{
-    return CompareOrdinalPieces(left, right, kMaxPiece);
-}
-
 std::optional<std::string> ToMultiByte(std::wstring_view text, UINT code_page, DWORD flags)
 {
     if (text.empty())
@@ -157,12 +152,12 @@ std::wstring ToLower(std::wstring_view text)
 
 int CompareInsensitive(std::wstring_view left, std::wstring_view right) noexcept
 {
-    return CompareOrdinal(left, right);
+    return CompareOrdinalPieces(left, right, kMaxPiece);
 }
 
 bool EqualsInsensitive(std::wstring_view left, std::wstring_view right) noexcept
 {
-    return left.size() == right.size() && CompareOrdinal(left, right) == 0;
+    return left.size() == right.size() && CompareInsensitive(left, right) == 0;
 }
 
 bool StartsWithInsensitive(std::wstring_view text, std::wstring_view prefix) noexcept
@@ -219,7 +214,7 @@ size_t FindInsensitiveScan(std::wstring_view text, std::wstring_view needle) noe
     }
     for (size_t start = 0; start + needle.size() <= text.size(); ++start)
     {
-        if (CompareOrdinal(text.substr(start, needle.size()), needle) == 0)
+        if (CompareInsensitive(text.substr(start, needle.size()), needle) == 0)
         {
             return start;
         }

@@ -96,7 +96,6 @@ class DialogWindow
     friend void EndDialogWindow(HWND dialog, INT_PTR result);
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
-    LRESULT DefaultProc(UINT message, WPARAM wparam, LPARAM lparam);
     void ApplyFonts(HFONT previous);
     void FinishControls(const std::vector<HWND>& from_template);
     bool CreateTemplateWindow(HWND root_owner, const wchar_t* template_name);

@@ -297,7 +297,10 @@ bool GrowDialogWidth(HWND dialog, int client_width)
     {
         return false;
     }
-    return SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left + client_width - client.right, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+    const LONG before = client.right;
+    // the max track size can keep the width, then no WM_SIZE runs the layout
+    SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left + client_width - client.right, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    return GetClientRect(dialog, &client) && client.right > before;
 }
 
 void FitDialogHeight(HWND dialog, int client_height)
