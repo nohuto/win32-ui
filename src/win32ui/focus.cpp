@@ -6,6 +6,7 @@
 #include <commctrl.h>
 
 #include <cwchar>
+#include <iterator>
 
 namespace win32ui
 {
@@ -45,7 +46,7 @@ bool Usable(HWND window, HWND pane)
 
 bool IsTextInput(HWND window) noexcept
 {
-    // longer names are cut and match none of these, "RichEdit" covers every RichEdit version
+    // the prefix test covers every RichEdit version, a longer name is cut and matches no exact name
     wchar_t name[32] = {};
     if (!window || !GetClassNameW(window, name, static_cast<int>(std::size(name))))
     {

@@ -4,6 +4,7 @@
 #include "win32ui/window_metrics.h"
 
 #include "win32ui/system_api.h"
+#include "win32ui/window_metrics_internal.h"
 
 #include <algorithm>
 
@@ -90,8 +91,8 @@ void ClampToWorkArea(RECT* rect)
     {
         return;
     }
-    const LONG width = std::min(rect->right - rect->left, work.right - work.left);
-    const LONG height = std::min(rect->bottom - rect->top, work.bottom - work.top);
+    const auto width = static_cast<LONG>(std::min<LONGLONG>(LONGLONG{rect->right} - rect->left, work.right - work.left));
+    const auto height = static_cast<LONG>(std::min<LONGLONG>(LONGLONG{rect->bottom} - rect->top, work.bottom - work.top));
     const LONG left = std::clamp(rect->left, work.left, work.right - width);
     const LONG top = std::clamp(rect->top, work.top, work.bottom - height);
     *rect = {left, top, left + width, top + height};

@@ -15,7 +15,6 @@ namespace win32ui
 void SetCustomFont(const LOGFONTW* font);
 
 LOGFONTW MessageFontLogFont(UINT dpi);
-LOGFONTW MenuFontLogFont(UINT dpi);
 LOGFONTW UIFontLogFont(UINT dpi);
 
 int FontPointSize(const LOGFONTW& font, int zero_height_fallback = 0);
@@ -24,9 +23,8 @@ int FontHeight(int point_size, UINT dpi);
 
 // the font lives until replaced or reset, a failed creation keeps the old one, call again after a DPI change
 bool SetMonoFont(HWND dialog, std::initializer_list<int> controls, HFONT size_from, UniqueFont* font);
-TEXTMETRICW FontMetrics(HFONT font);
-TEXTMETRICW WindowFontMetrics(HWND window);
-void SetFontTree(HWND root, HFONT font);
+// measures on the DC of window, a null font takes the WM_GETFONT font of window
+TEXTMETRICW FontMetrics(HFONT font, HWND window = nullptr);
 
 class FontSet
 {

@@ -14,11 +14,11 @@ namespace win32ui
 struct TypedText
 {
     std::wstring text;
-    DWORD at = 0;
+    ULONGLONG at = 0;
 
     bool Alive() const noexcept
     {
-        return !text.empty() && GetTickCount() - at <= 1000;
+        return !text.empty() && GetTickCount64() - at <= 1000;
     }
 
     // false for non search characters, spaces only extend existing text
@@ -36,7 +36,7 @@ struct TypedText
         {
             return true;
         }
-        at = GetTickCount();
+        at = GetTickCount64();
         if (character != L'\b')
         {
             text.push_back(character);

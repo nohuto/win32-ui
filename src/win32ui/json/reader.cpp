@@ -148,7 +148,8 @@ bool JsonReader::Fail(JsonErrorCode code, wchar_t expected, std::wstring_view cu
     diagnostic.first_failure = !failed_;
     for (std::size_t scan = error_position_.offset; scan < cursor_; ++scan)
     {
-        if (text_[scan] == L'\n')
+        // CR, LF and CRLF each end one line
+        if (text_[scan] == L'\n' || (text_[scan] == L'\r' && (scan + 1 == text_.size() || text_[scan + 1] != L'\n')))
         {
             ++diagnostic.position.line;
             diagnostic.position.column = 1;
@@ -184,7 +185,7 @@ void JsonReader::SkipSpace()
         if (text_[cursor_ + 1] == L'/')
         {
             cursor_ += 2;
-            while (cursor_ < text_.size() && text_[cursor_] != L'\n')
+            while (cursor_ < text_.size() && text_[cursor_] != L'\n' && text_[cursor_] != L'\r')
             {
                 ++cursor_;
             }
@@ -278,11 +279,12 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
         {
             ++cursor_;
         }
-        out->append(text_.substr(run, cursor_ - run));
-        if (out->size() > limit)
+        // checked before appending, so the limit also bounds the allocation
+        if (out->size() + (cursor_ - run) > limit)
         {
             return Fail(JsonErrorCode::kStringTooLong);
         }
+        out->append(text_.substr(run, cursor_ - run));
         if (cursor_ == text_.size())
         {
             return Fail(JsonErrorCode::kUnterminatedString);
@@ -394,17 +396,17 @@ bool JsonReader::Signed(std::int64_t* out)
 bool JsonReader::Bool(bool* out)
 {
     const wchar_t next = Next();
-    if (next == L't')
+    if (next != L't' && next != L'f')
     {
-        *out = true;
-        return Word(L"true");
+        return Fail(JsonErrorCode::kBooleanExpected);
     }
-    if (next == L'f')
+    const bool value = next == L't';
+    if (!Word(value ? L"true" : L"false"))
     {
-        *out = false;
-        return Word(L"false");
+        return false;
     }
-    return Fail(JsonErrorCode::kBooleanExpected);
+    *out = value;
+    return true;
 }
 
 bool JsonReader::Skip()

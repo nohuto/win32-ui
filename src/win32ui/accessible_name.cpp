@@ -3,6 +3,7 @@
 
 #include "win32ui/accessible_name.h"
 
+#include "win32ui/accessible_name_internal.h"
 #include "win32ui/window.h"
 
 #include <commctrl.h>
@@ -21,6 +22,7 @@ namespace
 constexpr UINT_PTR kNameSubclassId = 1;
 const MSAAPROPID kNameProperties[] = {PROPID_ACC_NAME};
 
+// no owner type, its static destructor would release after CoUninitialize unloaded the server
 IAccPropServices* g_services = nullptr;
 bool g_services_tried = false;
 
@@ -55,15 +57,13 @@ LRESULT CALLBACK NameProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
 void SetAccessibleName(HWND window, std::wstring_view name)
 {
     IAccPropServices* services = Services();
-    if (!services || !window || name.empty())
+    // the subclass clears the property on destruction, so no name without it
+    if (!services || !window || name.empty() || !EnsureSubclass(window, NameProc, kNameSubclassId))
     {
         return;
     }
     const std::wstring copy(name);
-    if (SUCCEEDED(services->SetHwndPropStr(window, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME, copy.c_str())))
-    {
-        EnsureSubclass(window, NameProc, kNameSubclassId);
-    }
+    services->SetHwndPropStr(window, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME, copy.c_str());
 }
 
 void ReleaseAccessibility()

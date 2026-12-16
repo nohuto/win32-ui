@@ -16,7 +16,7 @@ std::wstring WindowText(HWND window);
 std::wstring DialogItemText(HWND dialog, int id);
 bool SetTextIfChanged(HWND window, const wchar_t* text);
 bool SetEnabled(HWND window, bool enabled) noexcept;
-// SetVisible checks the style bit (a child of a hidden parent counts as shown)
+// checks the style bit, a child of a hidden parent counts as shown
 bool SetVisible(HWND window, bool visible) noexcept;
 void BringToFront(HWND window) noexcept;
 bool ClassIs(HWND window, const wchar_t* name) noexcept;

@@ -23,8 +23,6 @@ inline int Unscale(int pixels, UINT dpi)
     return dpi ? MulDiv(pixels, 96, static_cast<int>(dpi)) : pixels;
 }
 
-bool AdjustWindowRectForDpi(RECT* rect, DWORD style, DWORD ex_style, UINT dpi, bool menu = false);
-
 int SystemMetricForDpi(int index, UINT dpi);
 
 void ClampToWorkArea(RECT* rect);

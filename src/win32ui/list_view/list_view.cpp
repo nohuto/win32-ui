@@ -709,10 +709,15 @@ void LoadGridIcon(HWND list, ListState* state)
     ImageList_SetBkColor(images, CLR_NONE);
     const int id = g_grid_icons[ThemeLightGlyphs() ? 1 : 0];
     HICON icon = id ? LoadIconResource(id, dpi) : nullptr;
-    ImageListAddOrBlank(images, icon, size);
+    const bool added = ImageListAddOrBlank(images, icon, size);
     if (icon)
     {
         DestroyIcon(icon);
+    }
+    if (!added)
+    {
+        ImageList_Destroy(images);
+        return;
     }
     SendMessageW(state->grid_button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images));
     if (state->grid_images)

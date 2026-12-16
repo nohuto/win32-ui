@@ -11,7 +11,5 @@ namespace win32ui
 {
 
 void SetAccessibleName(HWND window, std::wstring_view name);
-// call before CoUninitialize
-void ReleaseAccessibility();
 
 }

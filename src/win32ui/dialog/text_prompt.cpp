@@ -12,6 +12,7 @@
 #include "win32ui/text/text.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
+#include "win32ui/window_metrics_internal.h"
 
 #include <commctrl.h>
 

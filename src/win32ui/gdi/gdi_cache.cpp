@@ -3,6 +3,8 @@
 
 #include "win32ui/gdi/gdi_cache.h"
 
+#include "win32ui/handle_owner.h"
+
 #include <array>
 #include <type_traits>
 
@@ -15,17 +17,6 @@ template <typename Handle, size_t Capacity>
 class ObjectCache
 {
   public:
-    ~ObjectCache()
-    {
-        for (const Entry& entry : entries_)
-        {
-            if (entry.handle)
-            {
-                DeleteObject(entry.handle);
-            }
-        }
-    }
-
     Handle Brush(COLORREF color)
         requires std::is_same_v<Handle, HBRUSH>
     {
@@ -43,7 +34,7 @@ class ObjectCache
     {
         COLORREF color = CLR_INVALID;
         int width = 0;
-        Handle handle = nullptr;
+        UniqueGdiObject<Handle> handle;
     };
 
     template <typename Factory>
@@ -53,7 +44,7 @@ class ObjectCache
         {
             if (entry.handle && entry.color == color && entry.width == width)
             {
-                return entry.handle;
+                return entry.handle.get();
             }
         }
 
@@ -61,16 +52,15 @@ class ObjectCache
         {
             if (!entry.handle)
             {
-                entry = {color, width, factory()};
-                return entry.handle;
+                entry = {color, width, UniqueGdiObject<Handle>(factory())};
+                return entry.handle.get();
             }
         }
 
         Entry& entry = entries_[next_];
-        DeleteObject(entry.handle);
-        entry = {color, width, factory()};
+        entry = {color, width, UniqueGdiObject<Handle>(factory())};
         next_ = (next_ + 1) % Capacity;
-        return entry.handle;
+        return entry.handle.get();
     }
 
     std::array<Entry, Capacity> entries_{};

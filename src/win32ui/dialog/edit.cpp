@@ -177,7 +177,7 @@ void SetEditPadding(HWND edit, int horizontal_dip, int min_vertical_dip)
     rect.left += horizontal;
     rect.right -= horizontal;
     int pad = Scale(min_vertical_dip, dpi);
-    const TEXTMETRICW metrics = WindowFontMetrics(edit);
+    const TEXTMETRICW metrics = FontMetrics(nullptr, edit);
     if (metrics.tmHeight > 0)
     {
         const int available = rect.bottom - rect.top;

@@ -64,9 +64,6 @@ class JsonReader
   public:
     explicit JsonReader(std::wstring_view text, JsonErrorSink errors = {}, int max_depth = 16) noexcept;
 
-    JsonReader(const JsonReader&) = default;
-    JsonReader& operator=(const JsonReader&) = default;
-
     template <typename Member>
     bool Object(Member&& member)
     {

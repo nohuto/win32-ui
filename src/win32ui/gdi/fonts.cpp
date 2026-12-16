@@ -3,6 +3,7 @@
 
 #include "win32ui/gdi/fonts.h"
 
+#include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/system_api.h"
 #include "win32ui/window_metrics.h"
 
@@ -120,20 +121,13 @@ void FontSet::Create(UINT dpi)
     ui_.reset(CreateFontIndirectW(&base));
     grow_percent_ = 100;
 
-    HDC dc = GetDC(nullptr);
-    if (dc)
+    const TEXTMETRICW tm = FontMetrics(ui_ ? ui_.get() : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)));
+    if (tm.tmHeight > 0)
     {
-        HGDIOBJ old = SelectObject(dc, ui_ ? ui_.get() : GetStockObject(DEFAULT_GUI_FONT));
-        TEXTMETRICW tm = {};
-        if (GetTextMetricsW(dc, &tm))
-        {
-            line_height_ = tm.tmHeight + tm.tmExternalLeading;
-            average_char_width_ = std::max<int>(1, tm.tmAveCharWidth);
-            // Segoe UI 9 pt has 16 pixel lines at 96 DPI, dialog units also follow text height
-            grow_percent_ = std::max(100, MulDiv(line_height_, 100 * 96, 16 * static_cast<int>(dpi_)));
-        }
-        SelectObject(dc, old);
-        ReleaseDC(nullptr, dc);
+        line_height_ = tm.tmHeight + tm.tmExternalLeading;
+        average_char_width_ = std::max<int>(1, tm.tmAveCharWidth);
+        // Segoe UI 9 pt has 16 pixel lines at 96 DPI, dialog units also follow text height
+        grow_percent_ = std::max(100, MulDiv(line_height_, 100 * 96, 16 * static_cast<int>(dpi_)));
     }
 }
 
@@ -172,10 +166,14 @@ bool SetMonoFont(HWND dialog, std::initializer_list<int> controls, HFONT size_fr
     return true;
 }
 
-TEXTMETRICW FontMetrics(HFONT font)
+TEXTMETRICW FontMetrics(HFONT font, HWND window)
 {
     TEXTMETRICW metrics = {};
-    if (const HDC dc = GetDC(nullptr))
+    if (!font && window)
+    {
+        font = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0));
+    }
+    if (const HDC dc = GetDC(window))
     {
         const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
         GetTextMetricsW(dc, &metrics);
@@ -183,28 +181,8 @@ TEXTMETRICW FontMetrics(HFONT font)
         {
             SelectObject(dc, old);
         }
-        ReleaseDC(nullptr, dc);
+        ReleaseDC(window, dc);
     }
-    return metrics;
-}
-
-TEXTMETRICW WindowFontMetrics(HWND window)
-{
-    // GetDC(nullptr) would measure the screen font
-    TEXTMETRICW metrics = {};
-    const HDC dc = window ? GetDC(window) : nullptr;
-    if (!dc)
-    {
-        return metrics;
-    }
-    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0));
-    const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
-    GetTextMetricsW(dc, &metrics);
-    if (old)
-    {
-        SelectObject(dc, old);
-    }
-    ReleaseDC(window, dc);
     return metrics;
 }
 

@@ -971,7 +971,7 @@ int TabStripRowHeight(HWND strip)
         return 0;
     }
     const UINT dpi = WindowDpi(strip);
-    const int minimum = std::max<int>(Scale(kRowMinDip, dpi), WindowFontMetrics(strip).tmHeight + Scale(kPadYDip, dpi) * 2 + 2);
+    const int minimum = std::max<int>(Scale(kRowMinDip, dpi), FontMetrics(nullptr, strip).tmHeight + Scale(kPadYDip, dpi) * 2 + 2);
     RECT item = {};
     return TabCtrl_GetItemRect(strip, 0, &item) ? std::max<int>(minimum, item.bottom - item.top) : minimum;
 }

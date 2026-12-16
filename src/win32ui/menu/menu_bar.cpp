@@ -3,7 +3,7 @@
 
 #include "win32ui/menu/menu_bar.h"
 
-#include "win32ui/gdi/fonts.h"
+#include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/window_metrics.h"

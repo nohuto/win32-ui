@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "win32ui/text/language_pack.h"
-#include "win32ui/text/language_pack_internal.h"
 
 #include "win32ui/system/file_io.h"
 #include "win32ui/system/paths.h"
 #include "win32ui/system/strings.h"
+#include "win32ui/text/language_pack_internal.h"
 
 #include <atomic>
 #include <cwchar>
-#include <cwctype>
 #include <memory>
+#include <optional>
 
 namespace win32ui
 {
@@ -19,7 +19,7 @@ namespace
 {
 
 constexpr uint64_t kMaxPackBytes = 64ull * 1024 * 1024;
-// LOCALE_SNATIVEDISPLAYNAME, Windows 7 and later (the code is the name before)
+// LOCALE_SNATIVEDISPLAYNAME, Windows 7 and later, older systems show the code
 constexpr LCTYPE kNativeDisplayName = 0x00000073;
 
 // never freed, so translations stay valid through static destruction
@@ -34,17 +34,17 @@ std::wstring Unquote(std::wstring_view line)
     {
         return text;
     }
-    constexpr std::wstring_view escapes = L"a\ab\bf\fn\nr\rt\tv\v";
+    constexpr std::wstring_view kEscapes = L"a\ab\bf\fn\nr\rt\tv\v";
     for (size_t i = first + 1; i < last; ++i)
     {
         wchar_t ch = line[i];
         if (ch == L'\\' && i + 1 < last)
         {
             ch = line[++i];
-            const size_t escape = escapes.find(ch);
+            const size_t escape = kEscapes.find(ch);
             if (escape != std::wstring_view::npos && escape % 2 == 0)
             {
-                ch = escapes[escape + 1];
+                ch = kEscapes[escape + 1];
             }
         }
         text.push_back(ch);
@@ -52,32 +52,25 @@ std::wstring Unquote(std::wstring_view line)
     return text;
 }
 
-// argument signature of a format, "%-5ls %.*d" gives "ls*d"
-std::wstring Directives(std::wstring_view text)
+// full directives of a format in order, none for an incomplete or unknown one
+std::optional<std::wstring> Directives(std::wstring_view text)
 {
+    constexpr std::wstring_view kConversions = L"cCdiouxXeEfFgGaApsSZ";
     std::wstring out;
-    for (size_t i = text.find(L'%'); i != std::wstring_view::npos; i = text.find(L'%', i + 1))
+    for (size_t i = text.find(L'%'); i != std::wstring_view::npos; i = text.find(L'%', i))
     {
         if (i + 1 < text.size() && text[i + 1] == L'%')
         {
-            ++i;
+            i += 2;
             continue;
         }
-        while (++i < text.size() && !iswalpha(text[i]))
+        const size_t end = text.find_first_not_of(L"-+ #0123456789.*hlLjztIw", i + 1);
+        if (end == std::wstring_view::npos || kConversions.find(text[end]) == std::wstring_view::npos)
         {
-            if (text[i] == L'*')
-            {
-                out.push_back(L'*');
-            }
+            return std::nullopt;
         }
-        while (i < text.size() && wcschr(L"hlLjztI", text[i]))
-        {
-            out.push_back(text[i++]);
-        }
-        if (i < text.size())
-        {
-            out.push_back(text[i]);
-        }
+        out.append(text.substr(i, end + 1 - i));
+        i = end + 1;
     }
     return out;
 }
@@ -86,25 +79,27 @@ std::wstring Directives(std::wstring_view text)
 
 void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
 {
-    std::wstring context;
     std::wstring id;
     std::wstring str;
     std::wstring* target = nullptr;
-    bool has_context = false;
     bool fuzzy = false;
-    // plural forms are skipped, but the entry still ends at the next boundary
+    // contexts and plural forms are skipped, but the entry still ends at the next boundary
+    bool contextual = false;
     bool plural = false;
     auto flush = [&] {
-        if (!plural && !id.empty() && !str.empty() && !fuzzy && Directives(id) == Directives(str))
+        if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty())
         {
-            (*catalog)[has_context ? context + L'\x04' + id : id] = str;
+            const std::optional<std::wstring> directives = Directives(id);
+            if (directives && directives == Directives(str))
+            {
+                (*catalog)[id] = str;
+            }
         }
-        context.clear();
         id.clear();
         str.clear();
         target = nullptr;
-        has_context = false;
         fuzzy = false;
+        contextual = false;
         plural = false;
     };
     while (!content.empty())
@@ -126,9 +121,8 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         }
         else if (line.starts_with(L"msgctxt "))
         {
-            context = Unquote(line);
-            target = &context;
-            has_context = true;
+            contextual = true;
+            target = nullptr;
         }
         else if (line.starts_with(L"msgid "))
         {
@@ -176,6 +170,8 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
             return GetLastError();
         }
     }
+    // a missing or empty pack is no error, the first unreadable one gives the result if none loads
+    DWORD error = ERROR_FILE_NOT_FOUND;
     for (const wchar_t* language = languages.c_str(); *language; language += wcslen(language) + 1)
     {
         std::wstring candidate = language;
@@ -183,33 +179,41 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
         {
             if (EqualsInsensitive(candidate, L"en"))
             {
-                return ERROR_FILE_NOT_FOUND;
+                return error;
             }
             std::wstring content;
-            if (ReadTextFile(JoinPath(folder, candidate + L".po").c_str(), &content, kMaxPackBytes) == ERROR_SUCCESS && !content.empty())
+            const DWORD read = ReadTextFile(JoinPath(folder, candidate + L".po").c_str(), &content, kMaxPackBytes);
+            if (read == ERROR_SUCCESS)
             {
                 auto catalog = std::make_unique<LanguageCatalog>();
                 ParseLanguageCatalog(content, catalog.get());
-                const LanguageCatalog* expected = nullptr;
-                if (!g_catalog.compare_exchange_strong(expected, catalog.get(), std::memory_order_acq_rel))
+                if (!catalog->empty())
                 {
-                    return ERROR_ALREADY_INITIALIZED;
+                    const LanguageCatalog* expected = nullptr;
+                    if (!g_catalog.compare_exchange_strong(expected, catalog.get(), std::memory_order_acq_rel))
+                    {
+                        return ERROR_ALREADY_INITIALIZED;
+                    }
+                    catalog.release();
+                    return ERROR_SUCCESS;
                 }
-                catalog.release();
-                return ERROR_SUCCESS;
+            }
+            if (error == ERROR_FILE_NOT_FOUND && read != ERROR_SUCCESS && read != ERROR_PATH_NOT_FOUND)
+            {
+                error = read;
             }
             const size_t dash = candidate.find_last_of(L'-');
             candidate.resize(dash == std::wstring::npos ? 0 : dash);
         }
     }
-    return ERROR_FILE_NOT_FOUND;
+    return error;
 }
 
 std::vector<LanguagePack> InstalledLanguages(const wchar_t* folder)
 {
     std::vector<LanguagePack> packs;
     ForEachFile(JoinPath(folder, L"*.po").c_str(), [&](const WIN32_FIND_DATAW& data) {
-        // "*.po" also matches short names, a bare ".po" has no code, empty means the user languages
+        // the pattern also matches short names, a bare extension has no code, empty means the user languages
         if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && HasFileExtension(data.cFileName, L".po") && wcslen(data.cFileName) > 3)
         {
             std::wstring code(data.cFileName, wcslen(data.cFileName) - 3);

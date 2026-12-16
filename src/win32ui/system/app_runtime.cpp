@@ -3,7 +3,7 @@
 
 #include "win32ui/system/app_runtime.h"
 
-#include "win32ui/accessible_name.h"
+#include "win32ui/accessible_name_internal.h"
 #include "win32ui/system_api.h"
 
 #include <commctrl.h>

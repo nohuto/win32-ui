@@ -7,16 +7,14 @@
 
 #include <commctrl.h>
 
-#include <string>
-
 namespace win32ui
 {
 
 inline constexpr int kIconDip = 16;
 
-int ScaleForDpi(int size, UINT dpi);
 HICON LoadIconResource(int resource_id, UINT dpi);
-HICON LoadIconFromFile(const std::wstring& path, UINT dpi);
-void ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size);
+HICON LoadIconFromFile(PCWSTR path, UINT dpi);
+// false when nothing was added, the indexes after it would shift
+bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size);
 
 }

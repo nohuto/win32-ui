@@ -257,7 +257,7 @@ void LayoutParts(HWND bar, StatusState* state)
 // line height plus margin, native bars would keep their initial height
 void SetMinHeight(HWND bar)
 {
-    SendMessageW(bar, SB_SETMINHEIGHT, WindowFontMetrics(bar).tmHeight + Scale(kHeightMarginDip, WindowDpi(bar)), 0);
+    SendMessageW(bar, SB_SETMINHEIGHT, FontMetrics(nullptr, bar).tmHeight + Scale(kHeightMarginDip, WindowDpi(bar)), 0);
     SendMessageW(bar, WM_SIZE, 0, 0);
 }
 

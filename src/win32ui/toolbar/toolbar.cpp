@@ -81,7 +81,7 @@ HWND ToolbarOfTip(HWND tip)
 void LoadIcons(HWND toolbar, ToolbarState* state)
 {
     const UINT dpi = WindowDpi(toolbar);
-    const int size = ScaleForDpi(kIconDip, dpi);
+    const int size = Scale(kIconDip, dpi);
     HIMAGELIST images = ImageList_Create(size, size, ILC_COLOR32, static_cast<int>(state->commands.size()), 0);
     if (!images)
     {
@@ -91,10 +91,16 @@ void LoadIcons(HWND toolbar, ToolbarState* state)
     for (const int command : state->commands)
     {
         HICON icon = state->hooks && state->hooks->icon ? state->hooks->icon(state->hooks->context, command, dpi) : nullptr;
-        ImageListAddOrBlank(images, icon, size);
+        const bool added = ImageListAddOrBlank(images, icon, size);
         if (icon)
         {
             DestroyIcon(icon);
+        }
+        // a short list would shift the icons of later buttons, the old list stays
+        if (!added)
+        {
+            ImageList_Destroy(images);
+            return;
         }
     }
     // dropdown arrows make these messages add 6 px after DPI changes, temporarily remove them

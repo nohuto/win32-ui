@@ -10,6 +10,7 @@ add_library(win32ui::win32ui ALIAS win32ui)
 target_sources(win32ui
     PRIVATE
         src/win32ui/accessible_name.cpp
+        src/win32ui/accessible_name_internal.h
         src/win32ui/dialog/autocomplete.cpp
         src/win32ui/dialog/autocomplete_internal.h
         src/win32ui/dialog/check_list.cpp
@@ -30,6 +31,7 @@ target_sources(win32ui
         src/win32ui/focus.cpp
         src/win32ui/gdi/buffered_paint.cpp
         src/win32ui/gdi/fonts.cpp
+        src/win32ui/gdi/fonts_internal.h
         src/win32ui/gdi/gdi_cache.cpp
         src/win32ui/gdi/icon_loader.cpp
         src/win32ui/gdi/icon_loader_internal.h
@@ -71,6 +73,7 @@ target_sources(win32ui
         src/win32ui/text/language_pack.cpp
         src/win32ui/text/language_pack_internal.h
         src/win32ui/text/text.cpp
+        src/win32ui/text/text_internal.h
         src/win32ui/theme/palette.cpp
         src/win32ui/theme/palette_internal.h
         src/win32ui/theme/preset_editor.cpp
@@ -84,6 +87,7 @@ target_sources(win32ui
         src/win32ui/typed_text_internal.h
         src/win32ui/window.cpp
         src/win32ui/window_metrics.cpp
+        src/win32ui/window_metrics_internal.h
         src/win32ui/window_placement.cpp
     PUBLIC FILE_SET HEADERS BASE_DIRS src FILES
         src/win32ui/accessible_name.h

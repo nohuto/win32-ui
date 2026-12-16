@@ -4,6 +4,7 @@
 #include "win32ui/gdi/icon_loader.h"
 
 #include "win32ui/gdi/icon_loader_internal.h"
+#include "win32ui/handle_owner.h"
 #include "win32ui/system_api.h"
 #include "win32ui/window_metrics.h"
 
@@ -20,21 +21,12 @@ HICON LoadScaledDown(HINSTANCE instance, PCWSTR name, int size)
     return load && SUCCEEDED(load(instance, name, size, size, &icon)) ? icon : nullptr;
 }
 
+// 0 means the system DPI
+int IconSize(int dip, UINT dpi)
+{
+    return Scale(dip, dpi ? dpi : DpiForWindow(nullptr));
 }
 
-int ScaleForDpi(int size, UINT dpi)
-{
-    if (size <= 0)
-    {
-        return size;
-    }
-    dpi = dpi != 0 ? dpi : DpiForWindow(nullptr);
-    if (dpi <= 96)
-    {
-        return size;
-    }
-    const int scaled = MulDiv(size, static_cast<int>(dpi), 96);
-    return scaled > 0 ? scaled : size;
 }
 
 HICON LoadIconResource(int resource_id, UINT dpi)
@@ -44,7 +36,7 @@ HICON LoadIconResource(int resource_id, UINT dpi)
         return nullptr;
     }
     HINSTANCE instance = GetModuleHandleW(nullptr);
-    const int scaled = ScaleForDpi(kIconDip, dpi);
+    const int scaled = IconSize(kIconDip, dpi);
     HICON icon = LoadScaledDown(instance, MAKEINTRESOURCEW(resource_id), scaled);
     if (!icon)
     {
@@ -59,7 +51,7 @@ HICON LoadSystemIcon(PCWSTR id, int size, UINT dpi)
     {
         return nullptr;
     }
-    HICON icon = LoadScaledDown(nullptr, id, ScaleForDpi(size, dpi));
+    HICON icon = LoadScaledDown(nullptr, id, IconSize(size, dpi));
     if (!icon)
     {
         // copy shared icons so callers always own the result
@@ -71,31 +63,30 @@ HICON LoadSystemIcon(PCWSTR id, int size, UINT dpi)
     return icon;
 }
 
-HICON LoadIconFromFile(const std::wstring& path, UINT dpi)
+HICON LoadIconFromFile(PCWSTR path, UINT dpi)
 {
-    if (path.empty())
+    if (!path || !*path)
     {
         return nullptr;
     }
-    const int scaled = ScaleForDpi(kIconDip, dpi);
-    HICON icon = LoadScaledDown(nullptr, path.c_str(), scaled);
+    const int scaled = IconSize(kIconDip, dpi);
+    HICON icon = LoadScaledDown(nullptr, path, scaled);
     if (!icon)
     {
-        icon = static_cast<HICON>(LoadImageW(nullptr, path.c_str(), IMAGE_ICON, scaled, scaled, LR_LOADFROMFILE | LR_DEFAULTCOLOR));
+        icon = static_cast<HICON>(LoadImageW(nullptr, path, IMAGE_ICON, scaled, scaled, LR_LOADFROMFILE | LR_DEFAULTCOLOR));
     }
     return icon;
 }
 
-void ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
+bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
 {
     if (!list)
     {
-        return;
+        return false;
     }
     if (icon)
     {
-        ImageList_AddIcon(list, icon);
-        return;
+        return ImageList_AddIcon(list, icon) >= 0;
     }
     BITMAPINFO info = {};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -105,11 +96,8 @@ void ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
     void* bits = nullptr;
-    if (HBITMAP blank = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0))
-    {
-        ImageList_Add(list, blank, nullptr);
-        DeleteObject(blank);
-    }
+    const UniqueGdiObject<HBITMAP> blank(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
+    return blank && ImageList_Add(list, blank.get(), nullptr) >= 0;
 }
 
 }

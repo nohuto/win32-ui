@@ -14,11 +14,10 @@ using TextHook = const wchar_t* (*)(const wchar_t* english);
 // set once before windows or workers call Text
 void SetTextHook(TextHook hook) noexcept;
 const wchar_t* Text(const wchar_t* english) noexcept;
-// marks a text for extraction (keyword TextNoop) where a table holds it and Text runs later
+// marks a text for extraction where a table holds it and Text runs later
 constexpr const wchar_t* TextNoop(const wchar_t* english) noexcept
 {
     return english;
 }
-void TranslateWindowTexts(HWND window);
 
 }

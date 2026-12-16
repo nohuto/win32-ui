@@ -3,6 +3,7 @@
 
 #include "win32ui/text/text.h"
 
+#include "win32ui/text/text_internal.h"
 #include "win32ui/window.h"
 
 #include <atomic>

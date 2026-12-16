@@ -6,6 +6,7 @@
 #include "win32ui/window_metrics.h"
 
 #include <algorithm>
+#include <climits>
 
 namespace win32ui
 {
@@ -23,6 +24,26 @@ POINT WorkspaceOffset(const RECT& rect)
         return {};
     }
     return {info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top};
+}
+
+// saved rects come from files, false when the result leaves the coordinate range
+bool ScaledRect(const RECT& normal, POINT offset, UINT from_dpi, UINT to_dpi, RECT* rect)
+{
+    LONGLONG width = LONGLONG{normal.right} - normal.left;
+    LONGLONG height = LONGLONG{normal.bottom} - normal.top;
+    if (from_dpi && from_dpi != to_dpi)
+    {
+        width = (width * to_dpi + from_dpi / 2) / from_dpi;
+        height = (height * to_dpi + from_dpi / 2) / from_dpi;
+    }
+    const LONGLONG left = LONGLONG{normal.left} + offset.x;
+    const LONGLONG top = LONGLONG{normal.top} + offset.y;
+    if (left < LONG_MIN || top < LONG_MIN || left + width > LONG_MAX || top + height > LONG_MAX)
+    {
+        return false;
+    }
+    *rect = {static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(left + width), static_cast<LONG>(top + height)};
+    return true;
 }
 
 }
@@ -48,29 +69,18 @@ void RestoreNormalRect(HWND window, const RECT* normal, UINT saved_dpi, SIZE def
     {
         return;
     }
-    const UINT dpi = WindowDpi(window);
+    // tool windows have their placement in screen coordinates
+    const bool tool = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
     RECT rect = {};
-    if (normal && !IsRectEmpty(normal))
-    {
-        // tool windows have their placement in screen coordinates
-        const bool tool = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
-        const POINT offset = tool ? POINT{} : WorkspaceOffset(*normal);
-        int width = normal->right - normal->left;
-        int height = normal->bottom - normal->top;
-        if (saved_dpi && saved_dpi != dpi)
-        {
-            width = MulDiv(width, static_cast<int>(dpi), static_cast<int>(saved_dpi));
-            height = MulDiv(height, static_cast<int>(dpi), static_cast<int>(saved_dpi));
-        }
-        rect = {normal->left + offset.x, normal->top + offset.y, normal->left + offset.x + width, normal->top + offset.y + height};
-    }
-    else
+    // saved rects follow the real DPI, an override scales only the default size
+    if (!normal || IsRectEmpty(normal) || !ScaledRect(*normal, tool ? POINT{} : WorkspaceOffset(*normal), saved_dpi, DpiForWindow(window), &rect))
     {
         MONITORINFO info = {sizeof(info)};
         if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &info))
         {
             return;
         }
+        const UINT dpi = WindowDpi(window);
         const RECT& work = info.rcWork;
         const LONG width = std::min<LONG>(Scale(default_size_dip.cx, dpi), work.right - work.left);
         const LONG height = std::min<LONG>(Scale(default_size_dip.cy, dpi), work.bottom - work.top);
@@ -80,7 +90,7 @@ void RestoreNormalRect(HWND window, const RECT* normal, UINT saved_dpi, SIZE def
         rect.bottom = rect.top + height;
     }
     ClampToWorkArea(&rect);
-    SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    ApplySuggestedRect(window, &rect);
 }
 
 }

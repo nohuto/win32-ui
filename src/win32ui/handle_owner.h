@@ -54,48 +54,48 @@ class UniqueResource
     }
     value_type release() noexcept
     {
-        return std::exchange(value_, Traits::invalid());
+        return std::exchange(value_, Traits::Invalid());
     }
-    void reset(value_type value = Traits::invalid()) noexcept
+    void reset(value_type value = Traits::Invalid()) noexcept
     {
-        if (Traits::valid(value_))
+        if (Traits::Valid(value_))
         {
-            Traits::close(value_);
+            Traits::Close(value_);
         }
         value_ = value;
     }
     explicit operator bool() const noexcept
     {
-        return Traits::valid(value_);
+        return Traits::Valid(value_);
     }
 
   private:
-    value_type value_ = Traits::invalid();
+    value_type value_ = Traits::Invalid();
 };
 
 namespace detail
 {
 
-template <BOOL(WINAPI* Close)(HANDLE)>
+template <BOOL(WINAPI* Closer)(HANDLE)>
 struct HandleTraitsBase
 {
     using type = HANDLE;
-    static bool valid(HANDLE handle) noexcept
+    static bool Valid(HANDLE handle) noexcept
     {
         return handle != nullptr && handle != INVALID_HANDLE_VALUE;
     }
-    static void close(HANDLE handle) noexcept
+    static void Close(HANDLE handle) noexcept
     {
-        Close(handle);
+        Closer(handle);
     }
 };
 
 }
 
-// CreateEvent/Thread and OpenThread/Process fail with NULL, INVALID_HANDLE_VALUE is the process pseudo handle
+// CreateEvent, CreateThread, OpenThread and OpenProcess fail with null, INVALID_HANDLE_VALUE is the process pseudo handle
 struct KernelHandleTraits : detail::HandleTraitsBase<CloseHandle>
 {
-    static HANDLE invalid() noexcept
+    static HANDLE Invalid() noexcept
     {
         return nullptr;
     }
@@ -103,7 +103,7 @@ struct KernelHandleTraits : detail::HandleTraitsBase<CloseHandle>
 
 struct FileHandleTraits : detail::HandleTraitsBase<CloseHandle>
 {
-    static HANDLE invalid() noexcept
+    static HANDLE Invalid() noexcept
     {
         return INVALID_HANDLE_VALUE;
     }
@@ -111,7 +111,7 @@ struct FileHandleTraits : detail::HandleTraitsBase<CloseHandle>
 
 struct FindHandleTraits : detail::HandleTraitsBase<FindClose>
 {
-    static HANDLE invalid() noexcept
+    static HANDLE Invalid() noexcept
     {
         return INVALID_HANDLE_VALUE;
     }
@@ -120,15 +120,15 @@ struct FindHandleTraits : detail::HandleTraitsBase<FindClose>
 struct RegistryKeyTraits
 {
     using type = HKEY;
-    static HKEY invalid() noexcept
+    static HKEY Invalid() noexcept
     {
         return nullptr;
     }
-    static bool valid(HKEY key) noexcept
+    static bool Valid(HKEY key) noexcept
     {
         return key != nullptr;
     }
-    static void close(HKEY key) noexcept
+    static void Close(HKEY key) noexcept
     {
         RegCloseKey(key);
     }
@@ -138,15 +138,15 @@ template <typename T>
 struct GdiObjectTraits
 {
     using type = T;
-    static T invalid() noexcept
+    static T Invalid() noexcept
     {
         return nullptr;
     }
-    static bool valid(T object) noexcept
+    static bool Valid(T object) noexcept
     {
         return object != nullptr;
     }
-    static void close(T object) noexcept
+    static void Close(T object) noexcept
     {
         DeleteObject(object);
     }
@@ -156,15 +156,15 @@ template <typename T>
 struct LocalMemoryTraits
 {
     using type = T;
-    static T invalid() noexcept
+    static T Invalid() noexcept
     {
         return nullptr;
     }
-    static bool valid(T memory) noexcept
+    static bool Valid(T memory) noexcept
     {
         return memory != nullptr;
     }
-    static void close(T memory) noexcept
+    static void Close(T memory) noexcept
     {
         LocalFree(memory);
     }
@@ -174,15 +174,15 @@ template <typename T>
 struct CoTaskMemoryTraits
 {
     using type = T;
-    static T invalid() noexcept
+    static T Invalid() noexcept
     {
         return nullptr;
     }
-    static bool valid(T memory) noexcept
+    static bool Valid(T memory) noexcept
     {
         return memory != nullptr;
     }
-    static void close(T memory) noexcept
+    static void Close(T memory) noexcept
     {
         CoTaskMemFree(memory);
     }
@@ -193,35 +193,35 @@ template <typename T>
 struct ComTraits
 {
     using type = T*;
-    static T* invalid() noexcept
+    static T* Invalid() noexcept
     {
         return nullptr;
     }
-    static bool valid(T* object) noexcept
+    static bool Valid(T* object) noexcept
     {
         return object != nullptr;
     }
-    static void close(T* object) noexcept
+    static void Close(T* object) noexcept
     {
         object->Release();
     }
 };
 
-template <typename T, typename Close>
+template <typename T, typename Closer>
 struct NullableTraits
 {
     using type = T;
-    static T invalid() noexcept
+    static T Invalid() noexcept
     {
         return T{};
     }
-    static bool valid(T value) noexcept
+    static bool Valid(T value) noexcept
     {
         return value != T{};
     }
-    static void close(T value) noexcept
+    static void Close(T value) noexcept
     {
-        Close{}(value);
+        Closer{}(value);
     }
 };
 
@@ -245,8 +245,8 @@ using UniqueCoTask = UniqueResource<CoTaskMemoryTraits<T>>;
 template <typename T>
 using UniqueCom = UniqueResource<ComTraits<T>>;
 
-template <typename T, typename Close>
-using UniqueNullable = UniqueResource<NullableTraits<T, Close>>;
+template <typename T, typename Closer>
+using UniqueNullable = UniqueResource<NullableTraits<T, Closer>>;
 
 // call CoUninitialize only after successful CoInitializeEx, S_FALSE is success
 class ComInit
