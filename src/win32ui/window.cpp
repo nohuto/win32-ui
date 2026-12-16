@@ -51,7 +51,6 @@ bool SetTextIfChanged(HWND window, const wchar_t* text)
     {
         return false;
     }
-    // length is one message, the text is read only when the lengths match
     const int length = GetWindowTextLengthW(window);
     if (length >= 0 && static_cast<size_t>(length) == std::wcslen(text) && ReadText(window, length) == text)
     {

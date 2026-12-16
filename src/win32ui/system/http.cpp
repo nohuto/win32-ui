@@ -210,16 +210,15 @@ bool ContentLength(HINTERNET request, unsigned long long* length)
     return true;
 }
 
-// tls 1.2 is off by default before windows 8.1, windows 7 has it with KB3140245, newer systems keep their defaults
-bool HasTls12(HINTERNET session)
+// tls 1.2 is off by default on windows 7 and 8.0, windows 7 has it with KB3140245, other systems keep their defaults
+void EnableTls12(HINTERNET session)
 {
     const RTL_OSVERSIONINFOW& os = OsVersion();
-    if (os.dwMajorVersion != 6 || os.dwMinorVersion >= 3)
+    if (os.dwMajorVersion == 6 && (os.dwMinorVersion == 1 || os.dwMinorVersion == 2))
     {
-        return true;
+        DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+        WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols));
     }
-    DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
-    return WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols)) != FALSE;
 }
 
 }
@@ -237,10 +236,6 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
     {
         return ERROR_ACCESS_DENIED;
     }
-    if (cancel.load())
-    {
-        return ERROR_CANCELLED;
-    }
     UniqueInternet session(WinHttpOpen(user_agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
     if (!session)
     {
@@ -251,10 +246,14 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
     {
         return GetLastError();
     }
-    const bool tls12 = HasTls12(session.get());
+    EnableTls12(session.get());
     // redirects are followed here so the host check runs before each hop is contacted
     for (int redirects = 0;; ++redirects)
     {
+        if (cancel.load())
+        {
+            return ERROR_CANCELLED;
+        }
         const UniqueInternet connect(WinHttpConnect(session.get(), parts.host.c_str(), parts.port, 0));
         if (!connect)
         {
@@ -279,12 +278,13 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
         DWORD_PTR context = reinterpret_cast<DWORD_PTR>(&request);
         DWORD no_redirects = WINHTTP_DISABLE_REDIRECTS;
         if (!WinHttpSetOption(request.handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)) || !WinHttpSetOption(request.handle, WINHTTP_OPTION_DISABLE_FEATURE, &no_redirects, sizeof(no_redirects)) ||
+            !WinHttpSetTimeouts(request.handle, 5000, 10000, 10000, 30000) ||
             WinHttpSetStatusCallback(request.handle, RequestCallback, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK)
         {
             return GetLastError();
         }
         request.callbacks = true;
-        // no operation starts after cancel, a failure after cancel counts as the cancel, a reset connection can wake the wait early
+        // a failure after cancel counts as the cancel, a reset connection can wake the wait early
         const auto run = [&](auto start) {
             if (cancel.load())
             {
@@ -294,13 +294,9 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
             return error && cancel.load() ? static_cast<DWORD>(ERROR_CANCELLED) : error;
         };
 
-        if (const DWORD error = run([&] {
-                return WinHttpSetTimeouts(request.handle, 5000, 10000, 10000, 30000) && WinHttpSendRequest(request.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, context);
-            }))
+        if (const DWORD error = run([&] { return WinHttpSendRequest(request.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, context); }))
         {
-            // handshake failure on a system without tls 1.2
-            const bool no_protocol = !tls12 && parts.secure && (error == ERROR_WINHTTP_SECURE_FAILURE || error == ERROR_WINHTTP_CONNECTION_ERROR);
-            return no_protocol ? static_cast<DWORD>(SEC_E_ALGORITHM_MISMATCH) : error;
+            return error;
         }
         if (const DWORD error = run([&] { return WinHttpReceiveResponse(request.handle, nullptr); }))
         {

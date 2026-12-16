@@ -53,7 +53,7 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
         return;
     }
     const std::wstring own_desktop = g_missing_desktop_prompt ? KnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY) : std::wstring();
-    if (!own_desktop.empty() && IsMissing(ExtendedPath(own_desktop.c_str()).c_str()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.c_str()))
+    if (!own_desktop.empty() && IsMissing(own_desktop.c_str()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.c_str()))
     {
         EnsureDirectory(own_desktop.c_str());
     }

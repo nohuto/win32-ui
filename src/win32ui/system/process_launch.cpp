@@ -82,13 +82,6 @@ ULONGLONG CreationTime(HANDLE process)
     return GetProcessTimes(process, &created, &exited, &kernel, &user) ? FileTimeTicks(created) : 0;
 }
 
-// last error as the result of a failed call, never 0
-DWORD LastError()
-{
-    const DWORD error = GetLastError();
-    return error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
-}
-
 DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
 {
     DWORD lsass_pid = 0;
@@ -129,9 +122,13 @@ DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
         {
             error = LastError();
         }
-        else if (IsSystemToken(token->get()))
+        else if (const DWORD check = CheckSystemToken(token->get()); check == ERROR_SUCCESS)
         {
             return ERROR_SUCCESS;
+        }
+        else if (check != ERROR_NOT_FOUND)
+        {
+            error = check;
         }
     }
     token->reset();
@@ -181,15 +178,16 @@ DWORD OpenTrustedInstallerToken(UniqueHandle* token)
         return LastError();
     }
     // service can stop and its pid be reused after the status was read
-    return IsTrustedInstallerToken(token->get()) ? ERROR_SUCCESS : ERROR_SERVICE_NOT_ACTIVE;
+    const DWORD check = CheckTrustedInstallerToken(token->get(), true);
+    return check == ERROR_NOT_FOUND ? ERROR_SERVICE_NOT_ACTIVE : check;
 }
 
-bool LaunchWithToken(HANDLE token, const wchar_t* exe, const wchar_t* arguments, bool as_user)
+DWORD LaunchWithToken(HANDLE token, const wchar_t* exe, const wchar_t* arguments, bool as_user)
 {
     UniqueEnvironment environment;
     if (!CreateEnvironmentBlock(environment.put(), token, FALSE))
     {
-        return false;
+        return LastError();
     }
     STARTUPINFOW startup = {};
     startup.cb = sizeof(startup);
@@ -201,11 +199,11 @@ bool LaunchWithToken(HANDLE token, const wchar_t* exe, const wchar_t* arguments,
                 : CreateProcessWithTokenW(token, 0, exe, command.data(), CREATE_UNICODE_ENVIRONMENT, environment.get(), nullptr, &startup, &process);
     if (!launched)
     {
-        return false;
+        return LastError();
     }
     const UniqueHandle thread(process.hThread);
     const UniqueHandle child(process.hProcess);
-    return true;
+    return ERROR_SUCCESS;
 }
 
 // debug privilege on a thread token copy, then system impersonation to reach the service, source is the system or service token
@@ -243,11 +241,12 @@ DWORD LaunchElevatedToken(const wchar_t* exe, const wchar_t* arguments, bool tru
         return error;
     }
     // primary token joins this session before the UI starts
-    return DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) &&
-                   SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) && EnableAllPrivileges(target_token.get()) &&
-                   LaunchWithToken(target_token.get(), exe, arguments, true)
-               ? ERROR_SUCCESS
-               : LastError();
+    if (!DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) ||
+        !SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) || !EnableAllPrivileges(target_token.get()))
+    {
+        return LastError();
+    }
+    return LaunchWithToken(target_token.get(), exe, arguments, true);
 }
 
 DWORD SaveThreadToken(UniqueHandle* token)
@@ -255,9 +254,19 @@ DWORD SaveThreadToken(UniqueHandle* token)
     return OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE | TOKEN_QUERY, TRUE, token->put()) || GetLastError() == ERROR_NO_TOKEN ? ERROR_SUCCESS : LastError();
 }
 
+// no temporary identity may stay, without the previous token the process token is the safe side, else the process ends
 DWORD RestoreThreadToken(const UniqueHandle& token)
 {
-    return (token ? SetThreadToken(nullptr, token.get()) : RevertToSelf()) ? ERROR_SUCCESS : LastError();
+    if (token ? SetThreadToken(nullptr, token.get()) : RevertToSelf())
+    {
+        return ERROR_SUCCESS;
+    }
+    const DWORD error = LastError();
+    if (!RevertToSelf())
+    {
+        TerminateProcess(GetCurrentProcess(), error);
+    }
+    return error;
 }
 
 DWORD Impersonate(bool trusted_installer)
@@ -285,10 +294,9 @@ DWORD Impersonate(bool trusted_installer)
     {
         error = ERROR_NOT_ENOUGH_MEMORY;
     }
-    // no temporary identity may stay, without the previous token the process token is the safe side
-    if (error != ERROR_SUCCESS && RestoreThreadToken(previous_token) != ERROR_SUCCESS)
+    if (error != ERROR_SUCCESS)
     {
-        RevertToSelf();
+        RestoreThreadToken(previous_token);
     }
     return error;
 }
@@ -335,7 +343,6 @@ DWORD ShellLaunch(HWND owner, const wchar_t* verb, const wchar_t* file, const wc
     info.lpParameters = parameters && *parameters ? parameters : nullptr;
     info.lpClass = file_class;
     info.nShow = SW_SHOWNORMAL;
-    // failure without a last error must not read as success
     return ShellExecuteExW(&info) ? ERROR_SUCCESS : LastError();
 }
 
@@ -399,10 +406,11 @@ DWORD LaunchAsShellUser(const wchar_t* exe, const wchar_t* arguments, DWORD* res
     // shell token gives the restart of a privileged process back to the signed-in user
     const UniqueHandle shell_token = OpenShellToken(TOKEN_DUPLICATE);
     UniqueHandle target_token;
-    return shell_token && DuplicateTokenEx(shell_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, target_token.put()) &&
-                   LaunchWithToken(target_token.get(), exe, arguments, false)
-               ? ERROR_SUCCESS
-               : LastError();
+    if (!shell_token || !DuplicateTokenEx(shell_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, target_token.put()))
+    {
+        return LastError();
+    }
+    return LaunchWithToken(target_token.get(), exe, arguments, false);
 }
 
 ULONGLONG ProcessCreationTime(DWORD process_id)

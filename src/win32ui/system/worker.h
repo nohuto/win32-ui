@@ -13,7 +13,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -217,9 +216,6 @@ class LatestTask
 template <typename Task>
 class DebouncedTask
 {
-    // take pending task outside the worker catch
-    static_assert(std::is_nothrow_move_constructible_v<Task>);
-
   public:
     using Handler = std::function<void(Task)>;
 
@@ -256,7 +252,7 @@ class DebouncedTask
     void Submit(Task task)
     {
         // replaced or refused task ends outside the lock
-        std::optional<Task> displaced(std::move(task));
+        auto displaced = std::make_unique<Task>(std::move(task));
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_)
@@ -271,7 +267,7 @@ class DebouncedTask
 
     void Stop() noexcept
     {
-        std::optional<Task> dropped;
+        std::unique_ptr<Task> dropped;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stopping_ = true;
@@ -296,7 +292,7 @@ class DebouncedTask
         std::unique_lock<std::mutex> lock(mutex_);
         for (;;)
         {
-            changed_.wait(lock, [this]() { return stopping_ || pending_.has_value(); });
+            changed_.wait(lock, [this]() { return stopping_ || pending_ != nullptr; });
             if (stopping_)
             {
                 return;
@@ -318,19 +314,19 @@ class DebouncedTask
                 return;
             }
 
-            Task task = std::move(*pending_);
-            pending_.reset();
+            std::unique_ptr<Task> task = std::move(pending_);
             lock.unlock();
             try
             {
                 if (handler_)
                 {
-                    handler_(std::move(task));
+                    handler_(std::move(*task));
                 }
             }
             catch (...)
             {
             }
+            task.reset();
             lock.lock();
         }
     }
@@ -341,7 +337,7 @@ class DebouncedTask
     bool stopping_ = true;
     uint64_t revision_ = 0;
     std::chrono::milliseconds delay_{0};
-    std::optional<Task> pending_;
+    std::unique_ptr<Task> pending_;
     Handler handler_;
 };
 

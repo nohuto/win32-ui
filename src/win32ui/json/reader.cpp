@@ -54,13 +54,17 @@ bool JsonReader::Fail(std::wstring_view app_text)
 
 bool JsonReader::Reject(const wchar_t* message, wchar_t expected, std::wstring_view custom_text)
 {
-    if (!failed_ && error_ && error_->empty())
+    const bool report = !failed_ && error_ && error_->empty();
+    const std::size_t offset = cursor_;
+    // a text hook may read this reader again
+    cursor_ = text_.size();
+    failed_ = true;
+    if (report)
     {
         std::size_t line = 1;
         std::size_t column = 1;
-        for (std::size_t scan = 0; scan < cursor_; ++scan)
+        for (std::size_t scan = 0; scan < offset; ++scan)
         {
-            // CR, LF and CRLF each end one line
             if (text_[scan] == L'\n' || (text_[scan] == L'\r' && (scan + 1 == text_.size() || text_[scan + 1] != L'\n')))
             {
                 ++line;
@@ -94,8 +98,6 @@ bool JsonReader::Reject(const wchar_t* message, wchar_t expected, std::wstring_v
             .append(std::to_wstring(column))
             .append(L")");
     }
-    cursor_ = text_.size();
-    failed_ = true;
     return false;
 }
 
@@ -209,7 +211,7 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
         {
             ++cursor_;
         }
-        // checked before appending, so the limit also bounds the allocation
+        // the limit also bounds the allocation
         if (out->size() + (cursor_ - run) > limit)
         {
             return Reject(TextNoop(L"A text member is longer than the format allows."));
@@ -263,7 +265,6 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
                 {
                     return Reject(TextNoop(L"A string contains a malformed escape."));
                 }
-                // one escape produces one UTF-16 unit
                 out->push_back(static_cast<wchar_t>(unit));
                 break;
             }

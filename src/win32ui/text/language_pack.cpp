@@ -82,15 +82,15 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
     std::wstring str;
     std::wstring* target = nullptr;
     bool fuzzy = false;
+    bool format = false;
     // contexts and plural forms are skipped, but the entry still ends at the next boundary
     bool contextual = false;
     bool plural = false;
     auto flush = [&] {
         if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty())
         {
-            // a msgid with an incomplete directive is never a format, so any translation goes
-            const std::optional<std::wstring> directives = Directives(id);
-            if (!directives || directives == Directives(str))
+            // xgettext marks msgids with printf directives c-format, plain text such as 50% off stays unmarked
+            if (!format || Directives(id) == Directives(str))
             {
                 (*catalog)[id] = str;
             }
@@ -99,6 +99,7 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         str.clear();
         target = nullptr;
         fuzzy = false;
+        format = false;
         contextual = false;
         plural = false;
     };
@@ -115,9 +116,10 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         {
             flush();
         }
-        if (line.starts_with(L"#,") && line.find(L"fuzzy") != std::wstring_view::npos)
+        if (line.starts_with(L"#,"))
         {
-            fuzzy = true;
+            fuzzy = fuzzy || line.find(L"fuzzy") != std::wstring_view::npos;
+            format = format || line.find(L" c-format") != std::wstring_view::npos;
         }
         else if (line.starts_with(L"msgctxt "))
         {
@@ -153,7 +155,6 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
     {
         return ERROR_ALREADY_INITIALIZED;
     }
-    // list of null-terminated names ending with an empty one
     std::wstring languages(code);
     languages.push_back(L'\0');
     if (code.empty())
@@ -170,7 +171,6 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
             return GetLastError();
         }
     }
-    // a missing or empty pack is no error, the first unreadable one gives the result if none loads
     DWORD error = ERROR_FILE_NOT_FOUND;
     for (const wchar_t* language = languages.c_str(); *language; language += wcslen(language) + 1)
     {

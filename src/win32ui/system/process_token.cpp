@@ -56,25 +56,8 @@ std::vector<PrivilegeHold>::iterator FindHold(const LUID& luid)
     });
 }
 
-const std::vector<BYTE>& TrustedInstallerSid()
-{
-    static const std::vector<BYTE> sid = [] {
-        const wchar_t* account = L"NT SERVICE\\TrustedInstaller";
-        DWORD sid_size = 0;
-        DWORD domain_size = 0;
-        SID_NAME_USE use = SidTypeUnknown;
-        LookupAccountNameW(nullptr, account, nullptr, &sid_size, nullptr, &domain_size, &use);
-        std::vector<BYTE> sid_buffer(sid_size);
-        std::wstring domain(domain_size, L'\0');
-        if (sid_size == 0 ||
-            !LookupAccountNameW(nullptr, account, sid_buffer.data(), &sid_size, domain.data(), &domain_size, &use))
-        {
-            sid_buffer.clear();
-        }
-        return sid_buffer;
-    }();
-    return sid;
-}
+// NT SERVICE\TrustedInstaller, a service sid follows from the service name
+constexpr wchar_t kTrustedInstallerSid[] = L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 
 constexpr ACCESS_MASK kWriteAccess = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES |
                                      FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
@@ -150,51 +133,60 @@ bool IsProcessElevated()
            reinterpret_cast<const TOKEN_ELEVATION*>(elevation.data())->TokenIsElevated != 0;
 }
 
-bool IsSystemToken(HANDLE token)
+DWORD CheckSystemToken(HANDLE token)
 {
     const std::vector<BYTE> user = TokenInformation(token, TokenUser);
-    return !user.empty() && IsWellKnownSid(UserSid(user), WELL_KNOWN_SID_TYPE::WinLocalSystemSid) != FALSE;
+    if (user.empty())
+    {
+        return LastError();
+    }
+    return IsWellKnownSid(UserSid(user), WELL_KNOWN_SID_TYPE::WinLocalSystemSid) ? ERROR_SUCCESS : ERROR_NOT_FOUND;
 }
 
-bool IsTrustedInstallerToken(HANDLE token)
+DWORD CheckTrustedInstallerToken(HANDLE token, bool enabled_group)
 {
-    const std::vector<BYTE>& ti_sid = TrustedInstallerSid();
-    if (ti_sid.empty())
+    UniqueLocal<PSID> ti;
+    if (!ConvertStringSidToSidW(kTrustedInstallerSid, ti.put()))
     {
-        return false;
+        return LastError();
     }
-    const PSID ti = const_cast<PSID>(static_cast<const void*>(ti_sid.data()));
     const std::vector<BYTE> user = TokenInformation(token, TokenUser);
-    if (!user.empty() && EqualSid(UserSid(user), ti))
+    if (user.empty())
     {
-        return true;
+        return LastError();
+    }
+    if (EqualSid(UserSid(user), ti.get()))
+    {
+        return ERROR_SUCCESS;
     }
     const std::vector<BYTE> group_buffer = TokenInformation(token, TokenGroups);
     if (group_buffer.empty())
     {
-        return false;
+        return LastError();
     }
     const auto* groups = reinterpret_cast<const TOKEN_GROUPS*>(group_buffer.data());
     for (DWORD index = 0; index < groups->GroupCount; ++index)
     {
-        if ((groups->Groups[index].Attributes & SE_GROUP_ENABLED) != 0 && EqualSid(groups->Groups[index].Sid, ti))
+        const bool counted = !enabled_group || (groups->Groups[index].Attributes & SE_GROUP_ENABLED) != 0;
+        if (counted && EqualSid(groups->Groups[index].Sid, ti.get()))
         {
-            return true;
+            return ERROR_SUCCESS;
         }
     }
-    return false;
+    return ERROR_NOT_FOUND;
 }
 
 bool IsProcessSystem()
 {
     UniqueHandle token;
-    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && IsSystemToken(token.get());
+    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && CheckSystemToken(token.get()) == ERROR_SUCCESS;
 }
 
+// a disabled or deny-only trustedinstaller group still counts here
 bool IsProcessTrustedInstaller()
 {
     UniqueHandle token;
-    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && IsTrustedInstallerToken(token.get());
+    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && CheckTrustedInstallerToken(token.get(), false) == ERROR_SUCCESS;
 }
 
 bool IsProcessPrivileged()
@@ -328,7 +320,7 @@ bool IsWritableByNonAdmins(std::wstring_view file_path)
     std::vector<std::vector<BYTE>> trusted_sids;
     const std::wstring user_sid = !IsUacEnabled() && IsProcessElevated() ? ProcessUserSid() : std::wstring();
     // system, administrators, owner rights, trustedinstaller, elevated user without uac
-    for (const wchar_t* text : {L"S-1-5-18", L"S-1-5-32-544", L"S-1-3-4", L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", user_sid.c_str()})
+    for (const wchar_t* text : {L"S-1-5-18", L"S-1-5-32-544", L"S-1-3-4", kTrustedInstallerSid, user_sid.c_str()})
     {
         UniqueLocal<PSID> sid;
         if (*text && ConvertStringSidToSidW(text, sid.put()))

@@ -272,15 +272,15 @@ std::wstring SafeFileName(std::wstring_view name)
     return result;
 }
 
-bool IsFile(const wchar_t* path) noexcept
+bool IsFile(const wchar_t* path)
 {
-    const DWORD attributes = GetFileAttributesW(path);
+    const DWORD attributes = GetFileAttributesW(ExtendedPath(path).c_str());
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-bool IsDirectory(const wchar_t* path) noexcept
+bool IsDirectory(const wchar_t* path)
 {
-    const DWORD attributes = GetFileAttributesW(path);
+    const DWORD attributes = GetFileAttributesW(ExtendedPath(path).c_str());
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
@@ -300,9 +300,9 @@ bool OnFixedDrive(std::wstring_view path) noexcept
     return type == DRIVE_FIXED || type == DRIVE_RAMDISK;
 }
 
-bool IsMissing(const wchar_t* path) noexcept
+bool IsMissing(const wchar_t* path)
 {
-    if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)
+    if (GetFileAttributesW(ExtendedPath(path).c_str()) != INVALID_FILE_ATTRIBUTES)
     {
         return false;
     }
@@ -310,17 +310,19 @@ bool IsMissing(const wchar_t* path) noexcept
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
-// SHCreateDirectoryExW takes only full paths below 248 characters, extended ones too
+// SHCreateDirectoryExW rejects relative paths and stops at 248 characters, prefixed or not
 DWORD EnsureDirectory(const wchar_t* path)
 {
     const std::wstring full = ExtendedPath(path);
     std::vector<size_t> ends = {full.size()};
+    // a link to a missing target exists but cannot hold children, never climb again
+    bool descending = false;
     while (!ends.empty())
     {
         const std::wstring directory = full.substr(0, ends.back());
         const DWORD error = CreateDirectoryW(directory.c_str(), nullptr) ? ERROR_SUCCESS : GetLastError();
         const size_t parent = ParentDirectory(directory).size();
-        if (error == ERROR_PATH_NOT_FOUND && parent < directory.size())
+        if (error == ERROR_PATH_NOT_FOUND && !descending && parent < directory.size())
         {
             ends.push_back(parent);
         }
@@ -330,6 +332,7 @@ DWORD EnsureDirectory(const wchar_t* path)
         }
         else
         {
+            descending = true;
             ends.pop_back();
         }
     }

@@ -100,7 +100,6 @@ uint64_t Session::StartPrepared(const wchar_t* name, Task task, bool run_here)
         thread_ = std::thread([this, generation, work = owned.get()]() { Run(std::unique_ptr<Task>(work), generation); });
         owned.release();
     }
-    // std::system_error from the thread, std::bad_alloc from its state
     catch (const std::exception&)
     {
         if (run_here && owned)

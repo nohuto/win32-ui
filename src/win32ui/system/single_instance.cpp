@@ -96,12 +96,12 @@ DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD 
     copy.cbData = static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t));
     copy.lpData = const_cast<wchar_t*>(data.c_str());
     DWORD_PTR accepted = 0;
-    // send can fail without an error, zero then means the timeout
+    // send can fail without an error
     SetLastError(ERROR_SUCCESS);
     if (!SendMessageTimeoutW(window, WM_COPYDATA, reinterpret_cast<WPARAM>(sender.get()), reinterpret_cast<LPARAM>(&copy), SMTO_ABORTIFHUNG, timeout_ms, &accepted))
     {
         const DWORD error = GetLastError();
-        return error == ERROR_SUCCESS ? ERROR_TIMEOUT : error;
+        return error == ERROR_SUCCESS ? ERROR_GEN_FAILURE : error;
     }
     return accepted ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
 }

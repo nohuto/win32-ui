@@ -67,7 +67,6 @@ ToolbarColors ColorsOf()
     result.hover = colors.hover;
     result.checked = colors.surface;
     result.border = colors.border;
-    // light themes keep native button styles
     result.paint_buttons = ThemeDark();
     return result;
 }
@@ -112,7 +111,6 @@ void LoadIcons(HWND toolbar, ToolbarState* state)
     SendMessageW(toolbar, TB_SETBUTTONSIZE, 0, MAKELPARAM(button, button));
     SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images));
     SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended);
-    // keep old image list alive until the toolbar switches
     if (state->images)
     {
         ImageList_Destroy(state->images);
@@ -153,7 +151,6 @@ LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ToolbarColors& col
     draw->clrHighlightHotTrack = colors.hover;
     draw->nStringBkMode = TRANSPARENT;
     draw->nHLStringBkMode = TRANSPARENT;
-    // disabled buttons have no hover box, pressed buttons look hovered
     const bool hover_box = hovered && !(draw->nmcd.uItemState & CDIS_DISABLED);
     state->hover_item = hover_box ? draw->nmcd.dwItemSpec : static_cast<DWORD_PTR>(-1);
     if (hover_box)
@@ -187,7 +184,7 @@ LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const Toolbar
     const int saved = SaveDC(draw->nmcd.hdc);
     IntersectClipRect(draw->nmcd.hdc, arrow.left, arrow.top, arrow.right, arrow.bottom);
     FillRect(draw->nmcd.hdc, &arrow, CachedBrush(colors.background));
-    // clip the full button box to the arrow region so corners match
+    // full button box under the arrow clip so the corners match
     if (state->hover_item == draw->nmcd.dwItemSpec)
     {
         DrawButtonBox(draw->nmcd.hdc, item, colors.hover, colors.border);

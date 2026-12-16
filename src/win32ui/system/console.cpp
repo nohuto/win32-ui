@@ -24,10 +24,6 @@ bool Usable(HANDLE handle)
 HANDLE FallbackOutput()
 {
     static const UniqueFile output = [] {
-        if (Usable(GetStdHandle(STD_OUTPUT_HANDLE)))
-        {
-            return UniqueFile();
-        }
         if (!AttachConsole(ATTACH_PARENT_PROCESS))
         {
             AllocConsole();
@@ -40,14 +36,13 @@ HANDLE FallbackOutput()
 // read on every write, attaching and SetStdHandle change them
 HANDLE StreamHandle(ConsoleStream stream)
 {
-    const HANDLE fallback = FallbackOutput();
     const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
     const HANDLE error = GetStdHandle(STD_ERROR_HANDLE);
     if (stream == ConsoleStream::kError && Usable(error))
     {
         return error;
     }
-    return Usable(output) ? output : fallback;
+    return Usable(output) ? output : FallbackOutput();
 }
 
 // both write calls may take less than asked
@@ -95,7 +90,6 @@ DWORD WriteConsoleText(ConsoleStream stream, std::wstring_view text)
     }
     const UINT code_page = GetConsoleOutputCP();
     const std::string narrow = WideToMultiByte(text, code_page ? code_page : CP_OEMCP);
-    // empty output for non-empty text means the conversion failed
     if (narrow.empty() && !text.empty())
     {
         return ERROR_NO_UNICODE_TRANSLATION;
