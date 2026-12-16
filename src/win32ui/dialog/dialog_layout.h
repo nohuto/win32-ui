@@ -29,7 +29,6 @@ int TextFitWidth(HWND control);
 int TextHeight(HWND window, HFONT font, std::wstring_view text, int width, UINT format);
 int PlaceButtonRow(std::initializer_list<HWND> buttons, int right, int y, int min_width, int height, int gap);
 bool GrowDialogWidth(HWND dialog, int client_width);
-void FitDialogHeight(HWND dialog, int client_height);
 void FitDialogText(HWND dialog);
 
 std::vector<int> ShareSpace(std::span<const int> wanted, int total, int minimum = 0);

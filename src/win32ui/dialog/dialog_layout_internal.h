@@ -12,6 +12,7 @@ namespace win32ui
 {
 
 HWND CreateTooltip(HWND owner);
+void FitDialogHeight(HWND dialog, int client_height);
 
 void EraseDialogBackground(HWND dialog, HDC hdc, HBRUSH background);
 bool IsOnSizeGrip(HWND dialog, LPARAM screen_point);

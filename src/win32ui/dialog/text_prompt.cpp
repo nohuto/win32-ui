@@ -39,9 +39,6 @@ class TextPromptDialog final : public DialogWindow
     TextPromptDialog(const TextPrompt& prompt, std::wstring text)
         : title_(prompt.title), label_(prompt.label), multiline_(prompt.multiline), browse_(prompt.browse), context_(prompt.context), text_(std::move(text))
     {
-        // resizable prompt keeps its opening size as the minimum
-        min_width_dip_ = multiline_ ? 0 : min_width_dip_;
-        min_height_dip_ = multiline_ ? 0 : min_height_dip_;
     }
 
     std::wstring& text()
@@ -69,6 +66,11 @@ class TextPromptDialog final : public DialogWindow
         label_box_ = CreateControl(hwnd(), WC_STATICW, label_.c_str(), SS_NOPREFIX, kLabelId);
         const DWORD style = WS_TABSTOP | (multiline_ ? ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL : ES_AUTOHSCROLL);
         edit_ = CreateControl(hwnd(), WC_EDITW, L"", style, kEditId);
+        if (!edit_)
+        {
+            End(-1);
+            return;
+        }
         SendMessageW(edit_, EM_SETLIMITTEXT, 0, 0);
         SetAccessibleName(edit_, label_);
         if (!multiline_)
@@ -86,16 +88,15 @@ class TextPromptDialog final : public DialogWindow
 
     void OnLayout(int width, int height) override
     {
-        using namespace metrics;
-        const int margin = Px(kDialogContentMargin);
-        const int gap = Px(kBlockGap);
-        const int button_height = TextPx(kButtonHeight);
-        const int bottom_margin = Px(kDialogButtonBottomMargin);
-        const int right = width - Px(kDialogButtonRightMargin);
-        const int button_min = Px(kButtonMinWidth);
+        const int margin = Px(metrics::kDialogContentMargin);
+        const int gap = Px(metrics::kBlockGap);
+        const int button_height = TextPx(metrics::kButtonHeight);
+        const int bottom_margin = Px(metrics::kDialogButtonBottomMargin);
+        const int right = width - Px(metrics::kDialogButtonRightMargin);
+        const int button_min = Px(metrics::kButtonMinWidth);
         const int browse_width = browse_button_ ? std::max(button_min, TextFitWidth(browse_button_)) : 0;
-        const int buttons_width = std::max(button_min, TextFitWidth(ok_)) + Px(kButtonGap) + std::max(button_min, TextFitWidth(cancel_));
-        if (GrowDialogWidth(hwnd(), margin + (browse_width ? browse_width + Px(kButtonGap) : 0) + buttons_width + Px(kDialogButtonRightMargin)))
+        const int buttons_width = std::max(button_min, TextFitWidth(ok_)) + Px(metrics::kButtonGap) + std::max(button_min, TextFitWidth(cancel_));
+        if (GrowDialogWidth(hwnd(), margin + (browse_width ? browse_width + Px(metrics::kButtonGap) : 0) + buttons_width + Px(metrics::kDialogButtonRightMargin)))
         {
             return;
         }
@@ -105,16 +106,20 @@ class TextPromptDialog final : public DialogWindow
         const int label_height = TextHeight(hwnd(), fonts().ui(), label_, text_width, DT_WORDBREAK);
         Place(label_box_, margin, y, text_width, label_height);
         y += label_height + Px(kLabelGapDip);
-        const int one_line_buttons = y + TextPx(kControlHeight) + gap;
+        const int one_line_buttons = y + TextPx(metrics::kControlHeight) + gap;
         const int buttons_top = multiline_ ? std::max(one_line_buttons, height - bottom_margin - button_height) : one_line_buttons;
         Place(edit_, margin, y, text_width, buttons_top - gap - y);
-        if (!initialized_)
+        if (!initialized_ && edit_)
         {
             initialized_ = true;
-            SetWindowTextW(edit_, text_.c_str());
+            if (!SetWindowTextW(edit_, text_.c_str()))
+            {
+                End(-1);
+                return;
+            }
             SendMessageW(edit_, EM_SETSEL, 0, -1);
         }
-        PlaceButtonRow({ok_, cancel_}, right, buttons_top, button_min, button_height, Px(kButtonGap));
+        PlaceButtonRow({ok_, cancel_}, right, buttons_top, button_min, button_height, Px(metrics::kButtonGap));
         Place(browse_button_, margin, buttons_top, browse_width, button_height);
         if (!multiline_)
         {

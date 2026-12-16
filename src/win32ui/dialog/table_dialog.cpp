@@ -7,8 +7,10 @@
 #include "win32ui/dialog/dialog_metrics.h"
 #include "win32ui/dialog/dialog_window.h"
 #include "win32ui/dialog/message_dialog.h"
+#include "win32ui/gdi/fonts.h"
 #include "win32ui/list_view/list_view.h"
 #include "win32ui/menu/popup_menu.h"
+#include "win32ui/system/error_text.h"
 #include "win32ui/text/text.h"
 #include "win32ui/theme/theme.h"
 #include "win32ui/window.h"
@@ -17,6 +19,7 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <climits>
 
 namespace win32ui
 {
@@ -87,7 +90,6 @@ bool CheckRowMenu(void*, HWND list, int row, POINT screen)
     {
         return false;
     }
-    // empty space menus target the selected row
     row = row >= 0 ? row : ListView_GetNextItem(list, -1, LVNI_SELECTED);
     constexpr int kMenuCheck = 1;
     HMENU menu = CreatePopupMenu();
@@ -171,6 +173,7 @@ int FillList(HWND list, const TextTable& table)
 {
     int width = 0;
     std::vector<ListColumn> columns;
+    columns.reserve(table.columns.size());
     for (const std::wstring& title : table.columns)
     {
         columns.push_back({title});
@@ -181,7 +184,7 @@ int FillList(HWND list, const TextTable& table)
     {
         width += FitListColumn(list, static_cast<int>(column));
     }
-    // Reset columns restores fitted widths
+    // reset columns restores fitted widths
     columns = ListColumns(list);
     for (ListColumn& column : columns)
     {
@@ -194,17 +197,13 @@ int FillList(HWND list, const TextTable& table)
 
 void CreateLists(HWND dialog, State* state)
 {
-    TEXTMETRICW text_metrics = {};
-    HDC dc = GetDC(dialog);
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
-    const HGDIOBJ previous = SelectObject(dc, font);
-    GetTextMetricsW(dc, &text_metrics);
-    SelectObject(dc, previous);
-    ReleaseDC(dialog, dc);
+    const TEXTMETRICW text_metrics = FontMetrics(font, dialog);
     state->title_height = text_metrics.tmHeight + text_metrics.tmExternalLeading + 2;
     const RECT top = ControlRect(dialog, kIdentifierId);
     int content_width = 0;
     int content_height = 0;
+    int least_list = 0;
     static const ListViewHooks hooks = DialogListHooks(CheckRowMenu);
     for (const TextTable& table : state->spec->tables)
     {
@@ -232,8 +231,10 @@ void CreateLists(HWND dialog, State* state)
         ListView_GetItemRect(list, 0, &item, LVIR_BOUNDS);
         const int chrome = (window.bottom - window.top - client.bottom) + (header.bottom - header.top);
         const int row = item.bottom - item.top;
-        state->heights.push_back(chrome + static_cast<int>(table.rows.size()) * row);
+        const LONGLONG wanted = chrome + LONGLONG{row} * static_cast<LONGLONG>(table.rows.size());
+        state->heights.push_back(static_cast<int>(std::min<LONGLONG>(wanted, INT_MAX)));
         content_height += chrome + static_cast<int>(std::min(table.rows.size(), kInitialRows)) * row + state->title_height;
+        least_list = std::max(least_list, chrome + row);
         state->titles.push_back(title);
         state->lists.push_back(list);
         state->sort_columns.push_back(-1);
@@ -241,10 +242,17 @@ void CreateLists(HWND dialog, State* state)
     }
     const RECT bottom = ControlRect(dialog, IDOK);
     RECT window = {};
+    RECT client = {};
     GetWindowRect(dialog, &window);
+    GetClientRect(dialog, &client);
     MONITORINFO monitor = {sizeof(monitor)};
     GetMonitorInfoW(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST), &monitor);
-    const int needed_height = content_height + Gap(dialog) * static_cast<int>(state->lists.size() + 1);
+    const int count = static_cast<int>(state->lists.size());
+    const int needed_height = content_height + Gap(dialog) * (count + 1);
+    // the minimum size keeps a header and a row in every list while the work area allows
+    const int least_height = client.bottom - bottom.top + top.bottom + Gap(dialog) * (count + 1) + count * (state->title_height + least_list);
+    const int work_height = monitor.rcWork.bottom - monitor.rcWork.top - (window.bottom - window.top - client.bottom);
+    state->min_height_dip = std::max(state->min_height_dip, Unscale(std::min(least_height, work_height), state->layout_dpi));
     const int extra_width = std::max(0, std::min(content_width - static_cast<int>(top.right - top.left), static_cast<int>(monitor.rcWork.right - monitor.rcWork.left) * 9 / 10 - static_cast<int>(window.right - window.left)));
     const int extra_height = std::max(0, std::min(needed_height - static_cast<int>(bottom.top - top.bottom), static_cast<int>(monitor.rcWork.bottom - monitor.rcWork.top) * 85 / 100 - static_cast<int>(window.bottom - window.top)));
     // anchors are captured after WM_INITDIALOG, set opening positions at the grown size
@@ -355,7 +363,11 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             }
             return TRUE;
         case IDOK:
-            CopyTextToClipboard(dialog, TablesText(*state->spec));
+            if (!CopyTextToClipboard(dialog, TablesText(*state->spec)))
+            {
+                const DWORD error = GetLastError();
+                ShowMessage(dialog, {.title = Text(L"Error"), .message = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
+            }
             return TRUE;
         case IDCANCEL:
             EndDialogWindow(dialog, IDCANCEL);

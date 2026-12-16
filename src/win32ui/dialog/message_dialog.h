@@ -17,7 +17,6 @@ namespace win32ui
 inline constexpr int kMessageTextId = 2001;
 inline constexpr int kMessageDetailsId = 2002;
 inline constexpr int kMessageCopyId = 2003;
-inline constexpr int kMessageIconId = 2004;
 inline constexpr int kAboutFirstRowId = 2010;
 
 struct MessageButton
@@ -54,7 +53,7 @@ struct AboutSpec
 
 void ShowAbout(HWND owner, const AboutSpec& spec);
 
-// CF_UNICODETEXT readers stop at an embedded NUL, GetLastError has the reason of a failure
+// readers of CF_UNICODETEXT stop at an embedded NUL, GetLastError has the reason of a failure
 bool CopyTextToClipboard(HWND owner, std::wstring_view text);
 
 }

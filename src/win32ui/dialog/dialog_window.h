@@ -18,7 +18,7 @@ namespace win32ui
 
 bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const DialogTheme* theme, int icon);
 
-// UI thread only, cancel lets CancelOpenDialogs close other UI and must not pump messages
+// ui thread only, cancel lets CancelOpenDialogs close other UI and must not pump messages
 class ModalScope
 {
   public:
@@ -35,7 +35,7 @@ class DialogWindow
 {
   public:
     virtual ~DialogWindow() = default;
-    // -1 when the window cant be created, GetLastError has the reason
+    // returns -1 when the window cant be created, the pump fails or End(-1) ends it, GetLastError has the reason
     INT_PTR RunModal(HWND owner, const wchar_t* template_name);
     // owner must pass messages through IsDialogMessage, End destroys modeless window
     bool OpenModeless(HWND owner, const wchar_t* template_name);
@@ -114,6 +114,7 @@ class DialogWindow
     bool done_ = false;
     bool modeless_ = false;
     INT_PTR result_ = IDCANCEL;
+    DWORD error_ = ERROR_SUCCESS;
 };
 
 INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param);

@@ -27,6 +27,7 @@ namespace win32ui
 namespace
 {
 
+constexpr int kMessageIconId = 2004;
 constexpr int kMaxDetailLines = 10;
 constexpr int kIconSize = 32;
 constexpr int kBoxTextInset = 10;
@@ -78,14 +79,12 @@ class MessageDialog final : public DialogWindow
             AdjustWindowRectForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_EXSTYLE)), dpi());
             return Px(spec_.outer_width_dip) - (frame.right - frame.left);
         };
-        // wrapped details that fit one line keep the fixed single line box
         multiline_ = multiline_ || (spec_.wrap_details && DetailLines(client_width() - TextLeft() - Px(metrics::kDialogContentMargin)) > 1);
         if (multiline_)
         {
             SetWindowLongPtrW(hwnd(), GWL_STYLE, GetWindowLongPtrW(hwnd(), GWL_STYLE) | WS_THICKFRAME);
         }
-        client_width_ = client_width();
-        SetClientWidth(hwnd(), client_width_, dpi());
+        SetClientWidth(hwnd(), client_width(), dpi());
         if (spec_.icon)
         {
             icon_.reset(LoadSystemIcon(spec_.icon, kIconSize, dpi()));
@@ -132,12 +131,11 @@ class MessageDialog final : public DialogWindow
 
     void OnLayout(int width, int height) override
     {
-        using namespace metrics;
-        const int margin = Px(kDialogContentMargin);
-        const int gap = Px(kBlockGap);
-        const int button_height = TextPx(kButtonHeight);
-        const int button_gap = Px(kButtonGap);
-        const int bottom_margin = Px(kDialogButtonBottomMargin);
+        const int margin = Px(metrics::kDialogContentMargin);
+        const int gap = Px(metrics::kBlockGap);
+        const int button_height = TextPx(metrics::kButtonHeight);
+        const int button_gap = Px(metrics::kButtonGap);
+        const int bottom_margin = Px(metrics::kDialogButtonBottomMargin);
 
         std::vector<int> widths;
         int buttons_width = 0;
@@ -146,8 +144,8 @@ class MessageDialog final : public DialogWindow
             widths.push_back(std::max(Px(spec_.buttons[index].min_width_dip), TextFitWidth(buttons_[index])));
             buttons_width += widths.back() + (index ? button_gap : 0);
         }
-        const int copy_width = copy_ ? std::max(Px(kButtonMinWidth), TextFitWidth(copy_)) : 0;
-        if (GrowDialogWidth(hwnd(), margin + (copy_ ? copy_width + button_gap : 0) + buttons_width + Px(kDialogButtonRightMargin)))
+        const int copy_width = copy_ ? std::max(Px(metrics::kButtonMinWidth), TextFitWidth(copy_)) : 0;
+        if (GrowDialogWidth(hwnd(), margin + (copy_ ? copy_width + button_gap : 0) + buttons_width + Px(metrics::kDialogButtonRightMargin)))
         {
             return;
         }
@@ -166,9 +164,8 @@ class MessageDialog final : public DialogWindow
             if (multiline_)
             {
                 // the edit also breaks after hyphens, so it counts its own lines at this width
-                Place(details_box_, text_x, y, text_width, Px(kControlHeight));
+                Place(details_box_, text_x, y, text_width, Px(metrics::kControlHeight));
                 lines = static_cast<int>(SendMessageW(details_box_, EM_GETLINECOUNT, 0, 0));
-                // decided at opening width, wider windows need fewer lines
                 if (!sized_ && lines > kMaxDetailLines)
                 {
                     SetWindowLongPtrW(details_box_, GWL_STYLE, GetWindowLongPtrW(details_box_, GWL_STYLE) | WS_VSCROLL);
@@ -176,7 +173,7 @@ class MessageDialog final : public DialogWindow
                 }
             }
             lines = std::clamp(lines, 1, kMaxDetailLines);
-            const int content = Px(kControlHeight - kDetailLineHeight) + lines * fonts().line_height();
+            const int content = Px(metrics::kControlHeight - metrics::kDetailLineHeight) + lines * fonts().line_height();
             const int available = height - y - gap - button_height - bottom_margin;
             const int box_height = multiline_ && sized_ ? std::max(content, available) : content;
             Place(details_box_, text_x, y, text_width, box_height);
@@ -188,7 +185,7 @@ class MessageDialog final : public DialogWindow
         }
 
         const int buttons_top = multiline_ && sized_ ? height - bottom_margin - button_height : y;
-        int x = width - Px(kDialogButtonRightMargin) - buttons_width;
+        int x = width - Px(metrics::kDialogButtonRightMargin) - buttons_width;
         for (size_t index = 0; index < buttons_.size(); ++index)
         {
             Place(buttons_[index], x, buttons_top, widths[index], button_height);
@@ -211,7 +208,11 @@ class MessageDialog final : public DialogWindow
         }
         if (control && control == copy_)
         {
-            CopyTextToClipboard(hwnd(), details_);
+            if (!CopyTextToClipboard(hwnd(), details_))
+            {
+                const DWORD error = GetLastError();
+                ShowMessage(hwnd(), {.title = Text(L"Error"), .message = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
+            }
             return true;
         }
         for (const auto& button : spec_.buttons)
@@ -253,7 +254,6 @@ class MessageDialog final : public DialogWindow
     MessageSpec spec_;
     std::wstring details_;
     bool multiline_ = false;
-    int client_width_ = 0;
     bool sized_ = false;
     UniqueNullable<HICON, IconCloser> icon_;
     HWND icon_control_ = nullptr;
@@ -304,11 +304,7 @@ class AboutDialog final : public DialogWindow
         {
             if (const DWORD error = ShellOpen(hwnd(), link->item.szUrl); error != ERROR_SUCCESS && error != ERROR_CANCELLED)
             {
-                MessageSpec failed;
-                failed.title = Text(L"Error");
-                failed.message = FormatWin32Error(error);
-                failed.icon = IDI_ERROR;
-                ShowMessage(hwnd(), failed);
+                ShowMessage(hwnd(), {.title = Text(L"Error"), .message = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
             }
             *handled = true;
         }
@@ -317,10 +313,9 @@ class AboutDialog final : public DialogWindow
 
     void OnLayout(int width, int) override
     {
-        using namespace metrics;
-        const int padding = Px(kDialogContentMargin);
-        const int line_height = TextPx(kCheckHeight);
-        const int gap = Px(kRowGap);
+        const int padding = Px(metrics::kDialogContentMargin);
+        const int line_height = TextPx(metrics::kCheckHeight);
+        const int gap = Px(metrics::kRowGap);
         int text_width = 0;
         int y = padding;
         for (HWND row : rows_)
@@ -329,13 +324,13 @@ class AboutDialog final : public DialogWindow
             text_width = std::max(text_width, TextFitWidth(row));
             y += line_height + gap;
         }
-        const int button_y = y - gap + Px(kBlockGap);
-        PlaceButtonRow({ok_}, width - Px(kDialogButtonRightMargin), button_y, Px(kButtonMinWidth), TextPx(kButtonHeight), 0);
+        const int button_y = y - gap + Px(metrics::kBlockGap);
+        PlaceButtonRow({ok_}, width - Px(metrics::kDialogButtonRightMargin), button_y, Px(metrics::kButtonMinWidth), TextPx(metrics::kButtonHeight), 0);
         if (GrowDialogWidth(hwnd(), 2 * padding + text_width))
         {
             return;
         }
-        FitDialogHeight(hwnd(), button_y + TextPx(kButtonHeight) + Px(kDialogButtonBottomMargin));
+        FitDialogHeight(hwnd(), button_y + TextPx(metrics::kButtonHeight) + Px(metrics::kDialogButtonBottomMargin));
     }
 
   private:

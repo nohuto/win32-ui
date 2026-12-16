@@ -5,11 +5,10 @@
 
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
-#include "win32ui/list_view/list_view.h"
 #include "win32ui/list_view/list_view_internal.h"
-#include "win32ui/status_bar/status_bar.h"
 #include "win32ui/system_api.h"
 #include "win32ui/theme/palette.h"
+#include "win32ui/theme/theme_internal.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics_internal.h"
 
@@ -29,9 +28,9 @@ namespace win32ui
 namespace
 {
 
-// Windows 8.1 constant, build targets Vista
+// windows 8.1 constant, build targets vista
 constexpr UINT kDpiChangedMessage = 0x02E0;
-// DDC_DISABLE_ALL for SetDialogDpiChangeBehavior, Windows 10 1703, template dialogs scale here
+// value of DDC_DISABLE_ALL for SetDialogDpiChangeBehavior, windows 10 1703, template dialogs scale here
 constexpr DWORD kDialogDpiDisableAll = 0x0001;
 // object pointer follows the dialog manager window bytes
 constexpr int kObjectOffset = (DLGWINDOWEXTRA + 7) & ~7;
@@ -48,7 +47,6 @@ struct ModalCancel
     void (*cancel)(void* context);
     void* context;
 };
-// open ModalScopes, innermost last
 std::vector<ModalCancel> g_modal_scopes;
 
 std::vector<HWND>& OpenDialogs()
@@ -132,7 +130,11 @@ bool PressDefaultOnReturn(HWND dialog, const MSG& message)
         return false;
     }
     const WORD id = LOWORD(default_id);
-    SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(GetDlgItem(dialog, id)));
+    const HWND button = GetDlgItem(dialog, id);
+    if (IsWindowEnabled(button))
+    {
+        SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
+    }
     return true;
 }
 
@@ -144,7 +146,7 @@ std::vector<BYTE> LoadDialogTemplate(const wchar_t* name)
     const auto* data = loaded ? static_cast<const BYTE*>(LockResource(loaded)) : nullptr;
     const size_t size = data ? SizeofResource(instance, resource) : 0;
     const auto word = [&](size_t offset) { return offset + 2 <= size ? *reinterpret_cast<const WORD*>(data + offset) : WORD{0}; };
-    // DLGTEMPLATEEX version 1 with signature 0xFFFF, 26 byte header, style at 12, a missing resource keeps its lookup error
+    // expects DLGTEMPLATEEX version 1 with signature 0xFFFF, 26 byte header, style at 12, item count at 16, a missing resource keeps its lookup error
     if (size < 26 || word(0) != 1 || word(2) != 0xFFFF)
     {
         if (data)
@@ -177,17 +179,14 @@ std::vector<BYTE> LoadDialogTemplate(const wchar_t* name)
         }
         items += 2;
     }
-    items = (items + 3) & ~size_t{3};
-
-    if (items > size && word(16) == 0)
-    {
-        items = size;
-    }
-    if (items > size)
+    // strings end inside the resource, one without items can end before the padding
+    const size_t aligned = (items + 3) & ~size_t{3};
+    if (items > size || (aligned > size && word(16) != 0))
     {
         SetLastError(ERROR_INVALID_DATA);
         return {};
     }
+    items = std::min(aligned, size);
 
     std::vector<BYTE> patched(data, data + window_class);
     const DWORD patched_style = (style & ~WS_VISIBLE) | DS_SETFONT;
@@ -215,7 +214,6 @@ class ProcDialog final : public DialogWindow
         place_on_ = place_on;
     }
 
-    // window deletes object on destruction
     bool owned = false;
 
   protected:
@@ -367,16 +365,7 @@ void ReapplyThemeToDialogs()
         // grid buttons and list/status tooltips arent children of dialog controls
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
-            wchar_t name[32] = {};
-            GetClassNameW(child, name, static_cast<int>(std::size(name)));
-            if (_wcsicmp(name, WC_LISTVIEWW) == 0)
-            {
-                RefreshListView(child);
-            }
-            else if (_wcsicmp(name, STATUSCLASSNAMEW) == 0)
-            {
-                RefreshStatusBar(child);
-            }
+            RefreshLibraryControl(child);
         }
         RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
     }
@@ -614,9 +603,23 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
     modeless_ = false;
     HWND root_owner = owner ? GetAncestor(owner, GA_ROOT) : nullptr;
 
-    if (root_owner && !IsWindowEnabled(root_owner) && !OpenDialogs().empty())
+    // a disabled owner hands over to the innermost modal dialog it owns
+    if (root_owner && !IsWindowEnabled(root_owner))
     {
-        root_owner = OpenDialogs().back();
+        for (auto open = OpenDialogs().rbegin(); open != OpenDialogs().rend(); ++open)
+        {
+            HWND chain = GetWindow(*open, GW_OWNER);
+            while (chain && chain != root_owner)
+            {
+                chain = GetWindow(chain, GW_OWNER);
+            }
+            const DialogWindow* dialog = FromWindow(*open);
+            if (chain && dialog && !dialog->modeless_)
+            {
+                root_owner = *open;
+                break;
+            }
+        }
     }
     if (!CreateTemplateWindow(root_owner, template_name))
     {
@@ -643,13 +646,22 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
         }
         if (got == -1)
         {
+            error_ = GetLastError();
+            result_ = -1;
             break;
         }
         if (PressDefaultOnReturn(hwnd_, message))
         {
             continue;
         }
-        if (!IsDialogMessageW(hwnd_, &message))
+        // an enabled modeless dialog keeps the key handling its owner pump gives it
+        HWND dialog = hwnd_;
+        const HWND root = GetAncestor(message.hwnd, GA_ROOT);
+        if (const DialogWindow* other = FromWindow(root); other && other->modeless_ && IsWindowEnabled(root))
+        {
+            dialog = root;
+        }
+        if (!IsDialogMessageW(dialog, &message))
         {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -667,11 +679,16 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
     {
         DestroyWindow(hwnd_);
     }
+    if (result_ == -1)
+    {
+        SetLastError(error_);
+    }
     return result_;
 }
 
 void DialogWindow::End(INT_PTR result)
 {
+    error_ = GetLastError();
     result_ = result;
     done_ = true;
     if (modeless_)
@@ -730,7 +747,7 @@ void DialogWindow::ApplyFonts(HFONT previous)
 
 void DialogWindow::Relayout()
 {
-    // W10 sends WM_DPICHANGED before WM_INITDIALOG, layouts need the controls from OnCreate
+    // windows 10 sends WM_DPICHANGED before WM_INITDIALOG, layouts need the controls from OnCreate
     if (!created_)
     {
         return;
@@ -746,7 +763,6 @@ LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam
     auto* self = reinterpret_cast<DialogWindow*>(GetWindowLongPtrW(hwnd, kObjectOffset));
     if (!self)
     {
-        // CreateTemplateWindow set the object before the dialog manager creates the window
         self = g_creating;
         if (!self)
         {
@@ -765,6 +781,11 @@ LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam
         const LRESULT result = self->DefaultProc(message, wparam, lparam);
         SetWindowLongPtrW(hwnd, kObjectOffset, 0);
         self->hwnd_ = nullptr;
+        // a modal pump waiting in GetMessageW sees the destroy only with a posted message
+        if (!self->modeless_ && !self->done_)
+        {
+            PostMessageW(nullptr, WM_NULL, 0, 0);
+        }
         self->OnDestroyed();
         return result;
     }
@@ -781,7 +802,6 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     if (message == WM_INITDIALOG)
     {
         InitTemplate();
-        // FocusInitial sets focus after the dialog becomes visible
         return FALSE;
     }
     LRESULT handled_result = 0;
@@ -853,10 +873,6 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         }
         resizer_.Apply(hwnd_);
         Relayout();
-        if (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME)
-        {
-            InvalidateRect(hwnd_, nullptr, TRUE);
-        }
         return 0;
     case WM_GETMINMAXINFO:
         RaiseMinTrackSize(hwnd_, reinterpret_cast<MINMAXINFO*>(lparam), {min_width_dip_, min_height_dip_}, dpi(), true);
@@ -874,7 +890,6 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             if (next.ui())
             {
                 std::swap(fonts_, next);
-                // next destroys previous fonts after controls switch
                 ApplyFonts(next.ui());
             }
             ApplySuggestedRect(hwnd_, reinterpret_cast<const RECT*>(lparam));

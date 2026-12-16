@@ -11,7 +11,6 @@ inline constexpr int kDialogButtonRightMargin = 16;
 inline constexpr int kDialogButtonBottomMargin = 14;
 inline constexpr int kBlockGap = 12;
 inline constexpr int kRowGap = 2;
-inline constexpr int kRowPitch = 22;
 inline constexpr int kCheckHeight = 20;
 inline constexpr int kControlHeight = 22;
 inline constexpr int kDetailLineHeight = 16;

@@ -107,13 +107,7 @@ struct Fit
     int line = 0;
 };
 
-// per UI thread, a control is only measured on its own thread
 thread_local std::unordered_map<HWND, Fit> fits;
-
-bool SameClass(const wchar_t* class_name, const wchar_t* expected)
-{
-    return _wcsicmp(class_name, expected) == 0;
-}
 
 int Measure(HWND control, Kind kind, LONG_PTR style, const std::wstring& text, HFONT font, int* line)
 {
@@ -254,10 +248,10 @@ int TextFitWidth(HWND control)
 {
     wchar_t class_name[16] = {};
     GetClassNameW(control, class_name, static_cast<int>(std::size(class_name)));
-    const Kind kind = SameClass(class_name, WC_BUTTONW)   ? Kind::kButton
-                      : SameClass(class_name, WC_LINK)    ? Kind::kLink
-                      : SameClass(class_name, WC_STATICW) ? Kind::kLabel
-                                                          : Kind::kOther;
+    const Kind kind = _wcsicmp(class_name, WC_BUTTONW) == 0   ? Kind::kButton
+                      : _wcsicmp(class_name, WC_LINK) == 0    ? Kind::kLink
+                      : _wcsicmp(class_name, WC_STATICW) == 0 ? Kind::kLabel
+                                                              : Kind::kOther;
     if (kind == Kind::kOther)
     {
         return 0;
@@ -308,8 +302,7 @@ bool GrowDialogWidth(HWND dialog, int client_width)
     {
         return false;
     }
-    SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left + client_width - client.right, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    return true;
+    return SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left + client_width - client.right, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
 }
 
 void FitDialogHeight(HWND dialog, int client_height)
@@ -337,7 +330,7 @@ std::vector<int> ShareSpace(std::span<const int> wanted, int total, int minimum)
     }
     std::stable_sort(order.begin(), order.end(), [&](size_t left, size_t right) { return wanted[left] < wanted[right]; });
     std::vector<int> sizes(wanted.size());
-    // 64-bit, the rest can pass the int range at the extremes
+    // wide, the rest can pass the int range at the extremes
     long long remaining = total;
     for (size_t position = 0; position < order.size(); ++position)
     {
@@ -379,14 +372,14 @@ void FitDialogText(HWND dialog)
         }
         wchar_t class_name[16] = {};
         GetClassNameW(child, class_name, static_cast<int>(std::size(class_name)));
-        const bool button = SameClass(class_name, WC_BUTTONW);
+        const bool button = _wcsicmp(class_name, WC_BUTTONW) == 0;
         const LONG_PTR type = style & BS_TYPEMASK;
         Control control;
         control.hwnd = child;
         ChildRect(dialog, child, &control.rect);
         control.initial = control.rect;
         control.fit = TextFitWidth(child);
-        control.field = !button && (!SameClass(class_name, WC_STATICW) || GetWindowTextLengthW(child) == 0);
+        control.field = !button && (_wcsicmp(class_name, WC_STATICW) != 0 || GetWindowTextLengthW(child) == 0);
         control.push = button && (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON);
         control.group = button && type == BS_GROUPBOX;
         control.option = button && (type == BS_AUTORADIOBUTTON || type == BS_RADIOBUTTON || type == BS_AUTOCHECKBOX || type == BS_CHECKBOX);
@@ -773,9 +766,7 @@ void CollapseSection(HWND dialog, int control_id)
     RECT band = control;
     bool grouped = false;
     for_each_child([&](HWND child, const RECT& rect) {
-        wchar_t class_name[16] = {};
-        GetClassNameW(child, class_name, static_cast<int>(std::size(class_name)));
-        if (SameClass(class_name, WC_BUTTONW) && (GetWindowLongPtrW(child, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX && rect.top <= control.top && rect.bottom >= control.bottom)
+        if (ClassIs(child, WC_BUTTONW) && (GetWindowLongPtrW(child, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX && rect.top <= control.top && rect.bottom >= control.bottom)
         {
             band = rect;
             grouped = true;

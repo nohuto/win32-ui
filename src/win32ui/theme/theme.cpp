@@ -572,6 +572,14 @@ void ApplyControl(HWND window)
     InvalidateRect(window, nullptr, TRUE);
 }
 
+LPCWSTR RoleProperty()
+{
+    static const LPCWSTR atom = MAKEINTATOM(GlobalAddAtomW(L"win32ui.TextRole"));
+    return atom;
+}
+
+}
+
 void RefreshLibraryControl(HWND window)
 {
     wchar_t name[64] = {};
@@ -597,14 +605,6 @@ void RefreshLibraryControl(HWND window)
     {
         InvalidateRect(window, nullptr, FALSE);
     }
-}
-
-LPCWSTR RoleProperty()
-{
-    static const LPCWSTR atom = MAKEINTATOM(GlobalAddAtomW(L"win32ui.TextRole"));
-    return atom;
-}
-
 }
 
 void ApplyThemeToWindow(HWND window)

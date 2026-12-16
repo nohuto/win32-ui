@@ -14,16 +14,23 @@ namespace win32ui
 namespace
 {
 
-// workspace coordinates start at the work area of the monitor of the rect, like GetWindowPlacement
+// GetWindowPlacement offsets by the monitor of the screen rect, near a seam that can differ from the monitor of the workspace rect
 POINT WorkspaceOffset(const RECT& rect)
 {
-    MONITORINFO info = {sizeof(info)};
-    const HMONITOR monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTOPRIMARY);
-    if (!monitor || !GetMonitorInfoW(monitor, &info))
+    POINT offset = {};
+    RECT screen = rect;
+    for (int pass = 0; pass < 2; ++pass)
     {
-        return {};
+        MONITORINFO info = {sizeof(info)};
+        if (!GetMonitorInfoW(MonitorFromRect(&screen, MONITOR_DEFAULTTOPRIMARY), &info))
+        {
+            break;
+        }
+        offset = {info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top};
+        screen = rect;
+        OffsetRect(&screen, offset.x, offset.y);
     }
-    return {info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top};
+    return offset;
 }
 
 // saved rects come from files and can hold any value

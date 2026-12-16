@@ -69,8 +69,10 @@ void DialogResizer::Apply(HWND dialog) const
             if (!defer)
             {
                 SetWindowPos(control, nullptr, static_cast<int>(left), static_cast<int>(top), width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+                continue;
             }
-            else if (!(defer = DeferWindowPos(defer, control, nullptr, static_cast<int>(left), static_cast<int>(top), width, height, SWP_NOZORDER | SWP_NOACTIVATE)))
+            defer = DeferWindowPos(defer, control, nullptr, static_cast<int>(left), static_cast<int>(top), width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+            if (!defer)
             {
                 return false;
             }
@@ -81,7 +83,6 @@ void DialogResizer::Apply(HWND dialog) const
     {
         place(nullptr);
     }
-    InvalidateRect(dialog, nullptr, TRUE);
 }
 
 void DialogResizer::Rescale(UINT from_dpi, UINT to_dpi)

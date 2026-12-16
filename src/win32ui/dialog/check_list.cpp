@@ -4,13 +4,17 @@
 #include "win32ui/dialog/check_list.h"
 
 #include "win32ui/dialog/dialog_layout.h"
+#include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_metrics.h"
 #include "win32ui/dialog/dialog_window.h"
 #include "win32ui/text/text.h"
+#include "win32ui/window_metrics.h"
 
+#include <commctrl.h>
 #include <windowsx.h>
 
 #include <algorithm>
+#include <climits>
 
 namespace win32ui
 {
@@ -22,6 +26,7 @@ constexpr int kSelectAllId = 2401;
 constexpr int kClearAllId = 2402;
 constexpr int kColumns = 3;
 constexpr int kColumnWidthDip = 310;
+constexpr int kRowPitch = 22;
 
 class CheckListDialog final : public DialogWindow
 {
@@ -58,6 +63,12 @@ class CheckListDialog final : public DialogWindow
         for (size_t index = 0; index < spec_.labels.size(); ++index)
         {
             HWND check = CreateWindowExW(0, L"BUTTON", spec_.labels[index].c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0, hwnd(), nullptr, nullptr, nullptr);
+            if (!check)
+            {
+                End(-1);
+                return;
+            }
+            SetWindowSubclass(check, CheckProc, 0, reinterpret_cast<DWORD_PTR>(this));
             SetWindowPos(check, previous, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             previous = check;
             const bool checked = std::find(checked_.begin(), checked_.end(), index) != checked_.end();
@@ -66,6 +77,7 @@ class CheckListDialog final : public DialogWindow
             SendMessageW(check, WM_SETFONT, reinterpret_cast<WPARAM>(fonts().ui()), FALSE);
             checks_.push_back(check);
         }
+        const int buttons_height = Px(metrics::kDialogContentMargin) + Px(metrics::kButtonGap) + TextPx(metrics::kButtonHeight) + Px(metrics::kDialogButtonBottomMargin);
         MONITORINFO monitor = {sizeof(monitor)};
         RECT window = {};
         RECT client = {};
@@ -73,6 +85,9 @@ class CheckListDialog final : public DialogWindow
         {
             const int frame = window.right - window.left - client.right;
             const int room = monitor.rcWork.right - monitor.rcWork.left - frame;
+            // rows past the work area height scroll, the buttons stay below them
+            const int rows_room = monitor.rcWork.bottom - monitor.rcWork.top - (window.bottom - window.top - client.bottom) - buttons_height;
+            visible_rows_ = std::max(1, rows_room / TextPx(kRowPitch));
             while (columns_ > 1 && ContentWidth(columns_) > room)
             {
                 --columns_;
@@ -83,15 +98,26 @@ class CheckListDialog final : public DialogWindow
                 SetWindowPos(hwnd(), nullptr, 0, 0, ContentWidth(columns_) + frame, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
         }
-        rows_per_column_ = std::max(1, (static_cast<int>(checks_.size()) + columns_ - 1) / columns_);
-        FitDialogHeight(hwnd(), Px(metrics::kDialogContentMargin) + rows_per_column_ * TextPx(metrics::kRowPitch) + Px(metrics::kButtonGap) + TextPx(metrics::kButtonHeight) + Px(metrics::kDialogButtonBottomMargin));
+        rows_per_column_ = Rows(columns_);
+        if (rows_per_column_ > visible_rows_)
+        {
+            scroll_ = CreateControl(hwnd(), WC_SCROLLBARW, L"", SBS_VERT, 0);
+            if (!scroll_)
+            {
+                End(-1);
+                return;
+            }
+            const SCROLLINFO info = {sizeof(info), SIF_RANGE | SIF_PAGE, 0, rows_per_column_ - 1, static_cast<UINT>(visible_rows_)};
+            SetScrollInfo(scroll_, SB_CTL, &info, FALSE);
+        }
+        FitDialogHeight(hwnd(), std::min(rows_per_column_, visible_rows_) * TextPx(kRowPitch) + buttons_height);
     }
 
     void OnLayout(int width, int height) override
     {
         const int padding = Px(metrics::kDialogContentMargin);
         const int column_gap = Px(metrics::kBlockGap);
-        const int row_step = TextPx(metrics::kRowPitch);
+        const int row_step = TextPx(kRowPitch);
         const int button_height = TextPx(metrics::kButtonHeight);
         const int button_gap = Px(metrics::kButtonGap);
         const int select_all_width = std::max(Px(100), TextFitWidth(select_all_));
@@ -108,10 +134,13 @@ class CheckListDialog final : public DialogWindow
             const int column_width = ColumnWidth(column, columns_);
             for (int row = 0; row < rows_per_column_ && column * rows_per_column_ + row < static_cast<int>(checks_.size()); ++row)
             {
-                Place(checks_[static_cast<size_t>(column * rows_per_column_ + row)], x, padding + row * row_step, column_width, TextPx(metrics::kCheckHeight));
+                // rows outside the viewport wait above the client, tab and arrow keys still reach them
+                const bool shown = row >= top_row_ && row < top_row_ + visible_rows_;
+                Place(checks_[static_cast<size_t>(column * rows_per_column_ + row)], x, shown ? padding + (row - top_row_) * row_step : -row_step, column_width, TextPx(metrics::kCheckHeight));
             }
             x += column_width + column_gap;
         }
+        Place(scroll_, x, padding, SystemMetricForDpi(SM_CXVSCROLL, dpi()), std::min(rows_per_column_, visible_rows_) * row_step);
         Place(select_all_, padding, button_y, select_all_width, button_height);
         Place(clear_all_, padding + select_all_width + button_gap, button_y, clear_all_width, button_height);
     }
@@ -150,11 +179,97 @@ class CheckListDialog final : public DialogWindow
         }
     }
 
+    bool OnMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) override
+    {
+        if (message == WM_MOUSEWHEEL)
+        {
+            UINT lines = 3;
+            SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+            wheel_ += GET_WHEEL_DELTA_WPARAM(wparam);
+            const int notches = wheel_ / WHEEL_DELTA;
+            wheel_ -= notches * WHEEL_DELTA;
+            ScrollTo(top_row_ - notches * static_cast<int>(std::min<UINT>(lines, static_cast<UINT>(visible_rows_))));
+        }
+        else if (message == WM_VSCROLL && scroll_ && reinterpret_cast<HWND>(lparam) == scroll_)
+        {
+            SCROLLINFO info = {sizeof(info), SIF_TRACKPOS};
+            GetScrollInfo(scroll_, SB_CTL, &info);
+            switch (LOWORD(wparam))
+            {
+            case SB_LINEUP:
+                ScrollTo(top_row_ - 1);
+                break;
+            case SB_LINEDOWN:
+                ScrollTo(top_row_ + 1);
+                break;
+            case SB_PAGEUP:
+                ScrollTo(top_row_ - visible_rows_);
+                break;
+            case SB_PAGEDOWN:
+                ScrollTo(top_row_ + visible_rows_);
+                break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+                ScrollTo(info.nTrackPos);
+                break;
+            case SB_TOP:
+                ScrollTo(0);
+                break;
+            case SB_BOTTOM:
+                ScrollTo(rows_per_column_);
+                break;
+            default:
+                break;
+            }
+        }
+        else
+        {
+            return false;
+        }
+        *result = 0;
+        return true;
+    }
+
   private:
+    static LRESULT CALLBACK CheckProc(HWND check, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR dialog)
+    {
+        if (message == WM_SETFOCUS)
+        {
+            reinterpret_cast<CheckListDialog*>(dialog)->ScrollToCheck(check);
+        }
+        else if (message == WM_NCDESTROY)
+        {
+            RemoveWindowSubclass(check, CheckProc, id);
+        }
+        return DefSubclassProc(check, message, wparam, lparam);
+    }
+
+    void ScrollToCheck(HWND check)
+    {
+        const int row = static_cast<int>(std::find(checks_.begin(), checks_.end(), check) - checks_.begin()) % rows_per_column_;
+        ScrollTo(std::clamp(top_row_, row - visible_rows_ + 1, row));
+    }
+
+    void ScrollTo(int row)
+    {
+        row = std::clamp(row, 0, std::max(0, rows_per_column_ - visible_rows_));
+        if (row != top_row_)
+        {
+            top_row_ = row;
+            SetScrollPos(scroll_, SB_CTL, row, TRUE);
+            Relayout();
+        }
+    }
+
+    int Rows(int columns) const
+    {
+        return std::max(1, (static_cast<int>(checks_.size()) + columns - 1) / columns);
+    }
+
     int ColumnWidth(int column, int columns) const
     {
         const int count = static_cast<int>(checks_.size());
-        const int rows = std::max(1, (count + columns - 1) / columns);
+        const int rows = Rows(columns);
         int width = Px(kColumnWidthDip);
         for (int index = column * rows; index < std::min(count, (column + 1) * rows); ++index)
         {
@@ -174,7 +289,8 @@ class CheckListDialog final : public DialogWindow
         }
         const int buttons_width = std::max(Px(100), TextFitWidth(select_all_)) + std::max(Px(90), TextFitWidth(clear_all_)) +
                                   2 * std::max(Px(metrics::kButtonMinWidth), std::max(TextFitWidth(ok_button_), TextFitWidth(cancel_button_))) + 3 * button_gap;
-        return Px(metrics::kDialogContentMargin) + std::max(checks_width, buttons_width) + Px(metrics::kDialogButtonRightMargin);
+        const int scroll_width = Rows(columns) > visible_rows_ ? gap + SystemMetricForDpi(SM_CXVSCROLL, dpi()) : 0;
+        return Px(metrics::kDialogContentMargin) + std::max(checks_width + scroll_width, buttons_width) + Px(metrics::kDialogButtonRightMargin);
     }
 
     const CheckListSpec& spec_;
@@ -184,8 +300,12 @@ class CheckListDialog final : public DialogWindow
     HWND clear_all_ = nullptr;
     HWND ok_button_ = nullptr;
     HWND cancel_button_ = nullptr;
+    HWND scroll_ = nullptr;
     int columns_ = kColumns;
     int rows_per_column_ = 1;
+    int visible_rows_ = INT_MAX;
+    int top_row_ = 0;
+    int wheel_ = 0;
 };
 
 }
