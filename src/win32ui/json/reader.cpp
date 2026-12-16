@@ -211,7 +211,6 @@ bool JsonReader::String(std::wstring* out, std::size_t limit)
         {
             ++cursor_;
         }
-        // the limit also bounds the allocation
         if (out->size() + (cursor_ - run) > limit)
         {
             return Reject(TextNoop(L"A text member is longer than the format allows."));

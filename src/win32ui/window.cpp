@@ -102,7 +102,6 @@ bool ChildRect(HWND parent, HWND child, RECT* rect) noexcept
         *rect = {};
         return false;
     }
-    // 0 is also the result of a mapping without offset
     SetLastError(ERROR_SUCCESS);
     if (!MapWindowPoints(nullptr, parent, reinterpret_cast<POINT*>(rect), 2) && GetLastError() != ERROR_SUCCESS)
     {

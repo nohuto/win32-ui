@@ -63,7 +63,7 @@ std::optional<std::wstring> Directives(std::wstring_view text)
             i += 2;
             continue;
         }
-        const size_t end = text.find_first_not_of(L"-+ #0123456789.*hlLjztIw", i + 1);
+        const size_t end = text.find_first_not_of(L"-+#0123456789.*hlLjztIw", i + 1);
         if (end == std::wstring_view::npos || kConversions.find(text[end]) == std::wstring_view::npos)
         {
             return std::nullopt;
@@ -82,15 +82,14 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
     std::wstring str;
     std::wstring* target = nullptr;
     bool fuzzy = false;
-    bool format = false;
-    // contexts and plural forms are skipped, but the entry still ends at the next boundary
     bool contextual = false;
     bool plural = false;
     auto flush = [&] {
         if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty())
         {
-            // xgettext marks msgids with printf directives c-format, plain text such as 50% off stays unmarked
-            if (!format || Directives(id) == Directives(str))
+            // c-format flags are ignored, a pack without them must not pass a broken msgstr to a printf caller
+            const auto directives = Directives(id);
+            if (id.find(L'%') == std::wstring::npos || !directives || directives == Directives(str))
             {
                 (*catalog)[id] = str;
             }
@@ -99,7 +98,6 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         str.clear();
         target = nullptr;
         fuzzy = false;
-        format = false;
         contextual = false;
         plural = false;
     };
@@ -119,7 +117,6 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         if (line.starts_with(L"#,"))
         {
             fuzzy = fuzzy || line.find(L"fuzzy") != std::wstring_view::npos;
-            format = format || line.find(L" c-format") != std::wstring_view::npos;
         }
         else if (line.starts_with(L"msgctxt "))
         {

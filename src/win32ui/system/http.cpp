@@ -73,7 +73,7 @@ struct AsyncRequest
     }
 };
 
-// frees the state on HANDLE_CLOSING, after a failed close or wait callbacks can still come, so it leaks
+// deletes once HANDLE_CLOSING signals, a failed close or wait leaks the state since callbacks can still come
 struct RequestCloser
 {
     void operator()(AsyncRequest* request) const noexcept
@@ -236,6 +236,10 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
     {
         return ERROR_ACCESS_DENIED;
     }
+    if (cancel.load())
+    {
+        return ERROR_CANCELLED;
+    }
     UniqueInternet session(WinHttpOpen(user_agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
     if (!session)
     {
@@ -281,10 +285,10 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
             !WinHttpSetTimeouts(request.handle, 5000, 10000, 10000, 30000) ||
             WinHttpSetStatusCallback(request.handle, RequestCallback, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK)
         {
-            return GetLastError();
+            return cancel.load() ? ERROR_CANCELLED : GetLastError();
         }
         request.callbacks = true;
-        // a failure after cancel counts as the cancel, a reset connection can wake the wait early
+        // a failed step with cancel set reports the cancel, a reset connection can wake the wait early
         const auto run = [&](auto start) {
             if (cancel.load())
             {

@@ -21,28 +21,23 @@ bool Usable(HANDLE handle)
     return handle && handle != INVALID_HANDLE_VALUE && GetFileType(handle) != FILE_TYPE_UNKNOWN;
 }
 
-HANDLE FallbackOutput()
+// opened per write, a console can appear later and a detach invalidates a kept handle
+UniqueFile FallbackOutput()
 {
-    static const UniqueFile output = [] {
-        if (!AttachConsole(ATTACH_PARENT_PROCESS))
-        {
-            AllocConsole();
-        }
-        return UniqueFile(CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
-    }();
-    return output.get();
+    const auto open = [] { return UniqueFile(CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr)); };
+    UniqueFile output = open();
+    if (!output && (AttachConsole(ATTACH_PARENT_PROCESS) || AllocConsole()))
+    {
+        output = open();
+    }
+    return output;
 }
 
 // read on every write, attaching and SetStdHandle change them
 HANDLE StreamHandle(ConsoleStream stream)
 {
-    const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
     const HANDLE error = GetStdHandle(STD_ERROR_HANDLE);
-    if (stream == ConsoleStream::kError && Usable(error))
-    {
-        return error;
-    }
-    return Usable(output) ? output : FallbackOutput();
+    return stream == ConsoleStream::kError && Usable(error) ? error : GetStdHandle(STD_OUTPUT_HANDLE);
 }
 
 // both write calls may take less than asked
@@ -70,10 +65,16 @@ DWORD WriteAll(size_t count, Write write)
 
 DWORD WriteConsoleText(ConsoleStream stream, std::wstring_view text)
 {
-    const HANDLE handle = StreamHandle(stream);
+    HANDLE handle = StreamHandle(stream);
+    UniqueFile fallback;
     if (!Usable(handle))
     {
-        return ERROR_INVALID_HANDLE;
+        fallback = FallbackOutput();
+        if (!fallback)
+        {
+            return ERROR_INVALID_HANDLE;
+        }
+        handle = fallback.get();
     }
     // character devices such as NUL are no console
     DWORD mode = 0;

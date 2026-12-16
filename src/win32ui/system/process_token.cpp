@@ -133,17 +133,18 @@ bool IsProcessElevated()
            reinterpret_cast<const TOKEN_ELEVATION*>(elevation.data())->TokenIsElevated != 0;
 }
 
-DWORD CheckSystemToken(HANDLE token)
+DWORD CheckSystemToken(HANDLE token, bool* match)
 {
     const std::vector<BYTE> user = TokenInformation(token, TokenUser);
     if (user.empty())
     {
         return LastError();
     }
-    return IsWellKnownSid(UserSid(user), WELL_KNOWN_SID_TYPE::WinLocalSystemSid) ? ERROR_SUCCESS : ERROR_NOT_FOUND;
+    *match = IsWellKnownSid(UserSid(user), WELL_KNOWN_SID_TYPE::WinLocalSystemSid) != FALSE;
+    return ERROR_SUCCESS;
 }
 
-DWORD CheckTrustedInstallerToken(HANDLE token, bool enabled_group)
+DWORD CheckTrustedInstallerToken(HANDLE token, bool enabled_group, bool* match)
 {
     UniqueLocal<PSID> ti;
     if (!ConvertStringSidToSidW(kTrustedInstallerSid, ti.put()))
@@ -155,7 +156,8 @@ DWORD CheckTrustedInstallerToken(HANDLE token, bool enabled_group)
     {
         return LastError();
     }
-    if (EqualSid(UserSid(user), ti.get()))
+    *match = EqualSid(UserSid(user), ti.get()) != FALSE;
+    if (*match)
     {
         return ERROR_SUCCESS;
     }
@@ -165,28 +167,27 @@ DWORD CheckTrustedInstallerToken(HANDLE token, bool enabled_group)
         return LastError();
     }
     const auto* groups = reinterpret_cast<const TOKEN_GROUPS*>(group_buffer.data());
-    for (DWORD index = 0; index < groups->GroupCount; ++index)
+    for (DWORD index = 0; index < groups->GroupCount && !*match; ++index)
     {
         const bool counted = !enabled_group || (groups->Groups[index].Attributes & SE_GROUP_ENABLED) != 0;
-        if (counted && EqualSid(groups->Groups[index].Sid, ti.get()))
-        {
-            return ERROR_SUCCESS;
-        }
+        *match = counted && EqualSid(groups->Groups[index].Sid, ti.get());
     }
-    return ERROR_NOT_FOUND;
+    return ERROR_SUCCESS;
 }
 
 bool IsProcessSystem()
 {
     UniqueHandle token;
-    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && CheckSystemToken(token.get()) == ERROR_SUCCESS;
+    bool match = false;
+    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && CheckSystemToken(token.get(), &match) == ERROR_SUCCESS && match;
 }
 
 // a disabled or deny-only trustedinstaller group still counts here
 bool IsProcessTrustedInstaller()
 {
     UniqueHandle token;
-    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && CheckTrustedInstallerToken(token.get(), false) == ERROR_SUCCESS;
+    bool match = false;
+    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && CheckTrustedInstallerToken(token.get(), false, &match) == ERROR_SUCCESS && match;
 }
 
 bool IsProcessPrivileged()
@@ -319,7 +320,6 @@ bool IsWritableByNonAdmins(std::wstring_view file_path)
 {
     std::vector<std::vector<BYTE>> trusted_sids;
     const std::wstring user_sid = !IsUacEnabled() && IsProcessElevated() ? ProcessUserSid() : std::wstring();
-    // system, administrators, owner rights, trustedinstaller, elevated user without uac
     for (const wchar_t* text : {L"S-1-5-18", L"S-1-5-32-544", L"S-1-3-4", kTrustedInstallerSid, user_sid.c_str()})
     {
         UniqueLocal<PSID> sid;
@@ -356,11 +356,15 @@ UniqueHandle OpenShellToken(DWORD access)
         SetLastError(ERROR_NOT_FOUND);
         return token;
     }
-    const UniqueHandle shell_process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, shell_pid));
-    if (shell_process)
+    DWORD error = ERROR_SUCCESS;
     {
-        OpenProcessToken(shell_process.get(), access, token.put());
+        const UniqueHandle shell_process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, shell_pid));
+        if (!shell_process || !OpenProcessToken(shell_process.get(), access, token.put()))
+        {
+            error = GetLastError();
+        }
     }
+    SetLastError(error);
     return token;
 }
 

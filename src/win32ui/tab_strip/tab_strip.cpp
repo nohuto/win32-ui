@@ -874,7 +874,6 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         InvalidateRect(strip, nullptr, FALSE);
         break;
     case TCM_INSERTITEMW:
-    case TCM_INSERTITEMA:
     case TCM_DELETEITEM:
     case TCM_DELETEALLITEMS:
         ForgetTabs(strip, state);

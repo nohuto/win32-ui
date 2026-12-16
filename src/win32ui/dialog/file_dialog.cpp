@@ -369,7 +369,7 @@ DWORD ChooseComputer(HWND owner, std::wstring* name)
     }
     UniqueCom<IDataObject> selection;
     {
-        // picker has no way to close it from outside
+        // no cancel callback, IDsObjectPicker has no event sink that would hand over its window
         const ModalScope modal;
         hr = picker.get()->InvokeDialog(owner, selection.put());
     }

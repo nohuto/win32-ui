@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -104,7 +105,6 @@ class LatestTask
     {
         Stop();
         {
-            // worker waits for this lock, Submit stays refused until the thread exists
             std::lock_guard<std::mutex> lock(mutex_);
             try
             {
@@ -231,7 +231,6 @@ class DebouncedTask
     {
         Stop();
         {
-            // worker waits for this lock, Submit stays refused until the thread exists
             std::lock_guard<std::mutex> lock(mutex_);
             try
             {
@@ -251,8 +250,11 @@ class DebouncedTask
 
     void Submit(Task task)
     {
-        // replaced or refused task ends outside the lock
-        auto displaced = std::make_unique<Task>(std::move(task));
+        std::unique_ptr<Task> displaced(new (std::nothrow) Task(std::move(task)));
+        if (!displaced)
+        {
+            return;
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_)

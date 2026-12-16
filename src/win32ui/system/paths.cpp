@@ -93,6 +93,14 @@ size_t RootLength(std::wstring_view path) noexcept
     return is_separator(0) ? 1 : 0;
 }
 
+// attributes describe a link itself and fail on a share root, the handle follows the link and opens the share
+bool IsUsableDirectory(const wchar_t* path) noexcept
+{
+    const UniqueFile file(CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    BY_HANDLE_FILE_INFORMATION info;
+    return file && GetFileInformationByHandle(file.get(), &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
 }
 
 std::wstring ModulePath(HMODULE module)
@@ -302,7 +310,8 @@ bool OnFixedDrive(std::wstring_view path) noexcept
 
 bool IsMissing(const wchar_t* path)
 {
-    if (GetFileAttributesW(ExtendedPath(path).c_str()) != INVALID_FILE_ATTRIBUTES)
+    const std::wstring extended = ExtendedPath(path);
+    if (GetFileAttributesW(extended.c_str()) != INVALID_FILE_ATTRIBUTES)
     {
         return false;
     }
@@ -314,19 +323,20 @@ bool IsMissing(const wchar_t* path)
 DWORD EnsureDirectory(const wchar_t* path)
 {
     const std::wstring full = ExtendedPath(path);
+    const size_t root = RootLength(full);
     std::vector<size_t> ends = {full.size()};
-    // a link to a missing target exists but cannot hold children, never climb again
+    // below a dangling link every create fails with path not found, climbing again would never end
     bool descending = false;
     while (!ends.empty())
     {
         const std::wstring directory = full.substr(0, ends.back());
         const DWORD error = CreateDirectoryW(directory.c_str(), nullptr) ? ERROR_SUCCESS : GetLastError();
-        const size_t parent = ParentDirectory(directory).size();
-        if (error == ERROR_PATH_NOT_FOUND && !descending && parent < directory.size())
+        if (error == ERROR_PATH_NOT_FOUND && !descending && directory.size() > root)
         {
-            ends.push_back(parent);
+            const size_t separator = directory.find_last_of(L"\\/");
+            ends.push_back(separator == std::wstring::npos || separator < root ? root : separator);
         }
-        else if (error != ERROR_SUCCESS && !IsDirectory(directory.c_str()))
+        else if (error != ERROR_SUCCESS && !IsUsableDirectory(directory.c_str()))
         {
             return error;
         }

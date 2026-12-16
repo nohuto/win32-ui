@@ -4,10 +4,10 @@
 #include "win32ui/system/error_text.h"
 
 #include "win32ui/handle_owner.h"
-#include "win32ui/system_api.h"
 #include "win32ui/text/text.h"
 
 #include <winhttp.h>
+#include <winternl.h>
 
 #include <cwctype>
 #include <string_view>
@@ -16,8 +16,6 @@ namespace win32ui
 {
 namespace
 {
-
-using RtlNtStatusToDosErrorFn = ULONG(WINAPI*)(LONG);
 
 // system allocates the buffer, so long messages arent cut off
 std::wstring Format(DWORD flags, HMODULE module, DWORD code)
@@ -52,12 +50,7 @@ std::wstring FormatModuleError(DWORD code, const wchar_t* module)
 
 DWORD Win32FromNtStatus(LONG status) noexcept
 {
-    static const auto convert = ImportProc<RtlNtStatusToDosErrorFn>(L"ntdll.dll", "RtlNtStatusToDosError");
-    if (status >= 0)
-    {
-        return ERROR_SUCCESS;
-    }
-    return convert ? convert(status) : ERROR_GEN_FAILURE;
+    return status >= 0 ? ERROR_SUCCESS : RtlNtStatusToDosError(status);
 }
 
 DWORD Win32FromHResult(HRESULT hr) noexcept

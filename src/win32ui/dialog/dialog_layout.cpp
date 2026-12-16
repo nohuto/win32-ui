@@ -25,19 +25,14 @@
 #include <utility>
 #include <vector>
 
-#ifndef DCX_USESTYLE
-#define DCX_USESTYLE 0x00010000
-#endif
-#ifndef DCX_NODELETERGN
-#define DCX_NODELETERGN 0x00040000
-#endif
-
 namespace win32ui
 {
 
 namespace
 {
 
+constexpr UINT kDcxUseStyle = 0x00010000;
+constexpr UINT kDcxNoDeleteRgn = 0x00040000;
 constexpr UINT_PTR kThemedBorderSubclassId = 31;
 const HRGN kFullRegion = reinterpret_cast<HRGN>(1);
 
@@ -55,14 +50,14 @@ LRESULT CALLBACK ThemedBorderProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM
     const ThemeColors& colors = CurrentThemeColors();
     const LRESULT result = DefSubclassProc(hwnd, message, wparam, lparam);
     HRGN region = reinterpret_cast<HRGN>(wparam);
-    UINT flags = DCX_WINDOW | DCX_CACHE | DCX_USESTYLE;
+    UINT flags = DCX_WINDOW | DCX_CACHE | kDcxUseStyle;
     if (region == kFullRegion)
     {
         region = nullptr;
     }
     else if (region)
     {
-        flags |= DCX_INTERSECTRGN | DCX_NODELETERGN;
+        flags |= DCX_INTERSECTRGN | kDcxNoDeleteRgn;
     }
     HDC hdc = GetDCEx(hwnd, region, flags);
     if (!hdc)

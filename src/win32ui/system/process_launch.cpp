@@ -109,7 +109,7 @@ DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
             winlogon_pid = process.ProcessId;
         }
     }
-    // protected lsass refuses its token, a pid from the snapshot can be reused by then
+    // winlogon backs up a protected lsass that can refuse its token, the sid check catches a pid reused since the snapshot
     DWORD error = ERROR_NOT_FOUND;
     for (const DWORD process_id : {lsass_pid, winlogon_pid})
     {
@@ -118,17 +118,18 @@ DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
             continue;
         }
         const UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id));
+        bool match = false;
         if (!process || !OpenProcessToken(process.get(), TOKEN_DUPLICATE | TOKEN_QUERY, token->put()))
         {
             error = LastError();
         }
-        else if (const DWORD check = CheckSystemToken(token->get()); check == ERROR_SUCCESS)
-        {
-            return ERROR_SUCCESS;
-        }
-        else if (check != ERROR_NOT_FOUND)
+        else if (const DWORD check = CheckSystemToken(token->get(), &match); check != ERROR_SUCCESS)
         {
             error = check;
+        }
+        else if (match)
+        {
+            return ERROR_SUCCESS;
         }
     }
     token->reset();
@@ -137,18 +138,26 @@ DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
 
 bool EnableAllPrivileges(HANDLE token)
 {
-    std::vector<BYTE> buffer = TokenInformation(token, TokenPrivileges);
-    if (buffer.empty())
+    DWORD error = ERROR_SUCCESS;
     {
-        return false;
+        std::vector<BYTE> buffer = TokenInformation(token, TokenPrivileges);
+        if (buffer.empty())
+        {
+            error = LastError();
+        }
+        else
+        {
+            auto* privileges = reinterpret_cast<TOKEN_PRIVILEGES*>(buffer.data());
+            for (DWORD i = 0; i < privileges->PrivilegeCount; ++i)
+            {
+                privileges->Privileges[i].Attributes = SE_PRIVILEGE_ENABLED;
+            }
+            AdjustTokenPrivileges(token, FALSE, privileges, static_cast<DWORD>(buffer.size()), nullptr, nullptr);
+            error = GetLastError();
+        }
     }
-    auto* privileges = reinterpret_cast<TOKEN_PRIVILEGES*>(buffer.data());
-    for (DWORD i = 0; i < privileges->PrivilegeCount; ++i)
-    {
-        privileges->Privileges[i].Attributes = SE_PRIVILEGE_ENABLED;
-    }
-    AdjustTokenPrivileges(token, FALSE, privileges, static_cast<DWORD>(buffer.size()), nullptr, nullptr);
-    return GetLastError() == ERROR_SUCCESS;
+    SetLastError(error);
+    return error == ERROR_SUCCESS;
 }
 
 DWORD OpenTrustedInstallerToken(UniqueHandle* token)
@@ -178,8 +187,13 @@ DWORD OpenTrustedInstallerToken(UniqueHandle* token)
         return LastError();
     }
     // service can stop and its pid be reused after the status was read
-    const DWORD check = CheckTrustedInstallerToken(token->get(), true);
-    return check == ERROR_NOT_FOUND ? ERROR_SERVICE_NOT_ACTIVE : check;
+    bool match = false;
+    error = CheckTrustedInstallerToken(token->get(), true, &match);
+    if (error != ERROR_SUCCESS)
+    {
+        return error;
+    }
+    return match ? ERROR_SUCCESS : ERROR_SERVICE_NOT_ACTIVE;
 }
 
 DWORD LaunchWithToken(HANDLE token, const wchar_t* exe, const wchar_t* arguments, bool as_user)
@@ -240,7 +254,6 @@ DWORD LaunchElevatedToken(const wchar_t* exe, const wchar_t* arguments, bool tru
     {
         return error;
     }
-    // primary token joins this session before the UI starts
     if (!DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) ||
         !SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) || !EnableAllPrivileges(target_token.get()))
     {
@@ -254,7 +267,7 @@ DWORD SaveThreadToken(UniqueHandle* token)
     return OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE | TOKEN_QUERY, TRUE, token->put()) || GetLastError() == ERROR_NO_TOKEN ? ERROR_SUCCESS : LastError();
 }
 
-// no temporary identity may stay, without the previous token the process token is the safe side, else the process ends
+// no temporary identity may stay, the process token is the fallback, the process ends when reverting fails too
 DWORD RestoreThreadToken(const UniqueHandle& token)
 {
     if (token ? SetThreadToken(nullptr, token.get()) : RevertToSelf())
@@ -265,6 +278,7 @@ DWORD RestoreThreadToken(const UniqueHandle& token)
     if (!RevertToSelf())
     {
         TerminateProcess(GetCurrentProcess(), error);
+        __fastfail(FAST_FAIL_FATAL_APP_EXIT);
     }
     return error;
 }
@@ -403,7 +417,6 @@ DWORD LaunchAsShellUser(const wchar_t* exe, const wchar_t* arguments, DWORD* res
     {
         return ERROR_INVALID_PARAMETER;
     }
-    // shell token gives the restart of a privileged process back to the signed-in user
     const UniqueHandle shell_token = OpenShellToken(TOKEN_DUPLICATE);
     UniqueHandle target_token;
     if (!shell_token || !DuplicateTokenEx(shell_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, target_token.put()))
