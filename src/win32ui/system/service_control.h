@@ -20,8 +20,7 @@ struct CloseServiceHandleFn
 using UniqueService = UniqueNullable<SC_HANDLE, CloseServiceHandleFn>;
 
 DWORD QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
-DWORD WaitWhileServicePending(SC_HANDLE service, DWORD pending_state, SERVICE_STATUS_PROCESS* status);
-// a service that stops instead of running gives its exit code
+// stopped service gives its win32 exit code, a service-specific one stays in the status
 DWORD StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
 
 }

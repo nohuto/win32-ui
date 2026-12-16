@@ -12,16 +12,15 @@
 namespace win32ui
 {
 
-std::vector<std::wstring> CommandLineArgs(const wchar_t* command_line = nullptr, DWORD* error = nullptr);
-std::wstring QuoteArgument(std::wstring_view argument);
+std::vector<std::wstring> CommandLineArgs(DWORD* error = nullptr);
 void AppendArgument(std::wstring* arguments, std::wstring_view argument);
 
-DWORD LaunchProcess(HWND owner, const std::wstring& exe, const std::wstring& arguments);
-DWORD LaunchElevated(HWND owner, const std::wstring& exe, const std::wstring& arguments);
-// SYSTEM and TrustedInstaller need an elevated caller, the caller should end when restore_error is set
-DWORD LaunchAsSystem(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error);
-DWORD LaunchAsTrustedInstaller(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error);
-DWORD LaunchAsShellUser(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error);
+DWORD LaunchProcess(HWND owner, const wchar_t* exe, const wchar_t* arguments);
+DWORD LaunchElevated(HWND owner, const wchar_t* exe, const wchar_t* arguments);
+// system and trustedinstaller need an elevated caller, the caller ends when restore_error is set
+DWORD LaunchAsSystem(const wchar_t* exe, const wchar_t* arguments, DWORD* restore_error);
+DWORD LaunchAsTrustedInstaller(const wchar_t* exe, const wchar_t* arguments, DWORD* restore_error);
+DWORD LaunchAsShellUser(const wchar_t* exe, const wchar_t* arguments, DWORD* restore_error);
 DWORD ImpersonateSystem();
 DWORD ImpersonateTrustedInstaller();
 

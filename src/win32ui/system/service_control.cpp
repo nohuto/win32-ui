@@ -3,6 +3,8 @@
 
 #include "win32ui/system/service_control.h"
 
+#include "win32ui/system/service_control_internal.h"
+
 #include <algorithm>
 
 namespace win32ui
@@ -54,8 +56,7 @@ DWORD StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status)
     {
         return error;
     }
-    error = status->dwWin32ExitCode == ERROR_SERVICE_SPECIFIC_ERROR ? status->dwServiceSpecificExitCode : status->dwWin32ExitCode;
-    return error != ERROR_SUCCESS ? error : ERROR_SERVICE_NOT_ACTIVE;
+    return status->dwWin32ExitCode != ERROR_SUCCESS ? status->dwWin32ExitCode : ERROR_SERVICE_NOT_ACTIVE;
 }
 
 }

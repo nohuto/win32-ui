@@ -9,6 +9,7 @@
 
 #include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace win32ui
@@ -42,12 +43,11 @@ class PrivilegeScope
 
 std::wstring TokenUserSid(HANDLE token);
 const std::wstring& ProcessUserSid();
-std::wstring AccountName(const std::wstring& sid);
-// NetBIOS name read once, Windows changes it only at restart, empty when unknown
+std::wstring AccountName(std::wstring_view sid_text);
+// netbios name read once, windows changes it only at restart, empty when unknown
 const std::wstring& ComputerName();
-std::wstring ProcessImagePath(DWORD process_id);
 // folder above it counts too
-bool IsWritableByNonAdmins(const std::wstring& path);
+bool IsWritableByNonAdmins(std::wstring_view path);
 UniqueHandle OpenShellToken(DWORD access);
 bool ShellUserMatchesProcess();
 std::wstring ShellUserDocuments();

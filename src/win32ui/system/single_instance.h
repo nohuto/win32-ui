@@ -12,7 +12,7 @@ namespace win32ui
 {
 
 // polls up to wait_ms since a starting instance holds its lock before its window exists
-HWND FindInstanceWindow(const wchar_t* property, DWORD wait_ms, DWORD skip_id = 0, ULONGLONG skip_created = 0);
+HWND FindInstanceWindow(const wchar_t* property, DWORD wait_ms, DWORD skip_id, ULONGLONG skip_created);
 
 DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD timeout_ms);
 

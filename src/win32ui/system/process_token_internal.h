@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <string>
 #include <vector>
 
 namespace win32ui
@@ -12,5 +13,8 @@ namespace win32ui
 
 std::vector<BYTE> TokenInformation(HANDLE token, TOKEN_INFORMATION_CLASS type);
 bool EnablePrivilege(HANDLE token, const wchar_t* name, TOKEN_PRIVILEGES* previous = nullptr);
+bool IsSystemToken(HANDLE token);
+bool IsTrustedInstallerToken(HANDLE token);
+std::wstring ProcessImagePath(DWORD process_id);
 
 }

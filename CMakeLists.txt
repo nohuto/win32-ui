@@ -58,12 +58,14 @@ target_sources(win32ui
         src/win32ui/system/http.cpp
         src/win32ui/system/paths.cpp
         src/win32ui/system/process_launch.cpp
+        src/win32ui/system/process_launch_internal.h
         src/win32ui/system/process_token.cpp
         src/win32ui/system/process_token_internal.h
         src/win32ui/system/recent_list.cpp
         src/win32ui/system/registry_value.cpp
         src/win32ui/system/registry_value_internal.h
         src/win32ui/system/service_control.cpp
+        src/win32ui/system/service_control_internal.h
         src/win32ui/system/shell_open.cpp
         src/win32ui/system/single_instance.cpp
         src/win32ui/system/strings.cpp

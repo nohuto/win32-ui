@@ -18,7 +18,12 @@ std::atomic<uint64_t> g_generation{0};
 
 HRESULT NameThread(HANDLE thread, const wchar_t* name) noexcept
 {
-    static const auto set_description = ImportProc<HRESULT(WINAPI*)(HANDLE, PCWSTR)>(L"kernel32.dll", "SetThreadDescription");
+    using SetDescription = HRESULT(WINAPI*)(HANDLE, PCWSTR);
+    // windows 10 1607 and server 2016 export it from kernelbase only
+    static const SetDescription set_description = [] {
+        const SetDescription exported = ImportProc<SetDescription>(L"kernel32.dll", "SetThreadDescription");
+        return exported ? exported : ImportProc<SetDescription>(L"kernelbase.dll", "SetThreadDescription");
+    }();
     return set_description ? set_description(thread, name) : E_NOTIMPL;
 }
 

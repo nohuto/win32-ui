@@ -21,10 +21,10 @@
 namespace win32ui
 {
 
-// SetThreadDescription (Windows 10 1607 and later), success can be 0x10000000, test with SUCCEEDED
+// success can be positive, test with SUCCEEDED
 HRESULT NameThread(HANDLE thread, const wchar_t* name) noexcept;
 
-// lparam payloads, messages dropped with their window can still free them
+// virtual destructor lets a queue drain free any payload
 class PostedPayload
 {
   public:
@@ -36,12 +36,12 @@ class PostedPayload
     PostedPayload& operator=(const PostedPayload&) = delete;
 };
 
-// window owns the payload once this returns true
+// on true the queued message owns it, take it in the handler or drain the queue before the window is destroyed
 template <typename T>
 bool PostPayload(HWND hwnd, UINT message, WPARAM wparam, std::unique_ptr<T>& payload)
 {
     static_assert(std::is_base_of_v<PostedPayload, T>);
-    // a null window would post a thread message nobody takes
+    // null window would post a thread message nobody takes
     if (!hwnd || !PostMessageW(hwnd, message, wparam, reinterpret_cast<LPARAM>(static_cast<PostedPayload*>(payload.get()))))
     {
         return false;
@@ -56,7 +56,7 @@ std::unique_ptr<T> TakePayload(LPARAM lparam)
     return std::unique_ptr<T>(static_cast<T*>(reinterpret_cast<PostedPayload*>(lparam)));
 }
 
-// Start, Cancel and Join come from one thread (not from the task itself)
+// one thread calls Start, Cancel and Join, never the task itself
 class Session
 {
   public:
@@ -68,7 +68,6 @@ class Session
     Session& operator=(const Session&) = delete;
 
     uint64_t Start(const wchar_t* name, Task task);
-    // runs the task on the calling thread when no thread can be started
     uint64_t StartOrRun(const wchar_t* name, Task task);
     bool StartIfIdle(const wchar_t* name, Task task);
     void Cancel() noexcept;
@@ -88,7 +87,7 @@ class Session
     std::atomic<uint64_t> generation_{0};
 };
 
-// Start and Stop come from one thread (not from the processor), Submit from any
+// one thread calls Start and Stop, never the processor, Submit comes from any thread
 template <typename Task>
 class LatestTask
 {
@@ -107,26 +106,24 @@ class LatestTask
     {
         Stop();
         {
+            // worker waits for this lock, Submit stays refused until the thread exists
             std::lock_guard<std::mutex> lock(mutex_);
+            try
+            {
+                thread_ = std::thread([this]() { Run(); });
+            }
+            catch (const std::exception&)
+            {
+                return;
+            }
             processor_ = std::move(processor);
             stopping_.store(false);
             superseded_.store(false);
         }
-        try
-        {
-            thread_ = std::thread([this]() { Run(); });
-        }
-        catch (const std::exception&)
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stopping_.store(true);
-            processor_ = {};
-            return;
-        }
         NameThread(thread_.native_handle(), name);
     }
 
-    // replaced waiting task, or the task itself when it was not accepted
+    // returns the replaced task, or the task itself when refused
     std::unique_ptr<Task> Submit(std::unique_ptr<Task> task, bool* accepted = nullptr)
     {
         if (accepted)
@@ -158,18 +155,19 @@ class LatestTask
 
     void Stop() noexcept
     {
+        // dropped work and processor end outside the lock
+        std::unique_ptr<Task> dropped;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stopping_.store(true);
             superseded_.store(true);
+            dropped = std::move(pending_);
         }
         ready_.notify_one();
         if (thread_.joinable())
         {
             thread_.join();
         }
-        std::lock_guard<std::mutex> lock(mutex_);
-        pending_.reset();
         processor_ = {};
     }
 
@@ -216,7 +214,7 @@ class LatestTask
     Processor processor_;
 };
 
-// Start and Stop come from one thread (not from the handler), Submit from any
+// one thread calls Start and Stop, never the handler, Submit comes from any thread
 template <typename Task>
 class DebouncedTask
 {
@@ -238,35 +236,35 @@ class DebouncedTask
     {
         Stop();
         {
+            // worker waits for this lock, Submit stays refused until the thread exists
             std::lock_guard<std::mutex> lock(mutex_);
+            try
+            {
+                thread_ = std::thread([this]() { Run(); });
+            }
+            catch (const std::exception&)
+            {
+                return;
+            }
             delay_ = delay;
             handler_ = std::move(handler);
             stopping_ = false;
             revision_ = 0;
-        }
-        try
-        {
-            thread_ = std::thread([this]() { Run(); });
-        }
-        catch (const std::exception&)
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stopping_ = true;
-            handler_ = {};
-            return;
         }
         NameThread(thread_.native_handle(), name);
     }
 
     void Submit(Task task)
     {
+        // replaced or refused task ends outside the lock
+        std::optional<Task> displaced(std::move(task));
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (stopping_)
             {
                 return;
             }
-            pending_ = std::move(task);
+            pending_.swap(displaced);
             ++revision_;
         }
         changed_.notify_one();
@@ -274,17 +272,17 @@ class DebouncedTask
 
     void Stop() noexcept
     {
+        std::optional<Task> dropped;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stopping_ = true;
+            dropped.swap(pending_);
         }
         changed_.notify_one();
         if (thread_.joinable())
         {
             thread_.join();
         }
-        std::lock_guard<std::mutex> lock(mutex_);
-        pending_.reset();
         handler_ = {};
     }
 

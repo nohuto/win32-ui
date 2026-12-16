@@ -5,7 +5,7 @@
 
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/process_launch.h"
-#include "win32ui/system/process_token.h"
+#include "win32ui/system/process_token_internal.h"
 #include "win32ui/system/strings.h"
 
 #include <cwchar>
@@ -96,6 +96,8 @@ DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD 
     copy.cbData = static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t));
     copy.lpData = const_cast<wchar_t*>(data.c_str());
     DWORD_PTR accepted = 0;
+    // send can fail without an error, zero then means the timeout
+    SetLastError(ERROR_SUCCESS);
     if (!SendMessageTimeoutW(window, WM_COPYDATA, reinterpret_cast<WPARAM>(sender.get()), reinterpret_cast<LPARAM>(&copy), SMTO_ABORTIFHUNG, timeout_ms, &accepted))
     {
         const DWORD error = GetLastError();

@@ -5,16 +5,18 @@
 
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/date_time.h"
+#include "win32ui/system/process_launch_internal.h"
 #include "win32ui/system/process_token.h"
 #include "win32ui/system/process_token_internal.h"
 #include "win32ui/system/service_control.h"
+#include "win32ui/system/service_control_internal.h"
 #include "win32ui/system/strings.h"
 
 #include <shellapi.h>
 #include <userenv.h>
 #include <wtsapi32.h>
 
-#include <new>
+#include <exception>
 
 namespace win32ui
 {
@@ -39,268 +41,6 @@ struct FreeWts
     }
 };
 
-std::wstring CommandLine(const std::wstring& exe, const std::wstring& arguments)
-{
-    std::wstring command = QuoteArgument(exe);
-    if (!arguments.empty())
-    {
-        command.append(L" ").append(arguments);
-    }
-    return command;
-}
-
-ULONGLONG CreationTime(HANDLE process)
-{
-    FILETIME created = {};
-    FILETIME exited = {};
-    FILETIME kernel = {};
-    FILETIME user = {};
-    return GetProcessTimes(process, &created, &exited, &kernel, &user) ? FileTimeTicks(created) : 0;
-}
-
-// SYSTEM token of lsass (session 0), else of the winlogon of this session
-bool OpenSystemToken(DWORD session_id, HANDLE* token)
-{
-    DWORD lsass_pid = 0;
-    DWORD winlogon_pid = 0;
-    DWORD process_count = 0;
-    PWTS_PROCESS_INFOW processes = nullptr;
-    if (!WTSEnumerateProcessesW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &processes, &process_count))
-    {
-        return false;
-    }
-    const UniqueNullable<PWTS_PROCESS_INFOW, FreeWts> owned(processes);
-    for (DWORD i = 0; i < process_count; ++i)
-    {
-        const auto& process = processes[i];
-        if (!process.pProcessName || !process.pUserSid || !IsWellKnownSid(process.pUserSid, WELL_KNOWN_SID_TYPE::WinLocalSystemSid))
-        {
-            continue;
-        }
-        if (lsass_pid == 0 && process.SessionId == 0 && EqualsInsensitive(process.pProcessName, L"lsass.exe"))
-        {
-            lsass_pid = process.ProcessId;
-        }
-        else if (winlogon_pid == 0 && process.SessionId == session_id && EqualsInsensitive(process.pProcessName, L"winlogon.exe"))
-        {
-            winlogon_pid = process.ProcessId;
-        }
-    }
-    // protected lsass cant be opened, winlogon is used then
-    UniqueHandle system_process(lsass_pid != 0 ? OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, lsass_pid) : nullptr);
-    if (!system_process && winlogon_pid != 0)
-    {
-        system_process.reset(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, winlogon_pid));
-    }
-    if (!system_process)
-    {
-        SetLastError(ERROR_NOT_FOUND);
-        return false;
-    }
-    return OpenProcessToken(system_process.get(), TOKEN_DUPLICATE, token) != FALSE;
-}
-
-// last error as the result of a failed call, never 0
-DWORD LastError()
-{
-    const DWORD error = GetLastError();
-    return error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
-}
-
-bool EnableAllPrivileges(HANDLE token)
-{
-    std::vector<BYTE> buffer = TokenInformation(token, TokenPrivileges);
-    if (buffer.empty())
-    {
-        return false;
-    }
-    auto* privileges = reinterpret_cast<TOKEN_PRIVILEGES*>(buffer.data());
-    for (DWORD i = 0; i < privileges->PrivilegeCount; ++i)
-    {
-        privileges->Privileges[i].Attributes = SE_PRIVILEGE_ENABLED;
-    }
-    AdjustTokenPrivileges(token, FALSE, privileges, static_cast<DWORD>(buffer.size()), nullptr, nullptr);
-    return GetLastError() == ERROR_SUCCESS;
-}
-
-DWORD OpenServiceProcessToken(const wchar_t* service_name, HANDLE* token)
-{
-    const UniqueService scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
-    const UniqueService service(scm ? OpenServiceW(scm.get(), service_name, SERVICE_QUERY_STATUS | SERVICE_START) : nullptr);
-    if (!service)
-    {
-        return LastError();
-    }
-    SERVICE_STATUS_PROCESS status = {};
-    DWORD error = QueryServiceProcess(service.get(), &status);
-    error = error == ERROR_SUCCESS ? WaitWhileServicePending(service.get(), SERVICE_STOP_PENDING, &status) : error;
-    // a running or starting service only reports ERROR_SERVICE_ALREADY_RUNNING to the start
-    error = error == ERROR_SUCCESS ? StartServiceAndWait(service.get(), &status) : error;
-    if (error != ERROR_SUCCESS)
-    {
-        return error;
-    }
-    if (status.dwProcessId == 0)
-    {
-        return ERROR_SERVICE_NOT_ACTIVE;
-    }
-    const UniqueHandle process(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, status.dwProcessId));
-    return process && OpenProcessToken(process.get(), MAXIMUM_ALLOWED, token) ? ERROR_SUCCESS : LastError();
-}
-
-bool LaunchWithToken(HANDLE token, const std::wstring& exe, const std::wstring& arguments, bool as_user)
-{
-    UniqueEnvironment environment;
-    if (!CreateEnvironmentBlock(environment.put(), token, FALSE))
-    {
-        return false;
-    }
-    STARTUPINFOW startup = {};
-    startup.cb = sizeof(startup);
-    startup.lpDesktop = const_cast<LPWSTR>(L"winsta0\\default");
-    PROCESS_INFORMATION process = {};
-    std::wstring command = CommandLine(exe, arguments);
-    const BOOL launched =
-        as_user ? CreateProcessAsUserW(token, exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_UNICODE_ENVIRONMENT, environment.get(), nullptr, &startup, &process)
-                : CreateProcessWithTokenW(token, 0, exe.c_str(), command.data(), CREATE_UNICODE_ENVIRONMENT, environment.get(), nullptr, &startup, &process);
-    if (!launched)
-    {
-        return false;
-    }
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return true;
-}
-
-// SeDebugPrivilege on a thread token copy, then SYSTEM impersonation for the service, source is the service/SYSTEM token
-DWORD OpenSourceToken(DWORD session_id, const wchar_t* service_name, UniqueHandle* source_token)
-{
-    UniqueHandle current_token;
-    UniqueHandle current_impersonation;
-    UniqueHandle system_impersonation;
-    if (!OpenProcessToken(GetCurrentProcess(), MAXIMUM_ALLOWED, current_token.put()) ||
-        !DuplicateTokenEx(current_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, current_impersonation.put()) ||
-        !EnablePrivilege(current_impersonation.get(), SE_DEBUG_NAME) || !SetThreadToken(nullptr, current_impersonation.get()))
-    {
-        return LastError();
-    }
-    if (!OpenSystemToken(session_id, source_token->put()) ||
-        !DuplicateTokenEx(source_token->get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, system_impersonation.put()) ||
-        !EnableAllPrivileges(system_impersonation.get()) || !SetThreadToken(nullptr, system_impersonation.get()))
-    {
-        return LastError();
-    }
-    return service_name ? OpenServiceProcessToken(service_name, source_token->put()) : ERROR_SUCCESS;
-}
-
-DWORD LaunchElevatedToken(const std::wstring& exe, const std::wstring& arguments, const wchar_t* service_name)
-{
-    UniqueHandle source_token;
-    UniqueHandle target_token;
-    DWORD session_id = 0;
-    const DWORD error = ProcessIdToSessionId(GetCurrentProcessId(), &session_id) ? OpenSourceToken(session_id, service_name, &source_token) : LastError();
-    if (error != ERROR_SUCCESS)
-    {
-        return error;
-    }
-    // primary token joins this session before the UI starts
-    return DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) &&
-                   SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) && EnableAllPrivileges(target_token.get()) &&
-                   LaunchWithToken(target_token.get(), exe, arguments, true)
-               ? ERROR_SUCCESS
-               : LastError();
-}
-
-DWORD Impersonate(const wchar_t* service_name)
-{
-    DWORD error = ERROR_SUCCESS;
-    try
-    {
-        UniqueHandle source_token;
-        UniqueHandle impersonation;
-        DWORD session_id = 0;
-        error = ProcessIdToSessionId(GetCurrentProcessId(), &session_id) ? OpenSourceToken(session_id, service_name, &source_token) : LastError();
-        if (error == ERROR_SUCCESS &&
-            (!DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, impersonation.put()) ||
-             !EnableAllPrivileges(impersonation.get()) || !SetThreadToken(nullptr, impersonation.get())))
-        {
-            error = LastError();
-        }
-    }
-    catch (const std::bad_alloc&)
-    {
-        error = ERROR_NOT_ENOUGH_MEMORY;
-    }
-    if (error != ERROR_SUCCESS)
-    {
-        RevertToSelf();
-    }
-    return error;
-}
-
-DWORD LaunchImpersonated(const std::wstring& exe, const std::wstring& arguments, const wchar_t* service_name, DWORD* restore_error)
-{
-    if (restore_error)
-    {
-        *restore_error = ERROR_SUCCESS;
-    }
-    if (exe.empty())
-    {
-        return ERROR_INVALID_PARAMETER;
-    }
-    UniqueHandle previous_thread_token;
-    const bool had_thread_token = OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE | TOKEN_QUERY, TRUE, previous_thread_token.put()) != FALSE;
-    if (!had_thread_token && GetLastError() != ERROR_NO_TOKEN)
-    {
-        return LastError();
-    }
-    DWORD error = ERROR_SUCCESS;
-    try
-    {
-        error = LaunchElevatedToken(exe, arguments, service_name);
-    }
-    catch (const std::bad_alloc&)
-    {
-        error = ERROR_NOT_ENOUGH_MEMORY;
-    }
-    if ((had_thread_token ? !SetThreadToken(nullptr, previous_thread_token.get()) : !RevertToSelf()) && restore_error)
-    {
-        *restore_error = LastError();
-    }
-    return error;
-}
-
-DWORD ShellLaunch(HWND owner, const wchar_t* verb, const std::wstring& exe, const std::wstring& arguments)
-{
-    if (exe.empty())
-    {
-        return ERROR_INVALID_PARAMETER;
-    }
-    SHELLEXECUTEINFOW info = {};
-    info.cbSize = sizeof(info);
-    info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    info.hwnd = owner;
-    info.lpVerb = verb;
-    info.lpFile = exe.c_str();
-    info.lpParameters = arguments.empty() ? nullptr : arguments.c_str();
-    info.nShow = SW_SHOWNORMAL;
-    // failure without a last error must not read as success
-    return ShellExecuteExW(&info) ? ERROR_SUCCESS : LastError();
-}
-
-}
-
-std::vector<std::wstring> CommandLineArgs(const wchar_t* command_line, DWORD* error)
-{
-    int count = 0;
-    const UniqueLocal<LPWSTR*> argv(CommandLineToArgvW(command_line ? command_line : GetCommandLineW(), &count));
-    if (error)
-    {
-        *error = argv ? ERROR_SUCCESS : LastError();
-    }
-    return argv ? std::vector<std::wstring>(argv.get() + (count > 0 ? 1 : 0), argv.get() + count) : std::vector<std::wstring>();
-}
-
 std::wstring QuoteArgument(std::wstring_view argument)
 {
     if (!argument.empty() && argument.find_first_of(L" \t\n\v\"") == std::wstring_view::npos)
@@ -323,6 +63,293 @@ std::wstring QuoteArgument(std::wstring_view argument)
     return quoted;
 }
 
+std::wstring CommandLine(const wchar_t* exe, const wchar_t* arguments)
+{
+    std::wstring command = QuoteArgument(exe);
+    if (arguments && *arguments)
+    {
+        command.append(L" ").append(arguments);
+    }
+    return command;
+}
+
+ULONGLONG CreationTime(HANDLE process)
+{
+    FILETIME created = {};
+    FILETIME exited = {};
+    FILETIME kernel = {};
+    FILETIME user = {};
+    return GetProcessTimes(process, &created, &exited, &kernel, &user) ? FileTimeTicks(created) : 0;
+}
+
+// last error as the result of a failed call, never 0
+DWORD LastError()
+{
+    const DWORD error = GetLastError();
+    return error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
+}
+
+DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
+{
+    DWORD lsass_pid = 0;
+    DWORD winlogon_pid = 0;
+    DWORD process_count = 0;
+    PWTS_PROCESS_INFOW processes = nullptr;
+    if (!WTSEnumerateProcessesW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &processes, &process_count))
+    {
+        return LastError();
+    }
+    const UniqueNullable<PWTS_PROCESS_INFOW, FreeWts> owned(processes);
+    for (DWORD i = 0; i < process_count; ++i)
+    {
+        const auto& process = processes[i];
+        if (!process.pProcessName || !process.pUserSid || !IsWellKnownSid(process.pUserSid, WELL_KNOWN_SID_TYPE::WinLocalSystemSid))
+        {
+            continue;
+        }
+        if (lsass_pid == 0 && process.SessionId == 0 && EqualsInsensitive(process.pProcessName, L"lsass.exe"))
+        {
+            lsass_pid = process.ProcessId;
+        }
+        else if (winlogon_pid == 0 && process.SessionId == session_id && EqualsInsensitive(process.pProcessName, L"winlogon.exe"))
+        {
+            winlogon_pid = process.ProcessId;
+        }
+    }
+    // protected lsass refuses its token, a pid from the snapshot can be reused by then
+    DWORD error = ERROR_NOT_FOUND;
+    for (const DWORD process_id : {lsass_pid, winlogon_pid})
+    {
+        if (process_id == 0)
+        {
+            continue;
+        }
+        const UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id));
+        if (!process || !OpenProcessToken(process.get(), TOKEN_DUPLICATE | TOKEN_QUERY, token->put()))
+        {
+            error = LastError();
+        }
+        else if (IsSystemToken(token->get()))
+        {
+            return ERROR_SUCCESS;
+        }
+    }
+    token->reset();
+    return error;
+}
+
+bool EnableAllPrivileges(HANDLE token)
+{
+    std::vector<BYTE> buffer = TokenInformation(token, TokenPrivileges);
+    if (buffer.empty())
+    {
+        return false;
+    }
+    auto* privileges = reinterpret_cast<TOKEN_PRIVILEGES*>(buffer.data());
+    for (DWORD i = 0; i < privileges->PrivilegeCount; ++i)
+    {
+        privileges->Privileges[i].Attributes = SE_PRIVILEGE_ENABLED;
+    }
+    AdjustTokenPrivileges(token, FALSE, privileges, static_cast<DWORD>(buffer.size()), nullptr, nullptr);
+    return GetLastError() == ERROR_SUCCESS;
+}
+
+DWORD OpenTrustedInstallerToken(UniqueHandle* token)
+{
+    const UniqueService scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
+    const UniqueService service(scm ? OpenServiceW(scm.get(), L"TrustedInstaller", SERVICE_QUERY_STATUS | SERVICE_START) : nullptr);
+    if (!service)
+    {
+        return LastError();
+    }
+    SERVICE_STATUS_PROCESS status = {};
+    DWORD error = QueryServiceProcess(service.get(), &status);
+    error = error == ERROR_SUCCESS ? WaitWhileServicePending(service.get(), SERVICE_STOP_PENDING, &status) : error;
+    // running or starting service only reports ERROR_SERVICE_ALREADY_RUNNING to the start
+    error = error == ERROR_SUCCESS ? StartServiceAndWait(service.get(), &status) : error;
+    if (error != ERROR_SUCCESS)
+    {
+        return error;
+    }
+    if (status.dwProcessId == 0)
+    {
+        return ERROR_SERVICE_NOT_ACTIVE;
+    }
+    const UniqueHandle process(OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, status.dwProcessId));
+    if (!process || !OpenProcessToken(process.get(), MAXIMUM_ALLOWED, token->put()))
+    {
+        return LastError();
+    }
+    // service can stop and its pid be reused after the status was read
+    return IsTrustedInstallerToken(token->get()) ? ERROR_SUCCESS : ERROR_SERVICE_NOT_ACTIVE;
+}
+
+bool LaunchWithToken(HANDLE token, const wchar_t* exe, const wchar_t* arguments, bool as_user)
+{
+    UniqueEnvironment environment;
+    if (!CreateEnvironmentBlock(environment.put(), token, FALSE))
+    {
+        return false;
+    }
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    startup.lpDesktop = const_cast<LPWSTR>(L"winsta0\\default");
+    PROCESS_INFORMATION process = {};
+    std::wstring command = CommandLine(exe, arguments);
+    const BOOL launched =
+        as_user ? CreateProcessAsUserW(token, exe, command.data(), nullptr, nullptr, FALSE, CREATE_UNICODE_ENVIRONMENT, environment.get(), nullptr, &startup, &process)
+                : CreateProcessWithTokenW(token, 0, exe, command.data(), CREATE_UNICODE_ENVIRONMENT, environment.get(), nullptr, &startup, &process);
+    if (!launched)
+    {
+        return false;
+    }
+    const UniqueHandle thread(process.hThread);
+    const UniqueHandle child(process.hProcess);
+    return true;
+}
+
+// debug privilege on a thread token copy, then system impersonation to reach the service, source is the system or service token
+DWORD OpenSourceToken(DWORD session_id, bool trusted_installer, UniqueHandle* source_token)
+{
+    UniqueHandle current_token;
+    UniqueHandle current_impersonation;
+    UniqueHandle system_impersonation;
+    if (!OpenProcessToken(GetCurrentProcess(), MAXIMUM_ALLOWED, current_token.put()) ||
+        !DuplicateTokenEx(current_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, current_impersonation.put()) ||
+        !EnablePrivilege(current_impersonation.get(), SE_DEBUG_NAME) || !SetThreadToken(nullptr, current_impersonation.get()))
+    {
+        return LastError();
+    }
+    if (const DWORD error = OpenSystemToken(session_id, source_token); error != ERROR_SUCCESS)
+    {
+        return error;
+    }
+    if (!DuplicateTokenEx(source_token->get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, system_impersonation.put()) ||
+        !EnableAllPrivileges(system_impersonation.get()) || !SetThreadToken(nullptr, system_impersonation.get()))
+    {
+        return LastError();
+    }
+    return trusted_installer ? OpenTrustedInstallerToken(source_token) : ERROR_SUCCESS;
+}
+
+DWORD LaunchElevatedToken(const wchar_t* exe, const wchar_t* arguments, bool trusted_installer)
+{
+    UniqueHandle source_token;
+    UniqueHandle target_token;
+    DWORD session_id = 0;
+    const DWORD error = ProcessIdToSessionId(GetCurrentProcessId(), &session_id) ? OpenSourceToken(session_id, trusted_installer, &source_token) : LastError();
+    if (error != ERROR_SUCCESS)
+    {
+        return error;
+    }
+    // primary token joins this session before the UI starts
+    return DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityIdentification, TokenPrimary, target_token.put()) &&
+                   SetTokenInformation(target_token.get(), TokenSessionId, &session_id, sizeof(session_id)) && EnableAllPrivileges(target_token.get()) &&
+                   LaunchWithToken(target_token.get(), exe, arguments, true)
+               ? ERROR_SUCCESS
+               : LastError();
+}
+
+DWORD SaveThreadToken(UniqueHandle* token)
+{
+    return OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE | TOKEN_QUERY, TRUE, token->put()) || GetLastError() == ERROR_NO_TOKEN ? ERROR_SUCCESS : LastError();
+}
+
+DWORD RestoreThreadToken(const UniqueHandle& token)
+{
+    return (token ? SetThreadToken(nullptr, token.get()) : RevertToSelf()) ? ERROR_SUCCESS : LastError();
+}
+
+DWORD Impersonate(bool trusted_installer)
+{
+    UniqueHandle previous_token;
+    DWORD error = SaveThreadToken(&previous_token);
+    if (error != ERROR_SUCCESS)
+    {
+        return error;
+    }
+    try
+    {
+        UniqueHandle source_token;
+        UniqueHandle impersonation;
+        DWORD session_id = 0;
+        error = ProcessIdToSessionId(GetCurrentProcessId(), &session_id) ? OpenSourceToken(session_id, trusted_installer, &source_token) : LastError();
+        if (error == ERROR_SUCCESS &&
+            (!DuplicateTokenEx(source_token.get(), MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenImpersonation, impersonation.put()) ||
+             !EnableAllPrivileges(impersonation.get()) || !SetThreadToken(nullptr, impersonation.get())))
+        {
+            error = LastError();
+        }
+    }
+    catch (const std::exception&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    // no temporary identity may stay, without the previous token the process token is the safe side
+    if (error != ERROR_SUCCESS && RestoreThreadToken(previous_token) != ERROR_SUCCESS)
+    {
+        RevertToSelf();
+    }
+    return error;
+}
+
+DWORD LaunchImpersonated(const wchar_t* exe, const wchar_t* arguments, bool trusted_installer, DWORD* restore_error)
+{
+    *restore_error = ERROR_SUCCESS;
+    if (!exe || !*exe)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    UniqueHandle previous_token;
+    if (const DWORD error = SaveThreadToken(&previous_token); error != ERROR_SUCCESS)
+    {
+        return error;
+    }
+    DWORD error = ERROR_SUCCESS;
+    try
+    {
+        error = LaunchElevatedToken(exe, arguments, trusted_installer);
+    }
+    catch (const std::exception&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    *restore_error = RestoreThreadToken(previous_token);
+    return error;
+}
+
+}
+
+DWORD ShellLaunch(HWND owner, const wchar_t* verb, const wchar_t* file, const wchar_t* parameters, const wchar_t* file_class)
+{
+    if (!file || !*file)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    SHELLEXECUTEINFOW info = {};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | (file_class ? SEE_MASK_CLASSNAME : 0);
+    info.hwnd = owner;
+    info.lpVerb = verb;
+    info.lpFile = file;
+    info.lpParameters = parameters && *parameters ? parameters : nullptr;
+    info.lpClass = file_class;
+    info.nShow = SW_SHOWNORMAL;
+    // failure without a last error must not read as success
+    return ShellExecuteExW(&info) ? ERROR_SUCCESS : LastError();
+}
+
+std::vector<std::wstring> CommandLineArgs(DWORD* error)
+{
+    int count = 0;
+    const UniqueLocal<LPWSTR*> argv(CommandLineToArgvW(GetCommandLineW(), &count));
+    if (error)
+    {
+        *error = argv ? ERROR_SUCCESS : LastError();
+    }
+    return argv ? std::vector<std::wstring>(argv.get() + (count > 0 ? 1 : 0), argv.get() + count) : std::vector<std::wstring>();
+}
+
 void AppendArgument(std::wstring* arguments, std::wstring_view argument)
 {
     if (!arguments->empty())
@@ -332,43 +359,40 @@ void AppendArgument(std::wstring* arguments, std::wstring_view argument)
     arguments->append(QuoteArgument(argument));
 }
 
-DWORD LaunchProcess(HWND owner, const std::wstring& exe, const std::wstring& arguments)
+DWORD LaunchProcess(HWND owner, const wchar_t* exe, const wchar_t* arguments)
 {
-    return ShellLaunch(owner, L"open", exe, arguments);
+    return ShellLaunch(owner, L"open", exe, arguments, nullptr);
 }
 
-DWORD LaunchElevated(HWND owner, const std::wstring& exe, const std::wstring& arguments)
+DWORD LaunchElevated(HWND owner, const wchar_t* exe, const wchar_t* arguments)
 {
-    return ShellLaunch(owner, L"runas", exe, arguments);
+    return ShellLaunch(owner, L"runas", exe, arguments, nullptr);
 }
 
-DWORD LaunchAsSystem(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error)
+DWORD LaunchAsSystem(const wchar_t* exe, const wchar_t* arguments, DWORD* restore_error)
 {
-    return LaunchImpersonated(exe, arguments, nullptr, restore_error);
+    return LaunchImpersonated(exe, arguments, false, restore_error);
 }
 
-DWORD LaunchAsTrustedInstaller(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error)
+DWORD LaunchAsTrustedInstaller(const wchar_t* exe, const wchar_t* arguments, DWORD* restore_error)
 {
-    return LaunchImpersonated(exe, arguments, L"TrustedInstaller", restore_error);
+    return LaunchImpersonated(exe, arguments, true, restore_error);
 }
 
 DWORD ImpersonateSystem()
 {
-    return Impersonate(nullptr);
+    return Impersonate(false);
 }
 
 DWORD ImpersonateTrustedInstaller()
 {
-    return Impersonate(L"TrustedInstaller");
+    return Impersonate(true);
 }
 
-DWORD LaunchAsShellUser(const std::wstring& exe, const std::wstring& arguments, DWORD* restore_error)
+DWORD LaunchAsShellUser(const wchar_t* exe, const wchar_t* arguments, DWORD* restore_error)
 {
-    if (restore_error)
-    {
-        *restore_error = ERROR_SUCCESS;
-    }
-    if (exe.empty())
+    *restore_error = ERROR_SUCCESS;
+    if (!exe || !*exe)
     {
         return ERROR_INVALID_PARAMETER;
     }
@@ -400,11 +424,21 @@ DWORD WaitForProcessExit(DWORD process_id, ULONGLONG creation_time, DWORD timeou
         // no process has the id any more
         return error == ERROR_INVALID_PARAMETER ? ERROR_SUCCESS : error;
     }
-    if (CreationTime(process.get()) != creation_time)
+    const ULONGLONG created = CreationTime(process.get());
+    if (created == 0)
+    {
+        return LastError();
+    }
+    if (created != creation_time)
     {
         return ERROR_SUCCESS;
     }
-    return WaitForSingleObject(process.get(), timeout_ms) == WAIT_TIMEOUT ? WAIT_TIMEOUT : ERROR_SUCCESS;
+    const DWORD wait = WaitForSingleObject(process.get(), timeout_ms);
+    if (wait == WAIT_FAILED)
+    {
+        return LastError();
+    }
+    return wait == WAIT_TIMEOUT ? WAIT_TIMEOUT : ERROR_SUCCESS;
 }
 
 }

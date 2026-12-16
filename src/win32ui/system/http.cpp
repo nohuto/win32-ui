@@ -4,6 +4,8 @@
 #include "win32ui/system/http.h"
 
 #include "win32ui/handle_owner.h"
+#include "win32ui/system/error_text.h"
+#include "win32ui/system_api.h"
 
 #include <shlwapi.h>
 #include <winhttp.h>
@@ -19,6 +21,11 @@ namespace
 
 constexpr DWORD kPieceBytes = 64 * 1024;
 
+constexpr DWORD HttpStatusError(DWORD status) noexcept
+{
+    return static_cast<DWORD>(MAKE_HRESULT(SEVERITY_ERROR, FACILITY_HTTP, status));
+}
+
 struct InternetCloser
 {
     void operator()(HINTERNET handle) const noexcept
@@ -32,8 +39,8 @@ using UniqueInternet = UniqueNullable<HINTERNET, InternetCloser>;
 struct AsyncRequest
 {
     HINTERNET handle = nullptr;
-    UniqueHandle done{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
-    UniqueHandle closed{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    UniqueHandle done;
+    UniqueHandle closed;
     bool callbacks = false;
     DWORD error = ERROR_SUCCESS;
     DWORD bytes = 0;
@@ -44,7 +51,7 @@ struct AsyncRequest
     AsyncRequest(const AsyncRequest&) = delete;
     AsyncRequest& operator=(const AsyncRequest&) = delete;
 
-    // result of the pending operation, ERROR_CANCELLED (checked every 100 ms) leaves it to the close
+    // cancel leaves the pending operation to the close
     DWORD Wait(const std::atomic_bool& cancel) const
     {
         for (;;)
@@ -66,7 +73,7 @@ struct AsyncRequest
     }
 };
 
-// frees the state on HANDLE_CLOSING, after a failed close callbacks can still come, so it leaks
+// frees the state on HANDLE_CLOSING, after a failed close or wait callbacks can still come, so it leaks
 struct RequestCloser
 {
     void operator()(AsyncRequest* request) const noexcept
@@ -74,13 +81,9 @@ struct RequestCloser
         if (request->handle)
         {
             const bool closed = WinHttpCloseHandle(request->handle) != FALSE;
-            if (request->callbacks && !closed)
+            if (request->callbacks && (!closed || WaitForSingleObject(request->closed.get(), INFINITE) != WAIT_OBJECT_0))
             {
                 return;
-            }
-            if (request->callbacks)
-            {
-                WaitForSingleObject(request->closed.get(), INFINITE);
             }
         }
         delete request;
@@ -152,7 +155,6 @@ bool Allowed(HttpHostCheck allow, const UrlParts& parts)
     return allow ? allow(parts.host, parts.secure) : parts.secure;
 }
 
-// Location resolved against url
 DWORD RedirectUrl(HINTERNET request, std::wstring* url)
 {
     DWORD size = 0;
@@ -176,7 +178,7 @@ DWORD RedirectUrl(HINTERNET request, std::wstring* url)
         }
         if (result != E_POINTER || chars <= combined.size())
         {
-            return static_cast<DWORD>(result);
+            return Win32FromHResult(result);
         }
         combined.resize(chars);
     }
@@ -208,13 +210,26 @@ bool ContentLength(HINTERNET request, unsigned long long* length)
     return true;
 }
 
+// tls 1.2 is off by default before windows 8.1, windows 7 has it with KB3140245, newer systems keep their defaults
+bool HasTls12(HINTERNET session)
+{
+    const RTL_OSVERSIONINFOW& os = OsVersion();
+    if (os.dwMajorVersion != 6 || os.dwMinorVersion >= 3)
+    {
+        return true;
+    }
+    DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+    return WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols)) != FALSE;
 }
 
-DWORD HttpGet(const std::wstring& url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body)
+}
+
+DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body)
 {
     body->clear();
+    std::wstring current(url);
     UrlParts parts;
-    if (const DWORD error = CrackUrl(url.c_str(), &parts))
+    if (const DWORD error = CrackUrl(current.c_str(), &parts))
     {
         return error;
     }
@@ -229,14 +244,14 @@ DWORD HttpGet(const std::wstring& url, const wchar_t* user_agent, HttpHostCheck 
     UniqueInternet session(WinHttpOpen(user_agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
     if (!session)
     {
-        // before Windows 8.1
+        // automatic proxy needs windows 8.1
         session.reset(WinHttpOpen(user_agent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
     }
     if (!session)
     {
         return GetLastError();
     }
-    std::wstring current = url;
+    const bool tls12 = HasTls12(session.get());
     // redirects are followed here so the host check runs before each hop is contacted
     for (int redirects = 0;; ++redirects)
     {
@@ -245,9 +260,13 @@ DWORD HttpGet(const std::wstring& url, const wchar_t* user_agent, HttpHostCheck 
         {
             return GetLastError();
         }
-        // pending read writes here until the request is closed
         const RequestOwner owner(new AsyncRequest);
         AsyncRequest& request = *owner;
+        request.done.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+        if (request.done)
+        {
+            request.closed.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        }
         if (!request.done || !request.closed)
         {
             return GetLastError();
@@ -265,17 +284,25 @@ DWORD HttpGet(const std::wstring& url, const wchar_t* user_agent, HttpHostCheck 
             return GetLastError();
         }
         request.callbacks = true;
-        // a failure after cancel counts as the cancel, a reset connection can wake the wait early
-        const auto run = [&](BOOL started) {
-            const DWORD error = started ? request.Wait(cancel) : GetLastError();
+        // no operation starts after cancel, a failure after cancel counts as the cancel, a reset connection can wake the wait early
+        const auto run = [&](auto start) {
+            if (cancel.load())
+            {
+                return static_cast<DWORD>(ERROR_CANCELLED);
+            }
+            const DWORD error = start() ? request.Wait(cancel) : GetLastError();
             return error && cancel.load() ? static_cast<DWORD>(ERROR_CANCELLED) : error;
         };
 
-        if (const DWORD error = run(WinHttpSetTimeouts(request.handle, 5000, 10000, 10000, 30000) && WinHttpSendRequest(request.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, context)))
+        if (const DWORD error = run([&] {
+                return WinHttpSetTimeouts(request.handle, 5000, 10000, 10000, 30000) && WinHttpSendRequest(request.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, context);
+            }))
         {
-            return error;
+            // handshake failure on a system without tls 1.2
+            const bool no_protocol = !tls12 && parts.secure && (error == ERROR_WINHTTP_SECURE_FAILURE || error == ERROR_WINHTTP_CONNECTION_ERROR);
+            return no_protocol ? static_cast<DWORD>(SEC_E_ALGORITHM_MISMATCH) : error;
         }
-        if (const DWORD error = run(WinHttpReceiveResponse(request.handle, nullptr)))
+        if (const DWORD error = run([&] { return WinHttpReceiveResponse(request.handle, nullptr); }))
         {
             return error;
         }
@@ -327,7 +354,7 @@ DWORD HttpGet(const std::wstring& url, const wchar_t* user_agent, HttpHostCheck 
         }
         for (;;)
         {
-            if (const DWORD error = run(WinHttpReadData(request.handle, request.piece, kPieceBytes, nullptr)))
+            if (const DWORD error = run([&] { return WinHttpReadData(request.handle, request.piece, kPieceBytes, nullptr); }))
             {
                 return error;
             }

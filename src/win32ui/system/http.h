@@ -14,12 +14,7 @@ namespace win32ui
 
 using HttpHostCheck = bool (*)(std::wstring_view host, bool secure);
 
-constexpr DWORD HttpStatusError(DWORD status) noexcept
-{
-    return static_cast<DWORD>(MAKE_HRESULT(SEVERITY_ERROR, FACILITY_HTTP, status));
-}
-
-// cancel aborts within about 100 ms
-DWORD HttpGet(const std::wstring& url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body);
+// cancel is polled every 100 ms, closing the request can take longer
+DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body);
 
 }

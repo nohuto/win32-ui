@@ -9,11 +9,12 @@
 #include "win32ui/system/strings.h"
 
 #include <aclapi.h>
+#include <knownfolders.h>
 #include <sddl.h>
-#include <shlobj.h>
 
 #include <algorithm>
 #include <mutex>
+#include <ranges>
 
 namespace win32ui
 {
@@ -39,7 +40,6 @@ std::wstring SidText(const std::vector<BYTE>& user)
     return !user.empty() && ConvertSidToStringSidW(UserSid(user), sid.put()) ? std::wstring(sid.get()) : std::wstring();
 }
 
-// scopes share the process token across threads, the first enables a privilege, the last restores it
 struct PrivilegeHold
 {
     LUID luid = {};
@@ -56,9 +56,29 @@ std::vector<PrivilegeHold>::iterator FindHold(const LUID& luid)
     });
 }
 
+const std::vector<BYTE>& TrustedInstallerSid()
+{
+    static const std::vector<BYTE> sid = [] {
+        const wchar_t* account = L"NT SERVICE\\TrustedInstaller";
+        DWORD sid_size = 0;
+        DWORD domain_size = 0;
+        SID_NAME_USE use = SidTypeUnknown;
+        LookupAccountNameW(nullptr, account, nullptr, &sid_size, nullptr, &domain_size, &use);
+        std::vector<BYTE> sid_buffer(sid_size);
+        std::wstring domain(domain_size, L'\0');
+        if (sid_size == 0 ||
+            !LookupAccountNameW(nullptr, account, sid_buffer.data(), &sid_size, domain.data(), &domain_size, &use))
+        {
+            sid_buffer.clear();
+        }
+        return sid_buffer;
+    }();
+    return sid;
+}
+
 constexpr ACCESS_MASK kWriteAccess = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES |
                                      FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
-// drive root counts only with rights to replace what is in it, C:\ lets users add folders
+// drive root counts only with rights to replace its content, users may add folders to the system drive
 constexpr ACCESS_MASK kReplaceChildAccess = FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
 
 bool GrantsWriteToNonAdmins(const std::wstring& path, const std::vector<std::vector<BYTE>>& trusted_sids, ACCESS_MASK write_access)
@@ -130,45 +150,26 @@ bool IsProcessElevated()
            reinterpret_cast<const TOKEN_ELEVATION*>(elevation.data())->TokenIsElevated != 0;
 }
 
-bool IsProcessSystem()
+bool IsSystemToken(HANDLE token)
 {
-    const std::vector<BYTE> user = CurrentTokenInformation(TokenUser);
+    const std::vector<BYTE> user = TokenInformation(token, TokenUser);
     return !user.empty() && IsWellKnownSid(UserSid(user), WELL_KNOWN_SID_TYPE::WinLocalSystemSid) != FALSE;
 }
 
-bool IsProcessTrustedInstaller()
+bool IsTrustedInstallerToken(HANDLE token)
 {
-    static const std::vector<BYTE> ti_sid = [] {
-        const wchar_t* account = L"NT SERVICE\\TrustedInstaller";
-        DWORD sid_size = 0;
-        DWORD domain_size = 0;
-        SID_NAME_USE use = SidTypeUnknown;
-        LookupAccountNameW(nullptr, account, nullptr, &sid_size, nullptr, &domain_size, &use);
-        std::vector<BYTE> sid_buffer(sid_size);
-        std::wstring domain(domain_size, L'\0');
-        if (sid_size == 0 ||
-            !LookupAccountNameW(nullptr, account, sid_buffer.data(), &sid_size, domain.data(), &domain_size, &use))
-        {
-            sid_buffer.clear();
-        }
-        return sid_buffer;
-    }();
+    const std::vector<BYTE>& ti_sid = TrustedInstallerSid();
     if (ti_sid.empty())
     {
         return false;
     }
     const PSID ti = const_cast<PSID>(static_cast<const void*>(ti_sid.data()));
-    UniqueHandle token;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()))
-    {
-        return false;
-    }
-    const std::vector<BYTE> user = TokenInformation(token.get(), TokenUser);
+    const std::vector<BYTE> user = TokenInformation(token, TokenUser);
     if (!user.empty() && EqualSid(UserSid(user), ti))
     {
         return true;
     }
-    const std::vector<BYTE> group_buffer = TokenInformation(token.get(), TokenGroups);
+    const std::vector<BYTE> group_buffer = TokenInformation(token, TokenGroups);
     if (group_buffer.empty())
     {
         return false;
@@ -176,12 +177,24 @@ bool IsProcessTrustedInstaller()
     const auto* groups = reinterpret_cast<const TOKEN_GROUPS*>(group_buffer.data());
     for (DWORD index = 0; index < groups->GroupCount; ++index)
     {
-        if (EqualSid(groups->Groups[index].Sid, ti))
+        if ((groups->Groups[index].Attributes & SE_GROUP_ENABLED) != 0 && EqualSid(groups->Groups[index].Sid, ti))
         {
             return true;
         }
     }
     return false;
+}
+
+bool IsProcessSystem()
+{
+    UniqueHandle token;
+    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && IsSystemToken(token.get());
+}
+
+bool IsProcessTrustedInstaller()
+{
+    UniqueHandle token;
+    return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && IsTrustedInstallerToken(token.get());
 }
 
 bool IsProcessPrivileged()
@@ -229,17 +242,18 @@ PrivilegeScope::PrivilegeScope(std::initializer_list<const wchar_t*> names)
 PrivilegeScope::~PrivilegeScope()
 {
     const std::lock_guard<std::mutex> lock(g_hold_mutex);
-    for (auto luid = enabled_.rbegin(); luid != enabled_.rend(); ++luid)
+    for (const LUID& luid : std::views::reverse(enabled_))
     {
-        const auto hold = FindHold(*luid);
+        const auto hold = FindHold(luid);
         if (hold == g_holds.end() || --hold->count > 0)
         {
             continue;
         }
-        // restore the state from before the first scope
-        if (hold->previous.PrivilegeCount != 0)
+        // failed restore keeps the hold, the next last scope retries with the state from before the first
+        if (hold->previous.PrivilegeCount != 0 &&
+            (!AdjustTokenPrivileges(token_.get(), FALSE, &hold->previous, sizeof(hold->previous), nullptr, nullptr) || GetLastError() != ERROR_SUCCESS))
         {
-            AdjustTokenPrivileges(token_.get(), FALSE, &hold->previous, sizeof(hold->previous), nullptr, nullptr);
+            continue;
         }
         g_holds.erase(hold);
     }
@@ -256,12 +270,13 @@ const std::wstring& ProcessUserSid()
     return cached;
 }
 
-std::wstring AccountName(const std::wstring& sid_text)
+std::wstring AccountName(std::wstring_view sid_text)
 {
+    std::wstring text(sid_text);
     UniqueLocal<PSID> sid;
-    if (!ConvertStringSidToSidW(sid_text.c_str(), sid.put()))
+    if (!ConvertStringSidToSidW(text.c_str(), sid.put()))
     {
-        return sid_text;
+        return text;
     }
     DWORD name_size = 0;
     DWORD domain_size = 0;
@@ -271,7 +286,7 @@ std::wstring AccountName(const std::wstring& sid_text)
     std::wstring domain(domain_size, L'\0');
     if (name_size == 0 || !LookupAccountSidW(nullptr, sid.get(), name.data(), &name_size, domain.data(), &domain_size, &use))
     {
-        return sid_text;
+        return text;
     }
     name.resize(wcslen(name.c_str()));
     domain.resize(wcslen(domain.c_str()));
@@ -308,11 +323,11 @@ std::wstring ProcessImagePath(DWORD process_id)
     return {};
 }
 
-bool IsWritableByNonAdmins(const std::wstring& file_path)
+bool IsWritableByNonAdmins(std::wstring_view file_path)
 {
     std::vector<std::vector<BYTE>> trusted_sids;
     const std::wstring user_sid = !IsUacEnabled() && IsProcessElevated() ? ProcessUserSid() : std::wstring();
-    // SYSTEM, Administrators, owner rights, TrustedInstaller, an elevated user without UAC
+    // system, administrators, owner rights, trustedinstaller, elevated user without uac
     for (const wchar_t* text : {L"S-1-5-18", L"S-1-5-32-544", L"S-1-3-4", L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", user_sid.c_str()})
     {
         UniqueLocal<PSID> sid;
@@ -321,7 +336,7 @@ bool IsWritableByNonAdmins(const std::wstring& file_path)
             trusted_sids.emplace_back(static_cast<BYTE*>(sid.get()), static_cast<BYTE*>(sid.get()) + GetLengthSid(sid.get()));
         }
     }
-    for (std::wstring path = file_path; !path.empty();)
+    for (std::wstring path(file_path); !path.empty();)
     {
         const bool root = path.size() == 3 && path[1] == L':' && path[2] == L'\\';
         const DWORD attributes = GetFileAttributesW(path.c_str());
@@ -365,7 +380,9 @@ bool ShellUserMatchesProcess()
 
 std::wstring ShellUserDocuments()
 {
-    return KnownFolderPath(FOLDERID_Documents, 0, OpenShellToken(TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE).get());
+    const UniqueHandle token = OpenShellToken(TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE);
+    // null token means this process user
+    return token ? KnownFolderPath(FOLDERID_Documents, 0, token.get()) : std::wstring();
 }
 
 }
