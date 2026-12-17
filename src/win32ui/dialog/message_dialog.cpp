@@ -44,11 +44,7 @@ struct IconCloser
 
 std::wstring_view TrimTrailingBreaks(std::wstring_view text)
 {
-    while (!text.empty() && (text.back() == L'\r' || text.back() == L'\n'))
-    {
-        text.remove_suffix(1);
-    }
-    return text;
+    return text.substr(0, text.find_last_not_of(L"\r\n") + 1);
 }
 
 void SetClientWidth(HWND dialog, int width, UINT dpi)

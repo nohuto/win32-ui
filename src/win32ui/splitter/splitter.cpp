@@ -39,22 +39,9 @@ struct SplitterState
     int size = 0;
 };
 
-struct SplitterColors
-{
-    COLORREF background = CLR_NONE;
-    COLORREF grip = CLR_NONE;
-    COLORREF focus = CLR_NONE;
-};
-
-SplitterColors ColorsOf()
-{
-    const ThemeColors& theme = CurrentThemeColors();
-    return SplitterColors{theme.panel, theme.border, theme.focus};
-}
-
 void Paint(HWND splitter, const SplitterState* state, HDC hdc)
 {
-    const SplitterColors colors = ColorsOf();
+    const ThemeColors colors = CurrentThemeColors();
     RECT client = {};
     GetClientRect(splitter, &client);
     if (GetFocus() == splitter)
@@ -62,7 +49,7 @@ void Paint(HWND splitter, const SplitterState* state, HDC hdc)
         FillRect(hdc, &client, CachedBrush(colors.focus));
         return;
     }
-    FillRect(hdc, &client, CachedBrush(colors.background));
+    FillRect(hdc, &client, CachedBrush(colors.panel));
     const UINT dpi = WindowDpi(splitter);
     const int inset = Scale(kGripInsetDip, dpi);
     const int middle = (state->columns ? client.right : client.bottom) / 2;
@@ -71,7 +58,7 @@ void Paint(HWND splitter, const SplitterState* state, HDC hdc)
     {
         return;
     }
-    const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.grip, std::max(1, Scale(1, dpi))));
+    const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.border, std::max(1, Scale(1, dpi))));
     MoveToEx(hdc, state->columns ? middle : inset, state->columns ? inset : middle, nullptr);
     LineTo(hdc, state->columns ? middle : end, state->columns ? end : middle);
     SelectObject(hdc, old_pen);

@@ -708,28 +708,22 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             if (column.shown)
             {
                 *result = Native(list, message, static_cast<WPARAM>(Position(index)), lparam);
-                if (item->mask & LVCF_SUBITEM)
+            }
+            else
+            {
+                if ((item->mask & LVCF_TEXT) && item->pszText && item->cchTextMax > 0)
                 {
-                    item->iSubItem = index;
+                    wcsncpy_s(item->pszText, static_cast<size_t>(item->cchTextMax), column.title.c_str(), _TRUNCATE);
                 }
-                if (item->mask & LVCF_ORDER)
+                if (item->mask & LVCF_FMT)
                 {
-                    SyncOrder(list);
-                    item->iOrder = static_cast<int>(std::find(order_.begin(), order_.end(), index) - order_.begin());
+                    item->fmt = column.format;
                 }
-                return true;
-            }
-            if ((item->mask & LVCF_TEXT) && item->pszText && item->cchTextMax > 0)
-            {
-                wcsncpy_s(item->pszText, static_cast<size_t>(item->cchTextMax), column.title.c_str(), _TRUNCATE);
-            }
-            if (item->mask & LVCF_FMT)
-            {
-                item->fmt = column.format;
-            }
-            if (item->mask & LVCF_WIDTH)
-            {
-                item->cx = 0;
+                if (item->mask & LVCF_WIDTH)
+                {
+                    item->cx = 0;
+                }
+                *result = TRUE;
             }
             if (item->mask & LVCF_SUBITEM)
             {
@@ -740,7 +734,6 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                 SyncOrder(list);
                 item->iOrder = static_cast<int>(std::find(order_.begin(), order_.end(), index) - order_.begin());
             }
-            *result = TRUE;
             return true;
         }
     case LVM_GETCOLUMNORDERARRAY:

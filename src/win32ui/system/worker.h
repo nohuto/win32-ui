@@ -305,7 +305,7 @@ class DebouncedTask
 
             uint64_t observed = revision_;
             auto deadline = std::chrono::steady_clock::now() + delay_;
-            while (!stopping_ && changed_.wait_until(lock, deadline, [this, observed]() { return stopping_ || revision_ != observed; }))
+            while (changed_.wait_until(lock, deadline, [this, observed]() { return stopping_ || revision_ != observed; }))
             {
                 if (stopping_)
                 {
@@ -313,10 +313,6 @@ class DebouncedTask
                 }
                 observed = revision_;
                 deadline = std::chrono::steady_clock::now() + delay_;
-            }
-            if (stopping_)
-            {
-                return;
             }
 
             std::unique_ptr<Task> task = std::move(pending_);

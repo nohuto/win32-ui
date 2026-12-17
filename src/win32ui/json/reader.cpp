@@ -331,11 +331,9 @@ bool JsonReader::Skip()
     {
         ++cursor_;
     }
+    constexpr std::wstring_view kDigits = L"0123456789";
     const std::size_t digits = cursor_;
-    while (cursor_ < text_.size() && Digit(text_[cursor_]))
-    {
-        ++cursor_;
-    }
+    cursor_ = std::min(text_.find_first_not_of(kDigits, cursor_), text_.size());
     if (cursor_ == digits || (text_[digits] == L'0' && cursor_ - digits > 1))
     {
         return Reject(TextNoop(L"Unexpected token."));
@@ -343,10 +341,7 @@ bool JsonReader::Skip()
     if (cursor_ < text_.size() && text_[cursor_] == L'.')
     {
         const std::size_t fraction = ++cursor_;
-        while (cursor_ < text_.size() && Digit(text_[cursor_]))
-        {
-            ++cursor_;
-        }
+        cursor_ = std::min(text_.find_first_not_of(kDigits, cursor_), text_.size());
         if (cursor_ == fraction)
         {
             return Reject(TextNoop(L"A number has an empty fraction."));
@@ -360,10 +355,7 @@ bool JsonReader::Skip()
             ++cursor_;
         }
         const std::size_t exponent = cursor_;
-        while (cursor_ < text_.size() && Digit(text_[cursor_]))
-        {
-            ++cursor_;
-        }
+        cursor_ = std::min(text_.find_first_not_of(kDigits, cursor_), text_.size());
         if (cursor_ == exponent)
         {
             return Reject(TextNoop(L"A number has an empty exponent."));

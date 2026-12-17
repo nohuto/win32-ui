@@ -46,31 +46,6 @@ ToolbarState* StateOf(HWND toolbar)
     return toolbar && GetWindowSubclass(toolbar, ToolbarProc, kToolbarSubclassId, &data) ? reinterpret_cast<ToolbarState*>(data) : nullptr;
 }
 
-struct ToolbarColors
-{
-    COLORREF background = CLR_NONE;
-    COLORREF text = CLR_NONE;
-    COLORREF muted = CLR_NONE;
-    COLORREF hover = CLR_NONE;
-    COLORREF checked = CLR_NONE;
-    COLORREF border = CLR_NONE;
-    bool paint_buttons = false;
-};
-
-ToolbarColors ColorsOf()
-{
-    const ThemeColors& colors = CurrentThemeColors();
-    ToolbarColors result;
-    result.background = colors.background;
-    result.text = colors.text;
-    result.muted = colors.muted_text;
-    result.hover = colors.hover;
-    result.checked = colors.surface;
-    result.border = colors.border;
-    result.paint_buttons = ThemeDark();
-    return result;
-}
-
 HWND ToolbarOfTip(HWND tip)
 {
     const auto found = std::ranges::find_if(g_toolbars, [tip](HWND toolbar) { return reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)) == tip; });
@@ -112,7 +87,7 @@ void DrawButtonBox(HDC hdc, const RECT& rect, COLORREF fill, COLORREF border)
     SelectObject(hdc, old_brush);
 }
 
-LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ToolbarColors& colors, NMTBCUSTOMDRAW* draw)
+LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ThemeColors& colors, NMTBCUSTOMDRAW* draw)
 {
     const int index = static_cast<int>(SendMessageW(toolbar, TB_COMMANDTOINDEX, draw->nmcd.dwItemSpec, 0));
     TBBUTTON button = {};
@@ -130,7 +105,7 @@ LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ToolbarColors& col
     draw->clrText = colors.text;
     draw->clrTextHighlight = colors.text;
     draw->clrBtnFace = colors.background;
-    draw->clrBtnHighlight = colors.checked;
+    draw->clrBtnHighlight = colors.surface;
     draw->clrHighlightHotTrack = colors.hover;
     draw->nStringBkMode = TRANSPARENT;
     draw->nHLStringBkMode = TRANSPARENT;
@@ -142,7 +117,7 @@ LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ToolbarColors& col
     }
     else if (draw->nmcd.uItemState & CDIS_CHECKED)
     {
-        DrawButtonBox(draw->nmcd.hdc, draw->nmcd.rc, colors.checked, colors.border);
+        DrawButtonBox(draw->nmcd.hdc, draw->nmcd.rc, colors.surface, colors.border);
     }
     LRESULT result = TBCDRF_USECDCOLORS | TBCDRF_NOBACKGROUND | TBCDRF_NOEDGES;
     if (index >= 0 && (button.fsStyle & BTNS_DROPDOWN))
@@ -153,7 +128,7 @@ LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ToolbarColors& col
 }
 
 // stock arrow is dark gray on dark backgrounds and light blue when pressed
-LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const ToolbarColors& colors, NMTBCUSTOMDRAW* draw)
+LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const ThemeColors& colors, NMTBCUSTOMDRAW* draw)
 {
     const int index = static_cast<int>(SendMessageW(toolbar, TB_COMMANDTOINDEX, draw->nmcd.dwItemSpec, 0));
     RECT arrow = {};
@@ -174,14 +149,14 @@ LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const Toolbar
     }
     else if (button_state & TBSTATE_CHECKED)
     {
-        DrawButtonBox(draw->nmcd.hdc, item, colors.checked, colors.border);
+        DrawButtonBox(draw->nmcd.hdc, item, colors.surface, colors.border);
     }
     RestoreDC(draw->nmcd.hdc, saved);
     const int width = std::max<int>(5, (arrow.right - arrow.left) / 2) | 1;
     const int rows = width / 2 + 1;
     const int x = (arrow.left + arrow.right - width) / 2;
     const int y = (arrow.top + arrow.bottom - rows) / 2;
-    const COLORREF muted = RGB((GetRValue(colors.muted) + GetRValue(colors.background)) / 2, (GetGValue(colors.muted) + GetGValue(colors.background)) / 2, (GetBValue(colors.muted) + GetBValue(colors.background)) / 2);
+    const COLORREF muted = RGB((GetRValue(colors.muted_text) + GetRValue(colors.background)) / 2, (GetGValue(colors.muted_text) + GetGValue(colors.background)) / 2, (GetBValue(colors.muted_text) + GetBValue(colors.background)) / 2);
     HBRUSH glyph = CachedBrush(disabled ? muted : colors.text);
     for (int row = 0; row < rows; ++row)
     {
@@ -193,12 +168,12 @@ LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const Toolbar
 
 LRESULT CustomDraw(HWND toolbar, ToolbarState* state, NMTBCUSTOMDRAW* draw)
 {
-    const ToolbarColors colors = ColorsOf();
+    const ThemeColors colors = CurrentThemeColors();
     if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
     {
         FillRect(draw->nmcd.hdc, &draw->nmcd.rc, CachedBrush(colors.background));
     }
-    if (!colors.paint_buttons)
+    if (!colors.dark)
     {
         return CDRF_DODEFAULT;
     }

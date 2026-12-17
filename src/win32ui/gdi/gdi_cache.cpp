@@ -6,30 +6,15 @@
 #include "win32ui/handle_owner.h"
 
 #include <array>
-#include <type_traits>
 
 namespace win32ui
 {
 namespace
 {
 
-template <typename Handle, size_t Capacity>
+template <typename Handle>
 class ObjectCache
 {
-  public:
-    Handle Brush(COLORREF color)
-        requires std::is_same_v<Handle, HBRUSH>
-    {
-        return FindOrCreate(color, 0, [color] { return CreateSolidBrush(color); });
-    }
-
-    Handle Pen(COLORREF color, int width)
-        requires std::is_same_v<Handle, HPEN>
-    {
-        return FindOrCreate(color, width, [color, width] { return CreatePen(PS_SOLID, width, color); });
-    }
-
-  private:
     struct Entry
     {
         COLORREF color = CLR_INVALID;
@@ -37,6 +22,7 @@ class ObjectCache
         UniqueGdiObject<Handle> handle;
     };
 
+  public:
     template <typename Factory>
     Handle FindOrCreate(COLORREF color, int width, Factory&& factory)
     {
@@ -60,27 +46,28 @@ class ObjectCache
         Entry& entry = entries_[next_];
         entry.handle.reset();
         entry = {color, width, UniqueGdiObject<Handle>(factory())};
-        next_ = (next_ + 1) % Capacity;
+        next_ = (next_ + 1) % entries_.size();
         return entry.handle.get();
     }
 
-    std::array<Entry, Capacity> entries_{};
+  private:
+    std::array<Entry, 16> entries_{};
     size_t next_ = 0;
 };
 
-ObjectCache<HBRUSH, 16> g_brushes;
-ObjectCache<HPEN, 16> g_pens;
+ObjectCache<HBRUSH> g_brushes;
+ObjectCache<HPEN> g_pens;
 
 }
 
 HBRUSH CachedBrush(COLORREF color)
 {
-    return g_brushes.Brush(color);
+    return g_brushes.FindOrCreate(color, 0, [color] { return CreateSolidBrush(color); });
 }
 
 HPEN CachedPen(COLORREF color, int width)
 {
-    return g_pens.Pen(color, width);
+    return g_pens.FindOrCreate(color, width, [color, width] { return CreatePen(PS_SOLID, width, color); });
 }
 
 }

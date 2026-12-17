@@ -232,10 +232,7 @@ std::wstring FileBaseName(std::wstring_view path)
 
 std::wstring TrimTrailingSeparators(std::wstring path)
 {
-    while (!path.empty() && (path.back() == L'\\' || path.back() == L'/'))
-    {
-        path.pop_back();
-    }
+    path.resize(path.find_last_not_of(L"\\/") + 1);
     return path;
 }
 
@@ -267,16 +264,12 @@ std::wstring ReplaceFileExtension(std::wstring path, std::wstring_view extension
 
 std::wstring SafeFileName(std::wstring_view name)
 {
-    std::wstring result;
-    result.reserve(name.size());
-    for (const wchar_t character : name)
-    {
-        result.push_back(character < 32 || std::wstring_view(L"<>:\"/\\|?*").find(character) != std::wstring_view::npos ? L'_' : character);
-    }
-    while (!result.empty() && (result.back() == L' ' || result.back() == L'.'))
-    {
-        result.pop_back();
-    }
+    std::wstring result(name);
+    const auto forbidden = [](wchar_t character) {
+        return character < 32 || std::wstring_view(L"<>:\"/\\|?*").find(character) != std::wstring_view::npos;
+    };
+    std::ranges::replace_if(result, forbidden, L'_');
+    result.resize(result.find_last_not_of(L" .") + 1);
     result.erase(0, result.find_first_not_of(L' '));
     if (IsDeviceName(result))
     {

@@ -20,6 +20,7 @@
 #include <climits>
 #include <cwchar>
 #include <iterator>
+#include <numeric>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -322,10 +323,7 @@ void FitDialogHeight(HWND dialog, int client_height)
 std::vector<int> ShareSpace(std::span<const int> wanted, int total, int minimum)
 {
     std::vector<size_t> order(wanted.size());
-    for (size_t index = 0; index < order.size(); ++index)
-    {
-        order[index] = index;
-    }
+    std::iota(order.begin(), order.end(), size_t{0});
     std::stable_sort(order.begin(), order.end(), [&](size_t left, size_t right) { return wanted[left] < wanted[right]; });
     std::vector<int> sizes(wanted.size());
     // wide, the rest can pass the int range at the extremes
@@ -483,19 +481,16 @@ void FitDialogText(HWND dialog)
     auto same_row = [](const Control& a, const Control& b) { return &a != &b && a.container == b.container && !b.edge && a.rect.top < b.rect.bottom && a.rect.bottom > b.rect.top; };
     auto widen = [&](Control& control, int missing) {
         std::vector<Control*> row;
+        std::vector<Control*> right_side;
         for (Control& other : controls)
         {
             if (same_row(control, other))
             {
                 row.push_back(&other);
-            }
-        }
-        std::vector<Control*> right_side;
-        for (Control* other : row)
-        {
-            if (other->rect.left >= control.rect.right)
-            {
-                right_side.push_back(other);
+                if (other.rect.left >= control.rect.right)
+                {
+                    right_side.push_back(&other);
+                }
             }
         }
         std::sort(right_side.begin(), right_side.end(), [](const Control* a, const Control* b) { return a->rect.left < b->rect.left; });

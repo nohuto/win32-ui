@@ -231,22 +231,6 @@ class PaintBatch
     ListState* state_;
 };
 
-struct ListColors
-{
-    COLORREF panel = CLR_NONE;
-    COLORREF text = CLR_NONE;
-    COLORREF muted = CLR_NONE;
-    COLORREF hover = CLR_NONE;
-    COLORREF pressed = CLR_NONE;
-    COLORREF border = CLR_NONE;
-};
-
-ListColors ColorsOf()
-{
-    const ThemeColors& colors = CurrentThemeColors();
-    return ListColors{colors.panel, colors.text, colors.muted_text, colors.hover, colors.selection, colors.border};
-}
-
 void HideFocusRectangle(HWND list)
 {
     if (!(SendMessageW(list, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
@@ -340,20 +324,20 @@ void ReleaseHeaderTheme(ListState* state)
     }
 }
 
-COLORREF SurfaceColor(HWND list, const ListColors& colors)
+COLORREF SurfaceColor(HWND list, const ThemeColors& colors)
 {
     const COLORREF background = ListView_GetBkColor(list);
     return background == CLR_NONE || background == CLR_DEFAULT ? colors.panel : background;
 }
 
-HBRUSH SurfaceBrush(HWND list, const ListColors& colors)
+HBRUSH SurfaceBrush(HWND list, const ThemeColors& colors)
 {
     return CachedBrush(SurfaceColor(list, colors));
 }
 
 void PaintHeader(HWND header, HDC hdc, ListState* state)
 {
-    const ListColors colors = ColorsOf();
+    const ThemeColors colors = CurrentThemeColors();
     HBRUSH surface = SurfaceBrush(GetParent(header), colors);
     const UINT dpi = WindowDpi(header);
     RECT client = {};
@@ -407,7 +391,7 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
         const bool sorted_up = (item.fmt & HDF_SORTUP) != 0;
         const bool sorted_down = (item.fmt & HDF_SORTDOWN) != 0;
 
-        FillRect(hdc, &rect, index == hot_item ? CachedBrush(pressed ? colors.pressed : colors.hover) : surface);
+        FillRect(hdc, &rect, index == hot_item ? CachedBrush(pressed ? colors.selection : colors.hover) : surface);
         RECT divider = {rect.right - 1, rect.top, rect.right, rect.bottom};
         FillRect(hdc, &divider, CachedBrush(colors.border));
 
@@ -442,8 +426,8 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
             const int base = sorted_up ? far_edge : near_edge;
             const int tip = sorted_up ? near_edge : far_edge;
             const POINT arrow[3] = {{mid - Scale(3, dpi), base}, {mid + Scale(3, dpi), base}, {mid, tip}};
-            HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.muted));
-            HGDIOBJ old_brush = SelectObject(hdc, CachedBrush(colors.muted));
+            HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.muted_text));
+            HGDIOBJ old_brush = SelectObject(hdc, CachedBrush(colors.muted_text));
             Polygon(hdc, arrow, 3);
             SelectObject(hdc, old_brush);
             SelectObject(hdc, old_pen);
@@ -790,7 +774,7 @@ void ApplyGridLines(bool shown)
 
 LRESULT PaintGridButton(HWND list, const ListState* state, NMTBCUSTOMDRAW* draw)
 {
-    const ListColors colors = ColorsOf();
+    const ThemeColors colors = CurrentThemeColors();
     switch (draw->nmcd.dwDrawStage)
     {
     case CDDS_PREPAINT:
@@ -838,7 +822,7 @@ void PaintGrid(HWND list, const ListState* state, HDC hdc, const RECT& area, int
     {
         return;
     }
-    HBRUSH brush = CachedBrush(ColorsOf().border);
+    HBRUSH brush = CachedBrush(CurrentThemeColors().border);
     RECT client = {};
     GetClientRect(list, &client);
     for (const int x : state->grid_edges)
@@ -1609,7 +1593,7 @@ bool DrawDialogListView(NMHDR* header, LRESULT* result)
         return false;
     }
     auto* draw = reinterpret_cast<NMLVCUSTOMDRAW*>(header);
-    const ListColors colors = ColorsOf();
+    const ThemeColors colors = CurrentThemeColors();
     LRESULT rows = CDRF_DODEFAULT;
     if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
     {
@@ -1805,14 +1789,7 @@ std::wstring SelectedRowsText(HWND list)
     {
         return {};
     }
-    std::vector<int> shown;
-    for (const int column : order)
-    {
-        if (ListView_GetColumnWidth(list, column) > 0)
-        {
-            shown.push_back(column);
-        }
-    }
+    std::erase_if(order, [list](int column) { return ListView_GetColumnWidth(list, column) <= 0; });
     const ListState* state = local ? StateOf(list) : nullptr;
     if (state)
     {
@@ -1825,13 +1802,13 @@ std::wstring SelectedRowsText(HWND list)
     std::wstring text;
     std::wstring cell;
     bool first = true;
-    for (int row = shown.empty() ? -1 : next(-1); row >= 0; row = next(row))
+    for (int row = order.empty() ? -1 : next(-1); row >= 0; row = next(row))
     {
         text.append(first ? L"" : L"\r\n");
         first = false;
-        for (size_t index = 0; index < shown.size(); ++index)
+        for (size_t index = 0; index < order.size(); ++index)
         {
-            ReadCell(list, state, row, shown[index], &buffer, &cell);
+            ReadCell(list, state, row, order[index], &buffer, &cell);
             if (!Alive(list, state))
             {
                 return text;

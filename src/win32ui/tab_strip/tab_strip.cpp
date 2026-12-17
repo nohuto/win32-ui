@@ -75,37 +75,6 @@ TabState* StateOf(HWND strip)
     return strip && GetWindowSubclass(strip, TabProc, kTabSubclassId, &data) ? reinterpret_cast<TabState*>(data) : nullptr;
 }
 
-struct TabStripColors
-{
-    COLORREF background = CLR_NONE;
-    COLORREF tab = CLR_NONE;
-    COLORREF tab_text = CLR_NONE;
-    COLORREF selected = CLR_NONE;
-    COLORREF selected_text = CLR_NONE;
-    COLORREF hover = CLR_NONE;
-    COLORREF hover_text = CLR_NONE;
-    COLORREF pressed = CLR_NONE;
-    COLORREF pressed_text = CLR_NONE;
-    COLORREF border = CLR_NONE;
-};
-
-TabStripColors ColorsOf()
-{
-    const ThemeColors& theme = CurrentThemeColors();
-    TabStripColors colors;
-    colors.background = theme.background;
-    colors.tab = theme.panel;
-    colors.tab_text = theme.muted_text;
-    colors.selected = theme.surface;
-    colors.selected_text = theme.text;
-    colors.hover = theme.hover;
-    colors.hover_text = theme.text;
-    colors.pressed = theme.selection;
-    colors.pressed_text = theme.selection_text;
-    colors.border = theme.border;
-    return colors;
-}
-
 // view into buffer, valid until the next call with it
 std::wstring_view TabText(HWND strip, int index, std::wstring* buffer)
 {
@@ -191,12 +160,12 @@ RECT LabelRect(HWND strip, const TabState* state, int index, const RECT& item)
     return text;
 }
 
-bool LabelCut(HWND strip, const TabState* state, int index)
+std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
 {
     RECT item = {};
     if (!TabCtrl_GetItemRect(strip, index, &item))
     {
-        return false;
+        return {};
     }
     const RECT text = LabelRect(strip, state, index, item);
     std::wstring buffer;
@@ -214,7 +183,8 @@ bool LabelCut(HWND strip, const TabState* state, int index)
     // clip labels at the strip edge for oversized or partly scrolled tabs
     RECT client = {};
     GetClientRect(strip, &client);
-    return size.cx > std::min(text.right, client.right) - std::max(text.left, client.left);
+    const LONG visible = std::min(text.right, client.right) - std::max(text.left, client.left);
+    return size.cx > visible ? std::wstring(label) : std::wstring();
 }
 
 void SyncTips(HWND strip, TabState* state)
@@ -608,11 +578,11 @@ void UpdateHot(HWND strip, TabState* state, POINT point)
     }
 }
 
-void DrawItem(HDC hdc, HWND strip, const TabState* state, const TabStripColors& colors, int index, const RECT& item, bool selected, std::wstring* label_buffer)
+void DrawItem(HDC hdc, HWND strip, const TabState* state, const ThemeColors& colors, int index, const RECT& item, bool selected, std::wstring* label_buffer)
 {
     const bool hot = index == state->hot && !selected;
-    FillRect(hdc, &item, CachedBrush(selected ? colors.selected : hot ? colors.hover
-                                                                      : colors.tab));
+    FillRect(hdc, &item, CachedBrush(selected ? colors.surface : hot ? colors.hover
+                                                                     : colors.panel));
     const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.border));
     MoveToEx(hdc, item.left, item.bottom, nullptr);
     LineTo(hdc, item.left, item.top);
@@ -622,8 +592,7 @@ void DrawItem(HDC hdc, HWND strip, const TabState* state, const TabStripColors& 
     SelectObject(hdc, old_pen);
 
     const UINT dpi = WindowDpi(strip);
-    const COLORREF label = selected ? colors.selected_text : hot ? colors.hover_text
-                                                                 : colors.tab_text;
+    const COLORREF label = selected || hot ? colors.text : colors.muted_text;
     RECT close = {};
     const bool has_close = CloseRect(strip, state, index, &close);
     RECT text = LabelRect(strip, state, index, item);
@@ -639,16 +608,16 @@ void DrawItem(HDC hdc, HWND strip, const TabState* state, const TabStripColors& 
     const bool close_hot = index == state->close_hot;
     if (down || close_hot)
     {
-        FillRect(hdc, &close, CachedBrush(down ? colors.pressed : colors.hover));
+        FillRect(hdc, &close, CachedBrush(down ? colors.selection : colors.hover));
     }
-    DrawCloseGlyph(hdc, close, down ? colors.pressed_text : close_hot ? colors.hover_text
-                                                                      : label,
+    DrawCloseGlyph(hdc, close, down ? colors.selection_text : close_hot ? colors.text
+                                                                        : label,
                    dpi);
 }
 
 void Paint(HWND strip, const TabState* state, HDC hdc)
 {
-    const TabStripColors colors = ColorsOf();
+    const ThemeColors colors = CurrentThemeColors();
     RECT client = {};
     GetClientRect(strip, &client);
     FillRect(hdc, &client, CachedBrush(colors.background));
@@ -769,10 +738,8 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     case WM_NOTIFY:
         if (const auto* header = reinterpret_cast<NMHDR*>(lparam); header->hwndFrom == state->tip && header->code == TTN_GETDISPINFOW)
         {
-            // only truncated labels get tooltips, empty text hides them
             const int index = static_cast<int>(header->idFrom);
-            std::wstring buffer;
-            state->tip_text = LabelCut(strip, state, index) ? std::wstring(TabText(strip, index, &buffer)) : std::wstring();
+            state->tip_text = ClippedLabel(strip, state, index);
             reinterpret_cast<NMTTDISPINFOW*>(lparam)->lpszText = state->tip_text.data();
             return 0;
         }

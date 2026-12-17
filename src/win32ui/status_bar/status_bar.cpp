@@ -52,21 +52,6 @@ StatusState* StateOf(HWND bar)
     return bar && GetWindowSubclass(bar, StatusProc, kStatusSubclassId, &data) ? reinterpret_cast<StatusState*>(data) : nullptr;
 }
 
-struct StatusBarColors
-{
-    COLORREF background = CLR_NONE;
-    COLORREF text = CLR_NONE;
-    COLORREF border = CLR_NONE;
-    bool custom_paint = false;
-    COLORREF accent = CLR_NONE;
-};
-
-StatusBarColors ColorsOf()
-{
-    const ThemeColors& colors = CurrentThemeColors();
-    return StatusBarColors{colors.surface, colors.text, colors.border, ThemeStatusBarCustom(), colors.accent};
-}
-
 // classic progress bars add sunken edges on every theme change without a visual style
 LRESULT CALLBACK ProgressProc(HWND progress, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
@@ -74,7 +59,7 @@ LRESULT CALLBACK ProgressProc(HWND progress, UINT message, WPARAM wparam, LPARAM
     {
         const LRESULT result = DefSubclassProc(progress, message, wparam, lparam);
         const LONG_PTR ex_style = GetWindowLongPtrW(progress, GWL_EXSTYLE);
-        if ((ex_style & WS_EX_STATICEDGE) && ColorsOf().custom_paint)
+        if ((ex_style & WS_EX_STATICEDGE) && ThemeStatusBarCustom())
         {
             SetWindowLongPtrW(progress, GWL_EXSTYLE, ex_style & ~WS_EX_STATICEDGE);
             SetWindowPos(progress, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -94,11 +79,12 @@ void ThemeProgress(const StatusState* state)
     {
         return;
     }
-    if (const StatusBarColors colors = ColorsOf(); colors.custom_paint)
+    if (ThemeStatusBarCustom())
     {
+        const ThemeColors colors = CurrentThemeColors();
         // no visual style provides a dark progress track, classic mode uses bar colors
         SetWindowTheme(state->progress, L"", L"");
-        SendMessageW(state->progress, PBM_SETBKCOLOR, 0, colors.background);
+        SendMessageW(state->progress, PBM_SETBKCOLOR, 0, colors.surface);
         SendMessageW(state->progress, PBM_SETBARCOLOR, 0, colors.accent);
         return;
     }
@@ -257,11 +243,11 @@ void SetMinHeight(HWND bar)
     SendMessageW(bar, WM_SIZE, 0, 0);
 }
 
-void Paint(HWND bar, HDC hdc, const StatusBarColors& colors)
+void Paint(HWND bar, HDC hdc, const ThemeColors& colors)
 {
     RECT client = {};
     GetClientRect(bar, &client);
-    FillRect(hdc, &client, CachedBrush(colors.background));
+    FillRect(hdc, &client, CachedBrush(colors.surface));
     int borders[3] = {};
     SendMessageW(bar, SB_GETBORDERS, 0, reinterpret_cast<LPARAM>(borders));
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(bar, WM_GETFONT, 0, 0));
@@ -321,21 +307,22 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
     switch (message)
     {
     case WM_ERASEBKGND:
-        if (ColorsOf().custom_paint)
+        if (ThemeStatusBarCustom())
         {
             return 1;
         }
         break;
     case WM_PAINT:
-        if (ColorsOf().custom_paint)
+        if (ThemeStatusBarCustom())
         {
             PaintBuffered(bar);
             return 0;
         }
         break;
     case WM_PRINTCLIENT:
-        if (const StatusBarColors colors = ColorsOf(); colors.custom_paint)
+        if (ThemeStatusBarCustom())
         {
+            const ThemeColors colors = CurrentThemeColors();
             Paint(bar, reinterpret_cast<HDC>(wparam), colors);
             return 0;
         }
