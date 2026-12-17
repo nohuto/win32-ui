@@ -6,13 +6,13 @@
 #include "win32ui/system/strings.h"
 #include "win32ui/typed_text_internal.h"
 
+#include <windowsx.h>
+
 #include <cwchar>
 #include <initializer_list>
 #include <memory>
 #include <utility>
 #include <vector>
-
-#include <windowsx.h>
 
 namespace win32ui
 {
@@ -29,7 +29,7 @@ struct TreeState
     // class procedure, reads skip the subclass layers (about 0.7 us each per item)
     WNDPROC native = nullptr;
     TypedText typed;
-    // Right expanded it, its children come first while it stays selected
+    // expanded by the Right key, its children come first while it stays selected
     HTREEITEM descend = nullptr;
     // character numpad + - * produce isnt search text
     bool skip_char = false;

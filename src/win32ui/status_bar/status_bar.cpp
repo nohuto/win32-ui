@@ -27,8 +27,6 @@ namespace
 
 constexpr UINT_PTR kStatusSubclassId = 1;
 constexpr UINT_PTR kProgressSubclassId = 1;
-constexpr UINT_PTR kMessageTimer = 1;
-// padding beside sample text
 constexpr int kPartMarginDip = 18;
 constexpr int kHeightMarginDip = 5;
 constexpr int kTipMaxWidthDip = 560;
@@ -41,6 +39,7 @@ struct StatusState
     HWND tip = nullptr;
     std::wstring tip_text;
     std::wstring message;
+    UINT_PTR message_timer = 0;
     HWND progress = nullptr;
     int progress_part = -1;
 };
@@ -65,7 +64,6 @@ struct StatusBarColors
 StatusBarColors ColorsOf()
 {
     const ThemeColors& colors = CurrentThemeColors();
-    // built in light theme keeps native status bar
     return StatusBarColors{colors.surface, colors.text, colors.border, ThemeStatusBarCustom(), colors.accent};
 }
 
@@ -105,7 +103,6 @@ void ThemeProgress(const StatusState* state)
         return;
     }
     SetWindowTheme(state->progress, nullptr, nullptr);
-    // classic mode without visual styles would keep the edges
     SendMessageW(state->progress, PBM_SETBKCOLOR, 0, CLR_DEFAULT);
     SendMessageW(state->progress, PBM_SETBARCOLOR, 0, CLR_DEFAULT);
     ApplyFrame(state->hooks, state->progress);
@@ -192,7 +189,6 @@ void PlaceProgress(HWND bar, StatusState* state)
     RECT part = {};
     if (!SendMessageW(bar, SB_GETRECT, state->progress_part, reinterpret_cast<LPARAM>(&part)))
     {
-        // removed progress part stays hidden until the app shows it again
         state->progress_part = -1;
         SendMessageW(state->progress, PBM_SETMARQUEE, FALSE, 0);
         ShowWindow(state->progress, SW_HIDE);
@@ -293,12 +289,20 @@ void Paint(HWND bar, HDC hdc, const StatusBarColors& colors)
     }
     if (GripShown(bar))
     {
-        if (HTHEME theme = OpenThemeData(bar, VSCLASS_STATUS))
+        const UINT dpi = WindowDpi(bar);
+        const HTHEME theme = OpenThemeData(bar, VSCLASS_STATUS);
+        SIZE grip = {SystemMetricForDpi(SM_CXVSCROLL, dpi), SystemMetricForDpi(SM_CYHSCROLL, dpi)};
+        if (theme)
         {
-            SIZE grip = {};
             GetThemePartSize(theme, hdc, SP_GRIPPER, 0, &client, TS_DRAW, &grip);
-            const RECT grip_rect = {client.right - grip.cx, client.bottom - grip.cy, client.right, client.bottom};
-            DrawThemeBackground(theme, hdc, SP_GRIPPER, 0, &grip_rect, nullptr);
+        }
+        RECT grip_rect = {client.right - grip.cx, client.bottom - grip.cy, client.right, client.bottom};
+        if (!theme || FAILED(DrawThemeBackground(theme, hdc, SP_GRIPPER, 0, &grip_rect, nullptr)))
+        {
+            DrawFrameControl(hdc, &grip_rect, DFC_SCROLL, DFCS_SCROLLSIZEGRIP);
+        }
+        if (theme)
+        {
             CloseThemeData(theme);
         }
     }
@@ -349,9 +353,9 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
             return result;
         }
     case WM_TIMER:
-        if (wparam == kMessageTimer)
+        if (wparam == state->message_timer)
         {
-            KillTimer(bar, kMessageTimer);
+            KillTimer(bar, wparam);
             state->message.clear();
             if (state->hooks && state->hooks->message_ended)
             {
@@ -422,7 +426,6 @@ bool AttachStatusBar(HWND bar, const wchar_t* name, const StatusBarHooks* hooks)
             return false;
         }
         state = created.release();
-        // top level owner, destroyed by the bar
         state->tip = CreateTooltip(bar);
     }
     state->hooks = hooks;
@@ -453,14 +456,13 @@ void ShowStatusMessage(HWND bar, std::wstring_view text, UINT ms)
 {
     if (StatusState* state = StateOf(bar))
     {
+        KillTimer(bar, state->message_timer);
         state->message = text;
-        if (text.empty() || ms == 0)
+        // a new timer id per message, so an expiry already queued for the previous message is ignored
+        ++state->message_timer;
+        if (!text.empty() && ms != 0)
         {
-            KillTimer(bar, kMessageTimer);
-        }
-        else
-        {
-            SetTimer(bar, kMessageTimer, ms, nullptr);
+            SetTimer(bar, state->message_timer, ms, nullptr);
         }
     }
 }
@@ -511,7 +513,6 @@ void RefreshStatusBar(HWND bar)
     ApplyFrame(state->hooks, state->tip);
     ThemeProgress(state);
     SendMessageW(state->tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(bar)));
-    // WM_SIZE lays out the parts
     SetMinHeight(bar);
     InvalidateRect(bar, nullptr, TRUE);
 }

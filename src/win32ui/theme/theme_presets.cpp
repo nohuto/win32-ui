@@ -63,7 +63,8 @@ bool ApplyField(ThemePreset* preset, std::wstring_view key, std::wstring_view va
     if (EqualsInsensitive(key, L"name"))
     {
         preset->name = value;
-        return true;
+        // the writer never emits control characters, a nul would cut the name short in the lists
+        return std::ranges::none_of(value, [](wchar_t character) { return character < 0x20 || character == 0x7F; });
     }
     if (EqualsInsensitive(key, L"dark"))
     {
@@ -102,16 +103,16 @@ ThemePresetResult WriteText(const std::wstring& path, const std::wstring& conten
     {
         return {ThemePresetError::kTooLarge};
     }
-    const std::string bytes = WideToMultiByte(content, CP_UTF8);
-    if (bytes.empty())
+    const std::optional<std::string> bytes = WideToUtf8(content);
+    if (!bytes)
     {
-        return {ThemePresetError::kWriteFailed};
+        return {ThemePresetError::kWriteFailed, 0, ERROR_NO_UNICODE_TRANSLATION};
     }
-    if (bytes.size() > kMaxFileBytes)
+    if (bytes->size() > kMaxFileBytes)
     {
         return {ThemePresetError::kTooLarge};
     }
-    const DWORD code = WriteFileAtomic(path.c_str(), bytes);
+    const DWORD code = WriteFileAtomic(path.c_str(), *bytes);
     return code == ERROR_SUCCESS ? ThemePresetResult{} : ThemePresetResult{ThemePresetError::kWriteFailed, 0, code};
 }
 
@@ -137,12 +138,11 @@ const std::vector<ThemePreset>& BuiltInThemePresets()
     return presets;
 }
 
+namespace
+{
+
 ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<ThemePreset>* presets)
 {
-    if (!presets)
-    {
-        return {ThemePresetError::kBadLine};
-    }
     presets->clear();
     ThemePreset current;
     current.colors.dark = true;
@@ -207,6 +207,8 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
         }
     }
     return finish();
+}
+
 }
 
 std::wstring FormatThemePresets(const std::vector<ThemePreset>& presets)
@@ -296,7 +298,7 @@ ThemePresetLoad LoadThemePresetFile(const std::wstring& path, std::vector<ThemeP
     if (result.error != ThemePresetError::kNone || presets->empty())
     {
         *presets = BuiltInThemePresets();
-        // missing or empty file gets the built-ins, any other problem leaves the file for the user
+        // only a missing or zero byte file is saved with the built-ins, any other problem leaves the file for the user
         const bool missing = result.error == ThemePresetError::kReadFailed &&
                              (result.code == ERROR_SUCCESS || result.code == ERROR_FILE_NOT_FOUND || result.code == ERROR_PATH_NOT_FOUND);
         if (missing)

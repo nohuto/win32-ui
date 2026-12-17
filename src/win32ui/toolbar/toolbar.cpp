@@ -21,7 +21,6 @@ namespace
 {
 
 constexpr UINT_PTR kToolbarSubclassId = 1;
-// button size is icon plus comctl32 padding at 96 DPI
 constexpr int kButtonMarginDip = 6;
 constexpr int kPaddingXDip = 7;
 constexpr int kPaddingYDip = 6;
@@ -77,14 +76,14 @@ HWND ToolbarOfTip(HWND tip)
     return found == g_toolbars.end() ? nullptr : *found;
 }
 
-void LoadIcons(HWND toolbar, ToolbarState* state)
+bool LoadIcons(HWND toolbar, ToolbarState* state)
 {
     const UINT dpi = WindowDpi(toolbar);
     const int size = Scale(kIconDip, dpi);
     HIMAGELIST images = ImageList_Create(size, size, ILC_COLOR32, static_cast<int>(state->commands.size()), 0);
     if (!images)
     {
-        return;
+        return false;
     }
     ImageList_SetBkColor(images, CLR_NONE);
     for (const int command : state->commands)
@@ -99,7 +98,7 @@ void LoadIcons(HWND toolbar, ToolbarState* state)
         if (!added)
         {
             ImageList_Destroy(images);
-            return;
+            return false;
         }
     }
     // dropdown arrows make these messages add 6 px after DPI changes, temporarily remove them
@@ -116,6 +115,7 @@ void LoadIcons(HWND toolbar, ToolbarState* state)
         ImageList_Destroy(state->images);
     }
     state->images = images;
+    return true;
 }
 
 void DrawButtonBox(HDC hdc, const RECT& rect, COLORREF fill, COLORREF border)
@@ -312,10 +312,10 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
         }
         items.push_back(item);
     }
-    LoadIcons(toolbar, state);
-    if (!items.empty())
+    if (!LoadIcons(toolbar, state) || (!items.empty() && !SendMessageW(toolbar, TB_ADDBUTTONSW, items.size(), reinterpret_cast<LPARAM>(items.data()))))
     {
-        SendMessageW(toolbar, TB_ADDBUTTONSW, items.size(), reinterpret_cast<LPARAM>(items.data()));
+        DestroyWindow(toolbar);
+        return nullptr;
     }
     SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     // toolbar does not retain window text

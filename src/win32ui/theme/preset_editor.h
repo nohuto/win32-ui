@@ -20,7 +20,7 @@ struct PresetEditorHooks
     bool (*confirm_delete)(HWND owner, const std::wstring& name) = nullptr;
     bool (*import_presets)(HWND owner, std::vector<ThemePreset>* presets) = nullptr;
     void (*export_presets)(HWND owner, const std::vector<ThemePreset>& presets) = nullptr;
-    void (*apply)(void* context, const std::vector<ThemePreset>& presets, const std::wstring& active_name) = nullptr;
+    bool (*apply)(void* context, const std::vector<ThemePreset>& presets, const std::wstring& active_name) = nullptr;
     void* context = nullptr;
 };
 

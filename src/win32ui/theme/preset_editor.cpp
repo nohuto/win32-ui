@@ -15,6 +15,7 @@
 #include "win32ui/theme/preset_editor_internal.h"
 #include "win32ui/theme/theme.h"
 #include "win32ui/theme/theme_presets_internal.h"
+#include "win32ui/window.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -34,7 +35,6 @@ constexpr int kGroupColorsId = 2115;
 constexpr int kGroupTemplatesId = 2116;
 constexpr int kCopyCommand = 0x7F00;
 constexpr int kSelectAllCommand = 0x7F01;
-constexpr const wchar_t* kCopySuffix = L" Copy";
 
 // name is one line of the preset file and the reader trims it
 std::wstring Trimmed(std::wstring text)
@@ -106,7 +106,8 @@ class PresetEditor final : public DialogWindow
         }
         SetComboItems(template_combo_, names);
         SetComboIndex(template_combo_, 0);
-        selected_ = Find(active_name_);
+        const ThemePreset* active = FindThemePreset(presets_, active_name_);
+        selected_ = active ? static_cast<int>(active - presets_.data()) : -1;
         RefreshPresets();
     }
 
@@ -125,7 +126,7 @@ class PresetEditor final : public DialogWindow
             if (const ThemePreset* preset = Selected())
             {
                 ThemePreset copy = *preset;
-                copy.name = Unique(preset->name + kCopySuffix);
+                copy.name = Unique(preset->name + Text(L" Copy"));
                 Add(std::move(copy));
             }
             return true;
@@ -168,11 +169,12 @@ class PresetEditor final : public DialogWindow
             Apply(true);
             return true;
         case IDOK:
-            Apply(false);
-            End(IDOK);
+            if (Apply(false))
+            {
+                End(IDOK);
+            }
             return true;
         case kCopyCommand:
-            // leave clipboard unchanged when nothing can be copied
             if (const std::wstring text = SelectedRowsText(GetFocus() == color_list_ ? color_list_ : preset_list_); !text.empty())
             {
                 CopyTextOrShowError(hwnd(), text);
@@ -225,18 +227,6 @@ class PresetEditor final : public DialogWindow
     bool CanDelete()
     {
         return Selected() && presets_.size() > 1;
-    }
-
-    int Find(std::wstring_view name) const
-    {
-        for (size_t index = 0; index < presets_.size(); ++index)
-        {
-            if (EqualsInsensitive(presets_[index].name, name))
-            {
-                return static_cast<int>(index);
-            }
-        }
-        return presets_.empty() ? -1 : 0;
     }
 
     std::wstring Unique(const std::wstring& base, const ThemePreset* ignored = nullptr) const
@@ -371,22 +361,21 @@ class PresetEditor final : public DialogWindow
         }
     }
 
-    void Apply(bool selected)
+    bool Apply(bool selected)
     {
         const auto active = [this](const ThemePreset& preset) { return EqualsInsensitive(preset.name, active_name_); };
         if (const ThemePreset* preset = Selected(); preset && (selected || std::ranges::none_of(presets_, active)))
         {
             active_name_ = preset->name;
         }
-        if (hooks_->apply)
-        {
-            hooks_->apply(hooks_->context, presets_, active_name_);
-        }
+        const bool applied = !hooks_->apply || hooks_->apply(hooks_->context, presets_, active_name_);
         InvalidateRect(hwnd(), nullptr, TRUE);
+        return applied;
     }
 
     void RefreshPresets()
     {
+        const RedrawScope redraw(preset_list_, RDW_INVALIDATE | RDW_ERASE);
         ListView_DeleteAllItems(preset_list_);
         for (size_t index = 0; index < presets_.size(); ++index)
         {
@@ -496,7 +485,7 @@ class PresetEditor final : public DialogWindow
         {
             return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, Text(kColorFields[static_cast<size_t>(left)].label), -1, Text(kColorFields[static_cast<size_t>(right)].label), -1, nullptr, nullptr, 0) - CSTR_EQUAL;
         }
-        // COLORREF stores blue in the high byte, display red first
+        // sorted by the shown hex, red first, COLORREF keeps blue in the high byte
         const auto shown = [preset](LPARAM field) {
             const COLORREF color = preset->colors.*kColorFields[static_cast<size_t>(field)].member;
             return (static_cast<DWORD>(GetRValue(color)) << 16) | (static_cast<DWORD>(GetGValue(color)) << 8) | GetBValue(color);

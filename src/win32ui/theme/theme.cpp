@@ -10,14 +10,15 @@
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
+#include "win32ui/handle_owner.h"
 #include "win32ui/list_view/list_view.h"
 #include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/status_bar/status_bar.h"
 #include "win32ui/tab_strip/tab_strip.h"
 #include "win32ui/text/text_internal.h"
-#include "win32ui/toolbar/toolbar.h"
 #include "win32ui/theme/palette_internal.h"
 #include "win32ui/theme/theme_internal.h"
+#include "win32ui/toolbar/toolbar.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
 
@@ -26,12 +27,10 @@
 #include <vssym32.h>
 
 #include <algorithm>
-#include <array>
 #include <cwchar>
 #include <iterator>
 #include <memory>
 #include <string>
-#include <utility>
 
 namespace win32ui
 {
@@ -56,7 +55,7 @@ void AllowDarkForWindow(HWND window, bool dark)
 
 void SetCaptionDark(HWND window, bool dark)
 {
-    // DWMWA_USE_IMMERSIVE_DARK_MODE is 20 from 20H1 on and 19 before
+    // dark caption attribute DWMWA_USE_IMMERSIVE_DARK_MODE is 20 from 20H1 on and 19 before
     const BOOL value = dark ? TRUE : FALSE;
     if (FAILED(DwmSetWindowAttribute(window, 20, &value, sizeof(value))))
     {
@@ -175,7 +174,7 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     const UINT format = (multiline ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS) | (show_cues ? 0 : DT_HIDEPREFIX);
     if (multiline)
     {
-        // DT_VCENTER needs DT_SINGLELINE, wrapped lines are centered here
+        // wrapped lines are centered here, DT_VCENTER needs DT_SINGLELINE
         RECT measured = text_rect;
         DrawTextW(hdc, text.c_str(), -1, &measured, format | DT_CALCRECT);
         text_rect.top += std::max(0, static_cast<int>((text_rect.bottom - text_rect.top) - (measured.bottom - measured.top)) / 2);
@@ -279,18 +278,7 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
 
     if (kind == CBS_DROPDOWNLIST)
     {
-        std::wstring label;
-        const int index = static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
-        const int length = index != CB_ERR ? static_cast<int>(SendMessageW(combo, CB_GETLBTEXTLEN, index, 0)) : CB_ERR;
-        if (length > 0)
-        {
-            label.resize(static_cast<size_t>(length) + 1);
-            label.resize(SendMessageW(combo, CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(label.data())) == CB_ERR ? 0 : wcslen(label.c_str()));
-        }
-        else if (length == CB_ERR)
-        {
-            label = WindowText(combo);
-        }
+        const std::wstring label = WindowText(combo);
         RECT text_rect = info.rcItem;
         InflateRect(&text_rect, -2, 0);
         const UINT format = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
@@ -583,10 +571,19 @@ void ApplyControl(HWND window)
     InvalidateRect(window, nullptr, TRUE);
 }
 
+struct AtomCloser
+{
+    void operator()(ATOM atom) const noexcept
+    {
+        GlobalDeleteAtom(atom);
+    }
+};
+
 LPCWSTR RoleProperty()
 {
-    static const LPCWSTR atom = MAKEINTATOM(GlobalAddAtomW(L"win32ui.TextRole"));
-    return atom;
+    // a global atom reference outlives the process unless it is deleted
+    static const UniqueNullable<ATOM, AtomCloser> atom(GlobalAddAtomW(L"win32ui.TextRole"));
+    return MAKEINTATOM(atom.get());
 }
 
 }
@@ -806,56 +803,35 @@ void ApplyDialogTheme(HWND dialog)
     AddSelectAllShortcut(dialog);
 }
 
-template <unsigned Flags>
 void PrepareDialog(HWND dialog)
 {
-    if constexpr ((Flags & kPrepareTranslate) != 0)
+    TranslateWindowTexts(dialog);
+    for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
-        TranslateWindowTexts(dialog);
-    }
-    if constexpr ((Flags & (kPrepareNoTextLimit | kPrepareSingleLine)) != 0)
-    {
-        for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+        if (ClassIs(child, WC_COMBOBOXW))
         {
-            if (ClassIs(child, WC_COMBOBOXW))
+            SendMessageW(child, CB_LIMITTEXT, 0, 0);
+        }
+        else if (ClassIs(child, WC_EDITW))
+        {
+            SendMessageW(child, EM_SETLIMITTEXT, 0, 0);
+            const LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
+            if ((style & ES_MULTILINE) && !(style & ES_READONLY))
             {
-                if constexpr ((Flags & kPrepareNoTextLimit) != 0)
-                {
-                    SendMessageW(child, CB_LIMITTEXT, 0, 0);
-                }
-            }
-            else if (ClassIs(child, WC_EDITW))
-            {
-                if constexpr ((Flags & kPrepareNoTextLimit) != 0)
-                {
-                    SendMessageW(child, EM_SETLIMITTEXT, 0, 0);
-                }
-                if constexpr ((Flags & kPrepareSingleLine) != 0)
-                {
-                    const LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
-                    if ((style & ES_MULTILINE) && !(style & ES_READONLY))
-                    {
-                        KeepSingleLine(child);
-                    }
-                }
+                KeepSingleLine(child);
             }
         }
     }
 }
 
-template <unsigned... Flags>
-constexpr std::array<DialogTheme, sizeof...(Flags)> MakeDialogHooks(std::integer_sequence<unsigned, Flags...>)
-{
-    return {DialogTheme{ApplyDialogTheme, ThemeControlColor, ThemeCustomDraw, Flags ? &PrepareDialog<Flags> : nullptr}...};
-}
-
-constexpr auto kDialogHooks = MakeDialogHooks(std::make_integer_sequence<unsigned, 8>());
+constexpr DialogTheme kPlainHooks = {ApplyDialogTheme, ThemeControlColor, ThemeCustomDraw, nullptr};
+constexpr DialogTheme kPreparedHooks = {ApplyDialogTheme, ThemeControlColor, ThemeCustomDraw, PrepareDialog};
 
 }
 
-const DialogTheme* ThemeDialogHooks(unsigned prepare)
+const DialogTheme* ThemeDialogHooks(bool prepare)
 {
-    return &kDialogHooks[prepare & (kDialogHooks.size() - 1)];
+    return prepare ? &kPreparedHooks : &kPlainHooks;
 }
 
 ListViewHooks DialogListHooks(bool (*row_menu)(void* context, HWND list, int row, POINT screen))

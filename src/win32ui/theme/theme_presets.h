@@ -50,7 +50,6 @@ ThemePresetLoad LoadThemePresetFile(const std::wstring& path, std::vector<ThemeP
 
 const std::vector<ThemePreset>& BuiltInThemePresets();
 
-ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<ThemePreset>* presets);
 ThemePresetResult ReadThemePresets(const std::wstring& path, std::vector<ThemePreset>* presets);
 ThemePresetResult WriteThemePresets(const std::wstring& path, const std::vector<ThemePreset>& presets);
 

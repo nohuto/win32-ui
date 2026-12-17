@@ -26,10 +26,8 @@ struct PaletteState
     ThemeMode mode = ThemeMode::kSystem;
     ThemeColors custom = kDark;
     ThemeColors colors = kDark;
-    // dark and custom status bars paint themselves
     bool bar_custom = false;
     bool initialized = false;
-    // last dark flag sent to uxtheme
     int app_dark = -1;
     std::array<UniqueBrush, 5> brushes;
     std::array<UniqueBrush, 5> retired;
@@ -47,10 +45,9 @@ bool BuildAtLeast(DWORD build)
     return version.dwMajorVersion > 10 || (version.dwMajorVersion == 10 && version.dwBuildNumber >= build);
 }
 
-// process wide dark popup menus and scroll bars
 void SetAppDark(bool dark)
 {
-    // 1809 has AllowDarkModeForApp, 1903 on SetPreferredAppMode with ForceDark 2 and ForceLight 3
+    // ordinal 135 is AllowDarkModeForApp on 1809 and SetPreferredAppMode from 1903 on, with ForceDark 2 and ForceLight 3
     static const FARPROC app_mode = UxthemeOrdinal(135);
     static const auto refresh_policy = reinterpret_cast<void(WINAPI*)()>(UxthemeOrdinal(104));
     static const auto flush_menus = reinterpret_cast<void(WINAPI*)()>(UxthemeOrdinal(136));
@@ -74,7 +71,6 @@ void SetAppDark(bool dark)
 
 bool SystemPrefersDark()
 {
-    // missing values = light
     DWORD value = 1;
     return ReadRegistryDword(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", &value) == ERROR_SUCCESS && value == 0;
 }
