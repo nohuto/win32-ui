@@ -99,4 +99,29 @@ bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
     return blank && ImageList_Add(list, blank.get(), nullptr) >= 0;
 }
 
+UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(int index)>& load)
+{
+    UniqueImageList images(ImageList_Create(size, size, ILC_COLOR32, count, 0));
+    if (!images)
+    {
+        return images;
+    }
+    ImageList_SetBkColor(images.get(), CLR_NONE);
+    for (int index = 0; index < count; ++index)
+    {
+        HICON icon = load(index);
+        const bool added = ImageListAddOrBlank(images.get(), icon, size);
+        if (icon)
+        {
+            DestroyIcon(icon);
+        }
+        // a short list would shift the icons of later cells
+        if (!added)
+        {
+            return {};
+        }
+    }
+    return images;
+}
+
 }

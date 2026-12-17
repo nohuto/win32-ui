@@ -82,7 +82,7 @@ struct ListState
     HTHEME header_theme = nullptr;
     TypedText typed;
     HWND grid_button = nullptr;
-    HIMAGELIST grid_images = nullptr;
+    UniqueImageList grid_images;
     std::vector<int> grid_edges;
     bool grid_rows = false;
     HWND tip = nullptr;
@@ -717,31 +717,14 @@ void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)
 void LoadGridIcon(HWND list, ListState* state)
 {
     const UINT dpi = WindowDpi(list);
-    const int size = Scale(kGridGlyphSize, dpi);
-    HIMAGELIST images = ImageList_Create(size, size, ILC_COLOR32, 1, 1);
+    const int id = g_grid_icons[ThemeLightGlyphs() ? 1 : 0];
+    UniqueImageList images = CreateIconStrip(Scale(kGridGlyphSize, dpi), 1, [&](int) { return id ? LoadIconResource(id, dpi) : nullptr; });
     if (!images)
     {
         return;
     }
-    ImageList_SetBkColor(images, CLR_NONE);
-    const int id = g_grid_icons[ThemeLightGlyphs() ? 1 : 0];
-    HICON icon = id ? LoadIconResource(id, dpi) : nullptr;
-    const bool added = ImageListAddOrBlank(images, icon, size);
-    if (icon)
-    {
-        DestroyIcon(icon);
-    }
-    if (!added)
-    {
-        ImageList_Destroy(images);
-        return;
-    }
-    SendMessageW(state->grid_button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images));
-    if (state->grid_images)
-    {
-        ImageList_Destroy(state->grid_images);
-    }
-    state->grid_images = images;
+    SendMessageW(state->grid_button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
+    state->grid_images = std::move(images);
 }
 
 void LayoutGridButton(HWND list, const ListState* state)
@@ -817,10 +800,10 @@ LRESULT PaintGridButton(HWND list, const ListState* state, NMTBCUSTOMDRAW* draw)
         {
             int width = 0;
             int height = 0;
-            if (state->grid_images && ImageList_GetIconSize(state->grid_images, &width, &height))
+            if (state->grid_images && ImageList_GetIconSize(state->grid_images.get(), &width, &height))
             {
                 const RECT& rect = draw->nmcd.rc;
-                ImageList_Draw(state->grid_images, 0, draw->nmcd.hdc, rect.left + (rect.right - rect.left - width) / 2, rect.top + (rect.bottom - rect.top - height) / 2, ILD_TRANSPARENT);
+                ImageList_Draw(state->grid_images.get(), 0, draw->nmcd.hdc, rect.left + (rect.right - rect.left - width) / 2, rect.top + (rect.bottom - rect.top - height) / 2, ILD_TRANSPARENT);
             }
             return CDRF_SKIPDEFAULT;
         }
@@ -1382,10 +1365,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         {
             DestroyWindow(state->grid_button);
         }
-        if (state->grid_images)
-        {
-            ImageList_Destroy(state->grid_images);
-        }
+        state->grid_images.reset();
         if (state->tip && IsWindow(state->tip))
         {
             DestroyWindow(state->tip);

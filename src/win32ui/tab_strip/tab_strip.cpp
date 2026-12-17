@@ -22,6 +22,7 @@
 #include <cwchar>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace win32ui
@@ -51,7 +52,7 @@ struct TabState
     int fit_height = 0;
     int row_height = 0;
     // blank item image that widens only tabs with an x
-    HIMAGELIST close_room = nullptr;
+    UniqueImageList close_room;
     int close_room_width = 0;
     HWND tip = nullptr;
     int tip_tools = 0;
@@ -161,21 +162,13 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
     const int width = std::max(1, Scale(kCloseDip + 2 * kCloseGapDip, dpi) - 2 * Scale(kPadXDip, dpi));
     if (!state->close_room || state->close_room_width != width)
     {
-        HIMAGELIST images = ImageList_Create(width, 1, ILC_COLOR32, 1, 0);
-        if (!images || !ImageList_SetImageCount(images, 1))
+        UniqueImageList images(ImageList_Create(width, 1, ILC_COLOR32, 1, 0));
+        if (!images || !ImageList_SetImageCount(images.get(), 1))
         {
-            if (images)
-            {
-                ImageList_Destroy(images);
-            }
             return;
         }
-        TabCtrl_SetImageList(strip, images);
-        if (state->close_room)
-        {
-            ImageList_Destroy(state->close_room);
-        }
-        state->close_room = images;
+        TabCtrl_SetImageList(strip, images.get());
+        state->close_room = std::move(images);
         state->close_room_width = width;
     }
     const int count = TabCtrl_GetItemCount(strip);
@@ -899,11 +892,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         {
             *state->accessible_link = nullptr;
         }
-        if (state->close_room)
-        {
-            TabCtrl_SetImageList(strip, nullptr);
-            ImageList_Destroy(state->close_room);
-        }
+        TabCtrl_SetImageList(strip, nullptr);
         RemoveWindowSubclass(strip, TabProc, kTabSubclassId);
         delete state;
         break;

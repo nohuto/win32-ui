@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 namespace win32ui
 {
@@ -30,7 +31,7 @@ struct ToolbarState
 {
     const ToolbarHooks* hooks = nullptr;
     std::vector<int> commands;
-    HIMAGELIST images = nullptr;
+    UniqueImageList images;
     DWORD_PTR hover_item = static_cast<DWORD_PTR>(-1);
     std::wstring tip;
 };
@@ -80,26 +81,12 @@ bool LoadIcons(HWND toolbar, ToolbarState* state)
 {
     const UINT dpi = WindowDpi(toolbar);
     const int size = Scale(kIconDip, dpi);
-    HIMAGELIST images = ImageList_Create(size, size, ILC_COLOR32, static_cast<int>(state->commands.size()), 0);
+    UniqueImageList images = CreateIconStrip(size, static_cast<int>(state->commands.size()), [&](int index) {
+        return state->hooks && state->hooks->icon ? state->hooks->icon(state->hooks->context, state->commands[index], dpi) : nullptr;
+    });
     if (!images)
     {
         return false;
-    }
-    ImageList_SetBkColor(images, CLR_NONE);
-    for (const int command : state->commands)
-    {
-        HICON icon = state->hooks && state->hooks->icon ? state->hooks->icon(state->hooks->context, command, dpi) : nullptr;
-        const bool added = ImageListAddOrBlank(images, icon, size);
-        if (icon)
-        {
-            DestroyIcon(icon);
-        }
-        // a short list would shift the icons of later buttons
-        if (!added)
-        {
-            ImageList_Destroy(images);
-            return false;
-        }
     }
     // dropdown arrows make these messages add 6 px after DPI changes, temporarily remove them
     const LRESULT extended = SendMessageW(toolbar, TB_GETEXTENDEDSTYLE, 0, 0);
@@ -108,13 +95,9 @@ bool LoadIcons(HWND toolbar, ToolbarState* state)
     SendMessageW(toolbar, TB_SETBITMAPSIZE, 0, MAKELPARAM(size, size));
     const int button = size + Scale(kButtonMarginDip, dpi);
     SendMessageW(toolbar, TB_SETBUTTONSIZE, 0, MAKELPARAM(button, button));
-    SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images));
+    SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
     SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended);
-    if (state->images)
-    {
-        ImageList_Destroy(state->images);
-    }
-    state->images = images;
+    state->images = std::move(images);
     return true;
 }
 
@@ -256,10 +239,6 @@ LRESULT CALLBACK ToolbarProc(HWND toolbar, UINT message, WPARAM wparam, LPARAM l
         SendMessageW(toolbar, TB_SETHOTITEM, static_cast<WPARAM>(-1), 0);
         break;
     case WM_NCDESTROY:
-        if (state->images)
-        {
-            ImageList_Destroy(state->images);
-        }
         std::erase(g_toolbars, toolbar);
         RemoveWindowSubclass(toolbar, ToolbarProc, kToolbarSubclassId);
         delete state;

@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <commctrl.h>
 #include <objbase.h>
 
 #include <utility>
@@ -245,6 +246,15 @@ using UniqueCom = UniqueResource<ComTraits<T>>;
 
 template <typename T, typename Closer>
 using UniqueNullable = UniqueResource<NullableTraits<T, Closer>>;
+
+struct ImageListCloser
+{
+    void operator()(HIMAGELIST images) const noexcept
+    {
+        ImageList_Destroy(images);
+    }
+};
+using UniqueImageList = UniqueNullable<HIMAGELIST, ImageListCloser>;
 
 // call CoUninitialize only after successful CoInitializeEx, S_FALSE is success
 class ComInit
