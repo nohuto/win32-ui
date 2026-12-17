@@ -10,6 +10,7 @@
 #include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/list_view/list_view.h"
+#include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/menu/popup_menu.h"
 #include "win32ui/text/text.h"
 #include "win32ui/theme/theme.h"

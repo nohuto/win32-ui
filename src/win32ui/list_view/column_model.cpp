@@ -4,6 +4,7 @@
 #include "win32ui/list_view/column_model_internal.h"
 
 #include <algorithm>
+#include <climits>
 #include <cwchar>
 
 namespace win32ui
@@ -27,7 +28,11 @@ LRESULT ColumnModel::Native(HWND list, UINT message, WPARAM wparam, LPARAM lpara
     const Pending outer = pending_;
     pending_ = {message, wparam, lparam};
     const LRESULT result = SendMessageW(list, message, wparam, lparam);
-    pending_ = outer;
+    // a notification can destroy the list and this model with it
+    if (IsWindow(list))
+    {
+        pending_ = outer;
+    }
     return result;
 }
 
@@ -104,7 +109,6 @@ void ColumnModel::Load(HWND list)
         }
     }
     Rebuild();
-    // columns hidden at width 0 before the list was attached
     for (int subitem = count - 1; subitem > 0; --subitem)
     {
         if (columns_[static_cast<size_t>(subitem)].width == 0)
@@ -133,7 +137,6 @@ int ColumnModel::Position(int subitem) const
     return positions_[static_cast<size_t>(subitem)];
 }
 
-// a divider dragged to 0 hides the column, the first column gets a width back
 void ColumnModel::Reconcile(HWND list, int first_width)
 {
     for (int subitem = Count() - 1; subitem >= 0; --subitem)
@@ -145,7 +148,7 @@ void ColumnModel::Reconcile(HWND list, int first_width)
         }
         if (subitem == 0)
         {
-            Native(list, LVM_SETCOLUMNWIDTH, 0, MAKELPARAM(std::max(first_width, 1), 0));
+            Native(list, LVM_SETCOLUMNWIDTH, 0, MAKELPARAM(std::clamp(first_width, 1, SHRT_MAX), 0));
         }
         else
         {
@@ -190,15 +193,7 @@ void ColumnModel::RecordSort(int subitem, int bits)
 // user drags reorder native columns, hidden ones keep their place between them
 void ColumnModel::SyncOrder(HWND list)
 {
-    std::vector<int> shown;
-    for (const int subitem : order_)
-    {
-        if (columns_[static_cast<size_t>(subitem)].shown)
-        {
-            shown.push_back(subitem);
-        }
-    }
-    std::vector<int> native(shown.size());
+    std::vector<int> native(subitems_.size());
     if (native.empty() || !Native(list, LVM_GETCOLUMNORDERARRAY, native.size(), reinterpret_cast<LPARAM>(native.data())))
     {
         return;
@@ -229,12 +224,12 @@ void ColumnModel::ApplyOrder(HWND list)
     }
 }
 
-void ColumnModel::Hide(HWND list, int subitem)
+bool ColumnModel::Hide(HWND list, int subitem)
 {
     Column& column = columns_[static_cast<size_t>(subitem)];
     if (!column.shown)
     {
-        return;
+        return true;
     }
     SyncOrder(list);
     const int position = Position(subitem);
@@ -280,18 +275,23 @@ void ColumnModel::Hide(HWND list, int subitem)
             }
         }
     }
-    Native(list, LVM_DELETECOLUMN, static_cast<WPARAM>(position), 0);
+    if (!Native(list, LVM_DELETECOLUMN, static_cast<WPARAM>(position), 0))
+    {
+        column.texts.clear();
+        return false;
+    }
     column.shown = false;
     Rebuild();
     ApplyOrder(list);
+    return true;
 }
 
-void ColumnModel::Show(HWND list, int subitem, int width)
+bool ColumnModel::Show(HWND list, int subitem, int width)
 {
     Column& column = columns_[static_cast<size_t>(subitem)];
     if (column.shown)
     {
-        return;
+        return true;
     }
     SyncOrder(list);
     const int position = InsertPosition(subitem);
@@ -303,7 +303,7 @@ void ColumnModel::Show(HWND list, int subitem, int width)
     item.iSubItem = subitem;
     if (Native(list, LVM_INSERTCOLUMNW, static_cast<WPARAM>(position), reinterpret_cast<LPARAM>(&item)) < 0)
     {
-        return;
+        return false;
     }
     column.shown = true;
     Rebuild();
@@ -340,6 +340,7 @@ void ColumnModel::Show(HWND list, int subitem, int width)
         Native(list, LVM_SETCOLUMNWIDTH, static_cast<WPARAM>(position), width);
     }
     ApplyOrder(list);
+    return true;
 }
 
 bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* result)
@@ -349,13 +350,13 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
     const int row = item->iItem;
     if (set)
     {
-        // native list refuses a row it doesnt have
-        if (row < 0 || row >= static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0)))
+        // owner data lists keep no text, like the native list
+        if (row < 0 || row >= static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0)) || OwnerData(list))
         {
             *result = FALSE;
             return true;
         }
-        if ((message == LVM_SETITEMW && !(item->mask & LVIF_TEXT)) || OwnerData(list))
+        if (message == LVM_SETITEMW && !(item->mask & LVIF_TEXT))
         {
             *result = TRUE;
             return true;
@@ -371,6 +372,22 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
             column.texts[id] = item->pszText ? item->pszText : L"";
         }
         *result = TRUE;
+        return true;
+    }
+    // the list checks the row and fills its other fields, the hidden column adds only its text
+    LVITEMW row_only = {};
+    LVITEMW* fields = message == LVM_GETITEMW ? item : &row_only;
+    const UINT asked_mask = fields->mask;
+    const int asked_subitem = fields->iSubItem;
+    fields->mask &= ~static_cast<UINT>(LVIF_TEXT | LVIF_IMAGE);
+    fields->iItem = row;
+    fields->iSubItem = 0;
+    const LRESULT valid = Direct(list, LVM_GETITEMW, 0, reinterpret_cast<LPARAM>(fields));
+    fields->mask = asked_mask;
+    fields->iSubItem = asked_subitem;
+    if (!valid || !IsWindow(list))
+    {
+        *result = FALSE;
         return true;
     }
     if (message == LVM_GETITEMW && !(item->mask & LVIF_TEXT))
@@ -397,7 +414,6 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
     }
     else
     {
-        // owner data cells and cells without text of their own come from the parent, in subitem numbers
         NMLVDISPINFOW info = {};
         info.hdr.hwndFrom = list;
         info.hdr.idFrom = static_cast<UINT_PTR>(GetDlgCtrlID(list));
@@ -530,17 +546,12 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             Column& column = columns_[static_cast<size_t>(index)];
             if (width == 0)
             {
-                if (index != 0)
-                {
-                    Hide(list, index);
-                }
-                *result = TRUE;
+                *result = index == 0 || Hide(list, index);
                 return true;
             }
             if (!column.shown)
             {
-                Show(list, index, width);
-                *result = TRUE;
+                *result = Show(list, index, width);
                 return true;
             }
             *result = Native(list, message, static_cast<WPARAM>(Position(index)), lparam);
@@ -575,7 +586,6 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                 }
                 if (column.shown)
                 {
-                    // width 0 hides the column, first column ignores it
                     LVCOLUMNW native = *item;
                     native.mask &= ~static_cast<UINT>(LVCF_ORDER);
                     if ((native.mask & LVCF_WIDTH) && native.cx == 0)
@@ -583,18 +593,14 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                         native.mask &= ~static_cast<UINT>(LVCF_WIDTH);
                     }
                     *result = Native(list, message, static_cast<WPARAM>(Position(index)), reinterpret_cast<LPARAM>(&native));
-                    if (hide)
+                    if (hide && !Hide(list, index))
                     {
-                        Hide(list, index);
+                        *result = FALSE;
                     }
                 }
                 else
                 {
-                    if (show)
-                    {
-                        Show(list, index, item->cx);
-                    }
-                    *result = TRUE;
+                    *result = !show || Show(list, index, item->cx);
                 }
                 if (item->mask & LVCF_ORDER)
                 {
@@ -744,7 +750,7 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
     }
 }
 
-int* ColumnModel::NotifySubitem(NMHDR* header) const
+int* ColumnModel::NotifySubitem(NMHDR* header)
 {
     switch (header->code)
     {

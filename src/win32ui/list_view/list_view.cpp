@@ -19,6 +19,10 @@
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
 
+#include <uxtheme.h>
+#include <vsstyle.h>
+#include <windowsx.h>
+
 #include <algorithm>
 #include <atomic>
 #include <climits>
@@ -26,10 +30,6 @@
 #include <memory>
 #include <mutex>
 #include <utility>
-
-#include <uxtheme.h>
-#include <vsstyle.h>
-#include <windowsx.h>
 
 namespace win32ui
 {
@@ -41,6 +41,8 @@ constexpr UINT_PTR kListSubclassId = 1;
 constexpr UINT_PTR kParentSubclassId = 0x4C56;
 constexpr int kHeaderTextPadding = 8;
 constexpr int kDefaultWidthDip = 100;
+// LVM_SETCOLUMNWIDTH carries the width as a signed 16 bit half of lparam
+constexpr int kMaxColumnWidth = SHRT_MAX;
 constexpr int kMenuFitColumn = 1;
 constexpr int kMenuFitAll = 2;
 constexpr int kMenuReset = 3;
@@ -66,7 +68,6 @@ struct ListState
     bool dialog_keys = false;
     std::vector<ListColumn> columns;
     std::vector<int> shown_dip;
-    // column pixel widths belong to this DPI
     UINT dpi = 0;
     // origin width per column and the width the last DPI change set, a round trip restores the origin
     struct DpiWidth
@@ -99,6 +100,7 @@ std::atomic_bool g_grid_lines{false};
 std::mutex g_lists_lock;
 std::vector<HWND> g_lists;
 const UINT g_grid_message = RegisterWindowMessageW(L"win32ui.ListGridLines");
+const UINT g_copy_message = RegisterWindowMessageW(L"win32ui.ListCopyRows");
 int g_grid_icons[2] = {};
 void (*g_grid_changed)(void* context, bool shown) = nullptr;
 void* g_grid_changed_context = nullptr;
@@ -147,18 +149,15 @@ ListState* StateOf(HWND list)
             return entry.state;
         }
     }
-    // list is attached on its own thread, only a list of another thread can be missing here
     DWORD_PTR data = 0;
     return list && GetWindowThreadProcessId(list, nullptr) != GetCurrentThreadId() && GetWindowSubclass(list, ListProc, kListSubclassId, &data) ? reinterpret_cast<ListState*>(data) : nullptr;
 }
 
-// callbacks and notifications run app code that can destroy the list
 bool Alive(HWND list, const ListState* state)
 {
     return state ? StateOf(list) == state : IsWindow(list) != FALSE;
 }
 
-// batched width changes paint once at the end, from the leftmost changed column
 class PaintBatch
 {
   public:
@@ -196,6 +195,8 @@ class PaintBatch
     }
     PaintBatch(const PaintBatch&) = delete;
     PaintBatch& operator=(const PaintBatch&) = delete;
+    PaintBatch(PaintBatch&&) = delete;
+    PaintBatch& operator=(PaintBatch&&) = delete;
 
   private:
     HWND list_;
@@ -204,10 +205,8 @@ class PaintBatch
 
 struct ListColors
 {
-    // under headers and lists without a background override
     COLORREF panel = CLR_NONE;
     COLORREF text = CLR_NONE;
-    // sort arrow when visual styles provide none
     COLORREF muted = CLR_NONE;
     COLORREF hover = CLR_NONE;
     COLORREF pressed = CLR_NONE;
@@ -242,7 +241,6 @@ UINT ColumnsResizedMessage()
     return message;
 }
 
-// columns in subitem numbers, hidden ones included
 int ColumnCount(HWND list)
 {
     if (const ListState* state = StateOf(list))
@@ -268,14 +266,6 @@ std::wstring ColumnTitle(HWND list, int subitem)
     return text;
 }
 
-// header positions to subitems, the same while no column is hidden
-int HeaderSubitem(HWND list, int position)
-{
-    const ListState* state = StateOf(list);
-    return state ? state->model.Subitem(position) : position;
-}
-
-// scales the shown pixels, apps also size columns by hand
 void FollowDpi(HWND list, ListState* state)
 {
     const UINT dpi = WindowDpi(list);
@@ -299,7 +289,7 @@ void FollowDpi(HWND list, ListState* state)
         {
             tracked = {width, old_dpi, 0};
         }
-        ListView_SetColumnWidth(list, column, std::max(1, MulDiv(tracked.origin, static_cast<int>(dpi), static_cast<int>(tracked.origin_dpi))));
+        ListView_SetColumnWidth(list, column, std::clamp(MulDiv(tracked.origin, static_cast<int>(dpi), static_cast<int>(tracked.origin_dpi)), 1, kMaxColumnWidth));
         tracked.set = ListView_GetColumnWidth(list, column);
     }
 }
@@ -389,12 +379,10 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
         {
             continue;
         }
-        wchar_t text[256] = {};
         HDITEMW item = {};
-        item.mask = HDI_TEXT | HDI_FORMAT;
-        item.pszText = text;
-        item.cchTextMax = static_cast<int>(std::size(text));
+        item.mask = HDI_FORMAT;
         Header_GetItem(header, index, &item);
+        const std::wstring title = state->model.Title(state->model.Subitem(index));
         const bool sorted_up = (item.fmt & HDF_SORTUP) != 0;
         const bool sorted_down = (item.fmt & HDF_SORTDOWN) != 0;
 
@@ -405,7 +393,7 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
         RECT text_rect = rect;
         text_rect.left += Scale(kHeaderTextPadding, dpi);
         text_rect.right -= Scale(kHeaderTextPadding, dpi);
-        UINT format = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+        UINT format = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
         if (item.fmt & HDF_RIGHT)
         {
             format |= DT_RIGHT;
@@ -416,7 +404,7 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
         }
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, colors.text);
-        DrawTextW(hdc, text, -1, &text_rect, format);
+        DrawTextW(hdc, title.c_str(), static_cast<int>(title.size()), &text_rect, format);
 
         if (themed_arrow && (sorted_up || sorted_down))
         {
@@ -427,7 +415,6 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
         }
         else if (sorted_up || sorted_down)
         {
-            // classic mode has no visual style to draw it
             const int mid = (rect.left + rect.right - 1) / 2;
             const int near_edge = rect.top + Scale(1, dpi);
             const int far_edge = rect.top + Scale(4, dpi);
@@ -447,6 +434,22 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
     }
 }
 
+void ResetListColumns(HWND list)
+{
+    ListState* state = StateOf(list);
+    if (!state || state->columns.empty())
+    {
+        return;
+    }
+    std::vector<ListColumn> columns = state->columns;
+    for (ListColumn& column : columns)
+    {
+        column.width_dip = column.default_width_dip;
+        column.visible = true;
+    }
+    SetListColumns(list, columns);
+}
+
 void ShowColumnMenu(HWND list, ListState* state, POINT screen)
 {
     HWND header = ListView_GetHeader(list);
@@ -460,7 +463,7 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
     ScreenToClient(header, &client);
     HDHITTESTINFO hit = {};
     hit.pt = client;
-    int column = HeaderSubitem(list, static_cast<int>(SendMessageW(header, HDM_HITTEST, 0, reinterpret_cast<LPARAM>(&hit))));
+    int column = ColumnSubItem(list, static_cast<int>(SendMessageW(header, HDM_HITTEST, 0, reinterpret_cast<LPARAM>(&hit))));
     // unavailable columns must not be fitted open through their dividers
     if (column >= 0 && static_cast<size_t>(column) < state->columns.size() && !state->columns[static_cast<size_t>(column)].available)
     {
@@ -485,7 +488,6 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
             continue;
         }
         const UINT checked = ListView_GetColumnWidth(list, index) > 0 ? MF_CHECKED : 0;
-        // first column holds the item text and state
         const UINT fixed = index == 0 ? MF_GRAYED : 0;
         AppendMenuW(menu, MF_STRING | checked | fixed, static_cast<UINT_PTR>(kMenuColumnBase + index), MenuName(ColumnTitle(list, index)).c_str());
     }
@@ -517,7 +519,7 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
     {
         const int index = chosen - kMenuColumnBase;
         const bool shown = ListView_GetColumnWidth(list, index) > 0;
-        ListView_SetColumnWidth(list, index, shown ? 0 : std::max(1, Scale(state->shown_dip[static_cast<size_t>(index)], WindowDpi(list))));
+        ListView_SetColumnWidth(list, index, shown ? 0 : std::clamp(Scale(state->shown_dip[static_cast<size_t>(index)], WindowDpi(list)), 1, kMaxColumnWidth));
     }
     else
     {
@@ -564,7 +566,6 @@ void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vect
     }
 }
 
-// widest cell text across all rows and visible rows, in list font pixels
 std::pair<int, int> CellTextWidths(HWND list, int column)
 {
     const ListState* state = StateOf(list);
@@ -617,7 +618,6 @@ void SelectOnly(HWND list, int row, bool ensure_visible)
     }
 }
 
-// false for non search characters, spaces only extend existing typed text
 bool TypeToSelect(HWND list, ListState* state, wchar_t character)
 {
     if (!state->typed.Feed(character))
@@ -658,6 +658,11 @@ bool TypeToSelect(HWND list, ListState* state, wchar_t character)
     const int row = match >= 0 ? match : nearest >= 0 ? nearest
                                                       : count - 1;
     SelectOnly(list, row, true);
+    // a slow scan or selection handler must not use up the time of a key already queued
+    if (Alive(list, state))
+    {
+        state->typed.at = GetTickCount64();
+    }
     return true;
 }
 
@@ -1025,7 +1030,6 @@ LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lpa
         InvalidateRect(header, nullptr, TRUE);
         break;
     case WM_SIZE:
-        // font or DPI changes can change header height
         LayoutGridButton(GetParent(header), state);
         break;
     case WM_NCDESTROY:
@@ -1059,7 +1063,7 @@ LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM wparam, LPARAM lpa
         ListState* state = StateOf(header->hwndFrom);
         if (state && state->model.AnyHidden() && !state->model.IsRawNotify(header))
         {
-            if (int* field = state->model.NotifySubitem(header))
+            if (int* field = ColumnModel::NotifySubitem(header))
             {
                 const int position = *field;
                 *field = state->model.Subitem(position);
@@ -1096,6 +1100,11 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     {
         RefreshGridLines(list, state);
         return 0;
+    }
+    if (message == g_copy_message && message != 0)
+    {
+        *reinterpret_cast<std::wstring*>(lparam) = SelectedRowsText(list);
+        return TRUE;
     }
     if (LRESULT translated = 0; state->model.Translate(list, message, wparam, lparam, &translated))
     {
@@ -1195,6 +1204,10 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
                 {
                     // replace native fitting, which measures only visible rows in owner data lists
                     FitListColumn(list, column);
+                    if (!Alive(list, state))
+                    {
+                        return 0;
+                    }
                 }
             }
             // header applies width after HDN_ENDTRACK
@@ -1254,7 +1267,8 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             return result;
         }
         break;
-    case 0x02E2: // WM_DPICHANGED_BEFOREPARENT, not in the targeted SDK
+    // WM_DPICHANGED_BEFOREPARENT, the 0x0600 target leaves it out of the SDK headers
+    case 0x02E2:
         RememberWidths(list, state);
         break;
     case WM_SETFOCUS:
@@ -1408,7 +1422,8 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
 
 int ColumnSubItem(HWND list, int position)
 {
-    return HeaderSubitem(list, position);
+    const ListState* state = StateOf(list);
+    return state ? state->model.Subitem(position) : position;
 }
 
 void RecordListSort(HWND list, int subitem, int bits)
@@ -1520,6 +1535,11 @@ LRESULT DrawListGrid(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
 {
     ListState* state = StateOf(list);
     if (!state || !g_grid_lines || !draw)
+    {
+        return result;
+    }
+    // group view sends each group header through the list stages too, the grid follows the rows
+    if (state->grid_rows && draw->dwItemType == LVCDI_GROUP)
     {
         return result;
     }
@@ -1692,22 +1712,6 @@ std::vector<ListColumn> ListColumns(HWND list)
     return columns;
 }
 
-void ResetListColumns(HWND list)
-{
-    ListState* state = StateOf(list);
-    if (!state || state->columns.empty())
-    {
-        return;
-    }
-    std::vector<ListColumn> columns = state->columns;
-    for (ListColumn& column : columns)
-    {
-        column.width_dip = column.default_width_dip;
-        column.visible = true;
-    }
-    SetListColumns(list, columns);
-}
-
 int FitListColumn(HWND list, int column)
 {
     if (const ListState* state = StateOf(list); state && column >= 0 && static_cast<size_t>(column) < state->columns.size() && !state->columns[static_cast<size_t>(column)].available)
@@ -1725,6 +1729,7 @@ int FitListColumn(HWND list, int column)
         width = std::max(width, width - shown + all);
     }
     width = std::max(width, ListView_GetStringWidth(list, title.c_str()) + Scale(16, WindowDpi(list)));
+    width = std::min(width, kMaxColumnWidth);
     ListView_SetColumnWidth(list, column, width);
     return width;
 }
@@ -1744,6 +1749,15 @@ std::wstring ListCellText(HWND list, int row, int subitem)
 
 std::wstring SelectedRowsText(HWND list)
 {
+    if (list && GetWindowThreadProcessId(list, nullptr) != GetCurrentThreadId())
+    {
+        // hooks and the column model belong to the list thread, a list without the subclass answers 0
+        std::wstring text;
+        if (SendMessageW(list, g_copy_message, 0, reinterpret_cast<LPARAM>(&text)))
+        {
+            return text;
+        }
+    }
     const int count = list ? ColumnCount(list) : 0;
     std::vector<int> order(static_cast<size_t>(std::max(count, 0)));
     if (count <= 0 || !ListView_GetColumnOrderArray(list, count, order.data()))
@@ -1853,7 +1867,7 @@ void DrawCellTextMatch(HDC dc, const RECT& rect, std::wstring_view text, int sta
     {
         return;
     }
-    // cut text ends in "...", the match counts as far as the characters before it
+    // cut text ends in an ellipsis, the match counts only up to the characters before it
     int visible = total;
     if (full.cx > available)
     {
@@ -1909,7 +1923,15 @@ void ApplyListSelection(HWND list, const ListSelection& selection)
     }
     const int count = ListView_GetItemCount(list);
     const auto in_range = [count](int row) { return row >= 0 && row < count; };
-    const bool all = count > 0 && (selection.all || std::count_if(selection.rows.begin(), selection.rows.end(), in_range) == count);
+    bool all = count > 0 && selection.all;
+    if (!all && count > 0 && selection.rows.size() >= static_cast<size_t>(count))
+    {
+        // a repeated row must not stand in for a missing one
+        std::vector<int> rows = selection.rows;
+        std::sort(rows.begin(), rows.end());
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+        all = std::count_if(rows.begin(), rows.end(), in_range) == count;
+    }
     // no WM_SETREDRAW, it saves nothing here and a scope would undo a redraw off of the caller
     ListView_SetItemState(list, -1, all ? LVIS_SELECTED : 0, LVIS_SELECTED | LVIS_FOCUSED);
     for (size_t index = 0; !all && index < selection.rows.size(); ++index)

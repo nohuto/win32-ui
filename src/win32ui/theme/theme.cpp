@@ -11,6 +11,7 @@
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/list_view/list_view.h"
+#include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/status_bar/status_bar.h"
 #include "win32ui/tab_strip/tab_strip.h"
 #include "win32ui/text/text_internal.h"

@@ -20,7 +20,7 @@ class ColumnModel
     void Load(HWND list);
     bool TakeNative(UINT message, WPARAM wparam, LPARAM lparam);
     bool Translate(HWND list, UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result);
-    int* NotifySubitem(NMHDR* header) const;
+    static int* NotifySubitem(NMHDR* header);
     bool IsRawNotify(const NMHDR* header) const;
     void Reconcile(HWND list, int first_width);
 
@@ -32,7 +32,6 @@ class ColumnModel
     void RecordSort(int subitem, int bits);
     // below every subclass, SendMessage from another thread
     LRESULT Direct(HWND list, UINT message, WPARAM wparam, LPARAM lparam) const;
-    // false on another thread, where Direct sends
     bool Local() const;
 
   private:
@@ -58,8 +57,8 @@ class ColumnModel
     int InsertPosition(int subitem) const;
     void SyncOrder(HWND list);
     void ApplyOrder(HWND list);
-    void Hide(HWND list, int subitem);
-    void Show(HWND list, int subitem, int width);
+    bool Hide(HWND list, int subitem);
+    bool Show(HWND list, int subitem, int width);
     bool HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* result);
 
     std::vector<Column> columns_;

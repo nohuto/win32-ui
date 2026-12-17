@@ -7,6 +7,7 @@
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_window.h"
 #include "win32ui/dialog/message_dialog_internal.h"
+#include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/list_view/sort.h"
 #include "win32ui/menu/popup_menu.h"
 #include "win32ui/system/strings.h"

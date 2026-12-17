@@ -37,7 +37,6 @@ struct ListColumn
 };
 
 bool AttachListView(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 0);
-bool AttachDialogListView(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 0);
 void RefreshListView(HWND list);
 
 void ShowListGridButton(HWND list);
@@ -54,7 +53,6 @@ std::vector<ListColumn> ListColumns(HWND list);
 int FitListColumn(HWND list, int column);
 bool ListColumnRect(HWND list, int subitem, RECT* rect);
 
-std::wstring ListCellText(HWND list, int row, int subitem);
 std::wstring SelectedRowsText(HWND list);
 std::vector<int> SelectedListItems(HWND list);
 void SetListRows(HWND list, const TextRows& rows);
