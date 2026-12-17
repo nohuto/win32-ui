@@ -95,7 +95,10 @@ void FilterComboItems(HWND combo, std::span<const std::wstring> labels, int kept
             continue;
         }
         const int index = static_cast<int>(SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(labels[i].c_str())));
-        SendMessageW(combo, CB_SETITEMDATA, static_cast<WPARAM>(index), static_cast<LPARAM>(i));
+        if (index >= 0)
+        {
+            SendMessageW(combo, CB_SETITEMDATA, static_cast<WPARAM>(index), static_cast<LPARAM>(i));
+        }
     }
     if (filtering)
     {

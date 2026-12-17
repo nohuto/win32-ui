@@ -32,12 +32,10 @@ struct LocaleCloser
     }
 };
 
-// wcstod rounds past 2^53, integers within 64 bits also keep their exact value
 struct CellNumber
 {
     double value = 0;
     bool exact = false;
-    bool negative = false;
     unsigned long long magnitude = 0;
 };
 
@@ -80,51 +78,40 @@ bool ReadCellNumber(std::wstring_view text, CellNumber* number)
     const wchar_t* digits = terminated[0] == L'-' ? terminated + 1 : terminated;
     const bool hex = digits[0] == L'0' && (digits[1] == L'x' || digits[1] == L'X');
     wchar_t* integer_end = nullptr;
+    const int saved_errno = errno;
     errno = 0;
     number->magnitude = _wcstoui64_l(digits, &integer_end, hex ? 16 : 10, c_locale.get());
-    number->exact = integer_end == end && errno != ERANGE;
-    number->negative = digits != terminated && number->magnitude != 0;
+    // negative magnitudes past 2^63 leave int64 and fall back to the double
+    number->exact = integer_end == end && errno != ERANGE && (digits == terminated || number->magnitude <= 0x8000000000000000ull);
+    errno = saved_errno;
     return true;
 }
 
-int CompareSigned(bool left_negative, unsigned long long left, bool right_negative, unsigned long long right)
-{
-    if (left_negative != right_negative)
-    {
-        return left_negative ? -1 : 1;
-    }
-    const int order = (left > right) - (left < right);
-    return left_negative ? -order : order;
-}
-
-// a double that ties with an integer is a whole number, at most 2^64 from zero
-int CompareWhole(const CellNumber& exact, double value)
-{
-    const double magnitude = value < 0 ? -value : value;
-    if (magnitude >= 0x1p64)
-    {
-        return value < 0 ? 1 : -1;
-    }
-    const auto whole = static_cast<unsigned long long>(magnitude);
-    return CompareSigned(exact.negative, exact.magnitude, value < 0 && whole != 0, whole);
-}
-
-// rounding keeps the order of different doubles, ties need the exact integers
+// wcstod rounds past 2^53, different doubles keep their order, ties need the exact integers
 int CompareNumbers(const CellNumber& left, const CellNumber& right)
 {
     if (left.value != right.value)
     {
         return left.value < right.value ? -1 : 1;
     }
-    if (left.exact && right.exact)
+    if (!left.exact && !right.exact)
     {
-        return CompareSigned(left.negative, left.magnitude, right.negative, right.magnitude);
+        return 0;
     }
-    if (left.exact)
+    // tied doubles share the sign and are whole numbers, 2^64 is past every exact magnitude
+    const double tied = left.value < 0 ? -left.value : left.value;
+    int order = 0;
+    if (tied >= 0x1p64 && left.exact != right.exact)
     {
-        return CompareWhole(left, right.value);
+        order = left.exact ? -1 : 1;
     }
-    return right.exact ? -CompareWhole(right, left.value) : 0;
+    else
+    {
+        const unsigned long long left_magnitude = left.exact ? left.magnitude : static_cast<unsigned long long>(tied);
+        const unsigned long long right_magnitude = right.exact ? right.magnitude : static_cast<unsigned long long>(tied);
+        order = (left_magnitude > right_magnitude) - (left_magnitude < right_magnitude);
+    }
+    return left.value < 0 ? -order : order;
 }
 
 struct SortContext
@@ -207,7 +194,6 @@ bool SortListViewItems(HWND list, int column, bool toggle, int* sort_column, boo
     {
         return false;
     }
-    // the caller keeps its keys when the list does not sort
     int sorted_column = *sort_column;
     bool sorted_ascending = *ascending;
     SortKeys sorted_earlier = earlier ? *earlier : SortKeys();

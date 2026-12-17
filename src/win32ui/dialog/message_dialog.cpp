@@ -6,6 +6,7 @@
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window.h"
+#include "win32ui/dialog/dialog_window_internal.h"
 #include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/dialog/tooltip.h"
 #include "win32ui/gdi/icon_loader_internal.h"
@@ -342,7 +343,7 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
 {
     MessageDialog dialog(spec);
     const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_MESSAGE");
-    // a notice still reaches the user, custom button labels have no native match
+    // a notice falls back to the native box, custom button labels have no native match
     if (result == -1 && spec.buttons.size() <= 1)
     {
         const std::wstring text = spec.details.empty() ? spec.message : spec.message + L"\n\n" + spec.details;
@@ -359,9 +360,8 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
         {
             icon = MB_ICONINFORMATION;
         }
-        // a disabled owner hands over to its active modal dialog like RunModal
         const ModalScope modal;
-        MessageBoxW(owner && !IsWindowEnabled(owner) ? GetLastActivePopup(owner) : owner, text.c_str(), spec.title.c_str(), MB_OK | icon);
+        MessageBoxW(ModalOwner(owner), text.c_str(), spec.title.c_str(), MB_OK | icon);
     }
     // a question that cant be shown must not count as yes or no
     return result == -1 ? IDCANCEL : result;

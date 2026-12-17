@@ -72,23 +72,29 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
     if (message == WM_PASTE && !(GetWindowLongPtrW(edit, GWL_STYLE) & ES_READONLY))
     {
         std::wstring text;
+        bool copied = true;
         if (OpenClipboard(edit))
         {
             HANDLE handle = GetClipboardData(CF_UNICODETEXT);
             if (const auto* data = handle ? static_cast<const wchar_t*>(GlobalLock(handle)) : nullptr)
             {
-                // the allocation need not hold a NUL, a failed copy leaves the stock paste
+                // the allocation need not hold a NUL
                 try
                 {
                     text.assign(data, wcsnlen(data, GlobalSize(handle) / sizeof(wchar_t)));
                 }
                 catch (const std::bad_alloc&)
                 {
-                    text.clear();
+                    copied = false;
                 }
                 GlobalUnlock(handle);
             }
             CloseClipboard();
+        }
+        // the stock paste of a multiline edit would keep the line breaks
+        if (!copied)
+        {
+            return 0;
         }
         if (text.find_first_of(L"\r\n") == std::wstring::npos)
         {

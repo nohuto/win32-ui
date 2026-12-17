@@ -28,8 +28,8 @@ constexpr LCTYPE kShortTime = 0x00000079;
 std::wstring LocaleText(LCTYPE type)
 {
     wchar_t text[80] = {};
-    GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, type, text, static_cast<int>(std::size(text)));
-    return text;
+    const int length = GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, type, text, static_cast<int>(std::size(text)));
+    return length > 0 ? std::wstring(text, static_cast<size_t>(length - 1)) : std::wstring();
 }
 
 // Vista has no short time pattern and gets the one with seconds

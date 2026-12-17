@@ -38,7 +38,8 @@ DWORD ShortcutTable::Create(std::span<const Shortcut> shortcuts)
         {
             continue;
         }
-        if (shortcut.command != static_cast<WORD>(shortcut.command))
+        // at most 32767 entries for CreateAcceleratorTableW, checked before the count is narrowed to int
+        if (shortcut.command != static_cast<WORD>(shortcut.command) || table.size() == 32767)
         {
             return ERROR_INVALID_PARAMETER;
         }

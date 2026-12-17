@@ -14,11 +14,12 @@ namespace win32ui
 struct TypedText
 {
     std::wstring text;
-    ULONGLONG at = 0;
+    DWORD at = 0;
 
+    // message clock as in the native list, a slow scan does not age a queued key, an out of order message can step it back
     bool Alive() const noexcept
     {
-        return !text.empty() && GetTickCount64() - at <= 1000;
+        return !text.empty() && static_cast<LONG>(static_cast<DWORD>(GetMessageTime()) - at) <= 1000;
     }
 
     bool Feed(wchar_t character)
@@ -35,7 +36,7 @@ struct TypedText
         {
             return true;
         }
-        at = GetTickCount64();
+        at = static_cast<DWORD>(GetMessageTime());
         if (character != L'\b')
         {
             text.push_back(character);

@@ -71,4 +71,6 @@ class ColumnModel
     DWORD thread_ = 0;
 };
 
+std::wstring HeaderText(HWND header, int index);
+
 }

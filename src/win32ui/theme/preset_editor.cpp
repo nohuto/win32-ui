@@ -48,7 +48,6 @@ class PresetEditor final : public DialogWindow
   public:
     PresetEditor(const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks)
         : presets_(presets), active_name_(active_name), hooks_(hooks), templates_(BuiltInThemePresets()),
-          // row menu uses editor commands with app context
           list_hooks_(DialogListHooks([](void*, HWND list, int, POINT screen) {
               auto* editor = static_cast<PresetEditor*>(DialogWindow::FromWindow(GetParent(list)));
               return editor && editor->ShowMenu(list, screen);
@@ -199,7 +198,6 @@ class PresetEditor final : public DialogWindow
                 selected_ = static_cast<int>(data);
                 SyncSelection();
             }
-            // commands use list selection, none if the user cleared it
             else if ((change->uOldState & LVIS_SELECTED) && !(change->uNewState & LVIS_SELECTED) && ListView_GetSelectedCount(preset_list_) == 0)
             {
                 selected_ = -1;

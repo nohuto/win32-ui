@@ -11,7 +11,7 @@
 #include <oleacc.h>
 
 #include <algorithm>
-#include <iterator>
+#include <new>
 #include <string>
 
 namespace win32ui
@@ -91,13 +91,21 @@ void MenuBar::ApplyTheme()
     info.hbrBack = ThemeBrush(ThemeFill::kBackground);
     SetMenuInfo(menu_, &info);
 
+    // reserved up front, no allocation follows a replaced item
+    std::vector<std::unique_ptr<Item>> items;
+    try
+    {
+        items.reserve(static_cast<size_t>(std::max(GetMenuItemCount(menu_), 0)) + items_.size());
+    }
+    catch (const std::bad_alloc&)
+    {
+        return;
+    }
     HDC dc = GetDC(window_);
     HGDIOBJ old_font = font ? SelectObject(dc, font) : nullptr;
     TEXTMETRICW metrics = {};
     GetTextMetricsW(dc, &metrics);
     const int line_height = metrics.tmHeight + metrics.tmExternalLeading;
-    // keep old item data until every menu item points to new data
-    std::vector<std::unique_ptr<Item>> items;
     bool old_data_kept = false;
     for (int index = 0; index < GetMenuItemCount(menu_); ++index)
     {
@@ -108,8 +116,17 @@ void MenuBar::ApplyTheme()
             old_data_kept = true;
             continue;
         }
-        auto data = std::make_unique<Item>();
-        data->text.resize(static_cast<size_t>(item.cch) + 1);
+        std::unique_ptr<Item> data;
+        try
+        {
+            data = std::make_unique<Item>();
+            data->text.resize(static_cast<size_t>(item.cch) + 1);
+        }
+        catch (const std::bad_alloc&)
+        {
+            old_data_kept = true;
+            continue;
+        }
         item.dwTypeData = data->text.data();
         item.cch = static_cast<UINT>(data->text.size());
         if (!GetMenuItemInfoW(menu_, static_cast<UINT>(index), TRUE, &item))
@@ -155,9 +172,19 @@ void MenuBar::ApplyTheme()
         SelectObject(dc, old_font);
     }
     ReleaseDC(window_, dc);
-    if (old_data_kept)
+    for (std::unique_ptr<Item>& old : items_)
     {
-        std::move(items_.begin(), items_.end(), std::back_inserter(items));
+        bool used = false;
+        for (int index = 0; old_data_kept && !used && index < GetMenuItemCount(menu_); ++index)
+        {
+            MENUITEMINFOW item = {sizeof(item)};
+            item.fMask = MIIM_DATA;
+            used = !GetMenuItemInfoW(menu_, static_cast<UINT>(index), TRUE, &item) || item.dwItemData == reinterpret_cast<ULONG_PTR>(old.get());
+        }
+        if (used)
+        {
+            items.push_back(std::move(old));
+        }
     }
     items_ = std::move(items);
     DrawMenuBar(window_);

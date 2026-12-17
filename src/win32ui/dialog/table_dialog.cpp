@@ -185,7 +185,6 @@ int FillList(HWND list, const TextTable& table)
     {
         width += FitListColumn(list, static_cast<int>(column));
     }
-    // reset columns restores fitted widths
     columns = ListColumns(list);
     for (ListColumn& column : columns)
     {
@@ -322,7 +321,15 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
     }
     if (message == WM_GETMINMAXINFO && state->min_width_dip > 0)
     {
-        RaiseMinTrackSize(dialog, reinterpret_cast<MINMAXINFO*>(lparam), {state->min_width_dip, state->min_height_dip}, DpiForWindow(dialog), true);
+        auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+        RaiseMinTrackSize(dialog, info, {state->min_width_dip, state->min_height_dip}, DpiForWindow(dialog), true);
+        // a minimum beyond the work area would keep the window under the taskbar
+        MONITORINFO monitor = {sizeof(monitor)};
+        if (GetMonitorInfoW(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST), &monitor))
+        {
+            info->ptMinTrackSize.x = std::min(info->ptMinTrackSize.x, monitor.rcWork.right - monitor.rcWork.left);
+            info->ptMinTrackSize.y = std::min(info->ptMinTrackSize.y, monitor.rcWork.bottom - monitor.rcWork.top);
+        }
         return TRUE;
     }
     switch (message)

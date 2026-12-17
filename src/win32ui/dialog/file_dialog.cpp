@@ -63,7 +63,7 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
     SetFolder(dialog, ShellUserDocuments(), true);
 }
 
-// IFileDialog::Close works only inside its own event callbacks
+// IFileDialog::Close is meant for callbacks of the dialog, a cancel can come from anywhere
 void CloseFileDialog(void* dialog)
 {
     UniqueCom<IOleWindow> window;
@@ -106,15 +106,25 @@ class ChoiceEvents final : public IFileDialogEvents
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) override
     {
         *object = iid == __uuidof(IUnknown) || iid == __uuidof(IFileDialogEvents) ? static_cast<IFileDialogEvents*>(this) : nullptr;
-        return *object ? S_OK : E_NOINTERFACE;
+        if (!*object)
+        {
+            return E_NOINTERFACE;
+        }
+        AddRef();
+        return S_OK;
     }
     ULONG STDMETHODCALLTYPE AddRef() override
     {
-        return 1;
+        return static_cast<ULONG>(InterlockedIncrement(&refs_));
     }
     ULONG STDMETHODCALLTYPE Release() override
     {
-        return 1;
+        const ULONG count = static_cast<ULONG>(InterlockedDecrement(&refs_));
+        if (count == 0)
+        {
+            delete this;
+        }
+        return count;
     }
     HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog* dialog) override
     {
@@ -131,19 +141,20 @@ class ChoiceEvents final : public IFileDialogEvents
         {
             customize.get()->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
         }
-        const auto at = known ? std::ranges::find(choices_, selected, &FileDialogChoice::id) : choices_.end();
-        if (at == choices_.end() || !Hidden(*at, type))
+        // an unreadable selection gets the first shown item
+        const auto at = known ? std::ranges::find(choices_, selected, &FileDialogChoice::id) : choices_.begin();
+        if (known && (at == choices_.end() || !Hidden(*at, type)))
         {
             return S_OK;
         }
         const auto shown = [&](const FileDialogChoice& choice) { return !Hidden(choice, type); };
         if (const auto earlier = std::find_if(std::make_reverse_iterator(at), choices_.rend(), shown); earlier != choices_.rend())
         {
-            customize.get()->SetSelectedControlItem(kChoiceCombo, earlier->id);
+            return customize.get()->SetSelectedControlItem(kChoiceCombo, earlier->id);
         }
-        else if (const auto later = std::find_if(at, choices_.end(), shown); later != choices_.end())
+        if (const auto later = std::find_if(at, choices_.end(), shown); later != choices_.end())
         {
-            customize.get()->SetSelectedControlItem(kChoiceCombo, later->id);
+            return customize.get()->SetSelectedControlItem(kChoiceCombo, later->id);
         }
         return S_OK;
     }
@@ -173,6 +184,8 @@ class ChoiceEvents final : public IFileDialogEvents
     }
 
   private:
+    ~ChoiceEvents() = default;
+
     bool Hidden(const FileDialogChoice& choice, UINT type) const
     {
         if (!choice.file_pattern || type == 0 || type > filters_.size())
@@ -190,6 +203,7 @@ class ChoiceEvents final : public IFileDialogEvents
         return true;
     }
 
+    LONG refs_ = 1;
     std::span<const FileDialogChoice> choices_;
     std::span<const COMDLG_FILTERSPEC> filters_;
 };
@@ -201,15 +215,13 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     {
         return ERROR_INVALID_PARAMETER;
     }
-    // registered with the dialog, it outlives the dialog on every exit
-    ChoiceEvents events(spec.choices, spec.filters);
-    UniqueCom<IFileDialog> dialog;
-    HRESULT hr = CoCreateInstance(kind == FileDialogKind::kSave ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put()));
     std::vector<COMDLG_FILTERSPEC> filters;
     for (const COMDLG_FILTERSPEC& filter : spec.filters)
     {
         filters.push_back({Text(filter.pszName), filter.pszSpec});
     }
+    UniqueCom<IFileDialog> dialog;
+    HRESULT hr = CoCreateInstance(kind == FileDialogKind::kSave ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put()));
     if (SUCCEEDED(hr))
     {
         hr = ConfigureFileDialog(dialog.get(), kind, spec, filters);
@@ -235,15 +247,26 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     DWORD cookie = 0;
     if (customize && std::ranges::any_of(spec.choices, [](const FileDialogChoice& choice) { return choice.file_pattern != nullptr; }))
     {
-        hr = dialog.get()->Advise(&events, &cookie);
+        // the spans point into spec, the dialog stops calling the sink at Unadvise below
+        const UniqueCom<ChoiceEvents> events(new (std::nothrow) ChoiceEvents(spec.choices, spec.filters));
+        hr = events ? dialog.get()->Advise(events.get(), &cookie) : E_OUTOFMEMORY;
         if (FAILED(hr))
         {
             return Win32FromHResult(hr);
         }
     }
+    try
     {
         const ModalScope modal(CloseFileDialog, dialog.get());
         hr = dialog.get()->Show(owner);
+    }
+    catch (const std::bad_alloc&)
+    {
+        hr = E_OUTOFMEMORY;
+    }
+    if (cookie)
+    {
+        dialog.get()->Unadvise(cookie);
     }
     DWORD chosen = 0;
     if (SUCCEEDED(hr) && customize)

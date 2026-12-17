@@ -84,7 +84,7 @@ void ApplyTheme(HWND dialog)
     }
 }
 
-// fixed windows that dont fit keep their size and caption on screen
+// the monitor under the target center as in OpeningMonitor, fixed windows that dont fit keep their size and caption on screen
 RECT CenteredRect(HWND owner, int width, int height, bool resizable)
 {
     RECT target = {};
@@ -97,16 +97,15 @@ RECT CenteredRect(HWND owner, int width, int height, bool resizable)
     rect.top = target.top + (target.bottom - target.top - height) / 2;
     rect.right = rect.left + width;
     rect.bottom = rect.top + height;
-    if (resizable)
-    {
-        ClampToWorkArea(&rect);
-        return rect;
-    }
     MONITORINFO monitor = {sizeof(monitor)};
-    if (GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &monitor))
+    if (GetMonitorInfoW(MonitorFromPoint({target.left + (target.right - target.left) / 2, target.top + (target.bottom - target.top) / 2}, MONITOR_DEFAULTTONEAREST), &monitor))
     {
         const RECT& work = monitor.rcWork;
         OffsetRect(&rect, std::clamp<LONG>(rect.left, work.left, std::max<LONG>(work.left, work.right - width)) - rect.left, std::clamp<LONG>(rect.top, work.top, std::max<LONG>(work.top, work.bottom - height)) - rect.top);
+    }
+    if (resizable)
+    {
+        ClampToWorkArea(&rect);
     }
     return rect;
 }
@@ -349,6 +348,27 @@ void CancelOpenDialogs()
             scope.cancel(scope.context);
         }
     }
+}
+
+HWND ModalOwner(HWND owner)
+{
+    HWND root_owner = owner ? GetAncestor(owner, GA_ROOT) : nullptr;
+    if (!root_owner || IsWindowEnabled(root_owner))
+    {
+        return root_owner;
+    }
+    for (auto open = OpenDialogs().rbegin(); open != OpenDialogs().rend(); ++open)
+    {
+        HWND chain = DialogWindow::FromWindow(*open)->modeless_ ? nullptr : GetWindow(*open, GW_OWNER);
+        for (; chain && chain != root_owner; chain = GetWindow(chain, GW_OWNER))
+        {
+        }
+        if (chain)
+        {
+            return *open;
+        }
+    }
+    return root_owner;
 }
 
 HMONITOR OpeningMonitor(HWND dialog)
@@ -611,24 +631,7 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
 {
     const ModalScope modal;
     modeless_ = false;
-    HWND root_owner = owner ? GetAncestor(owner, GA_ROOT) : nullptr;
-
-    // a disabled owner hands over to the innermost modal dialog it owns
-    if (root_owner && !IsWindowEnabled(root_owner))
-    {
-        for (auto open = OpenDialogs().rbegin(); open != OpenDialogs().rend(); ++open)
-        {
-            HWND chain = FromWindow(*open)->modeless_ ? nullptr : GetWindow(*open, GW_OWNER);
-            for (; chain && chain != root_owner; chain = GetWindow(chain, GW_OWNER))
-            {
-            }
-            if (chain)
-            {
-                root_owner = *open;
-                break;
-            }
-        }
-    }
+    HWND root_owner = ModalOwner(owner);
     if (!CreateTemplateWindow(root_owner, template_name))
     {
         return -1;

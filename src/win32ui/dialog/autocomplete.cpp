@@ -23,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <unordered_set>
 
 namespace win32ui
@@ -46,17 +47,16 @@ struct SuggestCall
     std::shared_ptr<const AutoCompleteSuggest> suggest;
     // in the Expand text or empty for the edit text without the appended part, out the query used
     std::wstring query;
-    std::wstring last;
+    std::optional<std::wstring> last;
     bool changed = false;
     std::vector<std::wstring> result;
 };
 
-// calls queued for an edit thread, the sender removes its own so a timed out call neither leaks nor runs late,
-// ids are never reused so a late message cant take a later call
+// calls queued for an edit thread, the sender removes its own after the wait so a timed out call does not leak
 struct PendingCalls
 {
     std::mutex lock;
-    LPARAM last_id = 0;
+    ULONG_PTR last_id = 0;
     std::vector<std::shared_ptr<SuggestCall>> calls;
 };
 
@@ -117,7 +117,6 @@ LRESULT CALLBACK EditProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam,
         {
             return FALSE;
         }
-        // an exception cant pass the window procedure
         try
         {
             RunSuggestCall(edit, *call);
@@ -135,7 +134,7 @@ LRESULT CALLBACK EditProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam,
     return DefSubclassProc(edit, message, wparam, lparam);
 }
 
-// IAutoComplete enumerates on its own thread, the provider runs on the edit thread once per enumeration
+// IAutoComplete enumerates on its own thread, the provider runs on the edit thread
 class SuggestSource final : public IEnumString, public IACList
 {
   public:
@@ -188,7 +187,14 @@ class SuggestSource final : public IEnumString, public IACList
         {
             return E_POINTER;
         }
-        Begin();
+        if (const HRESULT hr = Begin(); FAILED(hr))
+        {
+            if (pceltFetched)
+            {
+                *pceltFetched = 0;
+            }
+            return hr;
+        }
         ULONG fetched = 0;
         for (; fetched < celt && index_ + fetched < suggestions_.size(); ++fetched)
         {
@@ -225,7 +231,10 @@ class SuggestSource final : public IEnumString, public IACList
 
     HRESULT STDMETHODCALLTYPE Skip(ULONG celt) override
     {
-        Begin();
+        if (const HRESULT hr = Begin(); FAILED(hr))
+        {
+            return hr;
+        }
         if (celt > suggestions_.size() - std::min(index_, suggestions_.size()))
         {
             index_ = suggestions_.size();
@@ -238,11 +247,11 @@ class SuggestSource final : public IEnumString, public IACList
     HRESULT STDMETHODCALLTYPE Reset() override
     {
         // the provider source can change between enumerations of the same text
-        last_.clear();
-        Refresh();
-        current_ = true;
+        last_.reset();
+        const HRESULT hr = Refresh();
+        current_ = SUCCEEDED(hr);
         index_ = 0;
-        return S_OK;
+        return hr;
     }
 
     HRESULT STDMETHODCALLTYPE Clone(IEnumString** out) override
@@ -291,7 +300,7 @@ class SuggestSource final : public IEnumString, public IACList
         }
         suggestions_.clear();
         index_ = 0;
-        last_.clear();
+        last_.reset();
         return S_OK;
     }
 
@@ -299,26 +308,29 @@ class SuggestSource final : public IEnumString, public IACList
     ~SuggestSource() = default;
 
     // Next or Skip without a Reset, the switch applies in the middle of an enumeration too
-    void Begin()
+    HRESULT Begin()
     {
         if (!autocomplete_enabled.load(std::memory_order_relaxed))
         {
             Clear();
             current_ = false;
+            return S_OK;
         }
-        else if (!current_)
+        if (current_)
         {
-            Refresh();
-            current_ = true;
+            return S_OK;
         }
+        const HRESULT hr = Refresh();
+        current_ = SUCCEEDED(hr);
+        return hr;
     }
 
-    void Refresh()
+    HRESULT Refresh()
     {
         if (!autocomplete_enabled.load(std::memory_order_relaxed) || !*suggest_)
         {
             Clear();
-            return;
+            return S_OK;
         }
         std::shared_ptr<SuggestCall> call;
         try
@@ -329,21 +341,22 @@ class SuggestSource final : public IEnumString, public IACList
             call->last = last_;
             PendingCalls& pending = Pending();
             const std::lock_guard lock(pending.lock);
-            call->id = ++pending.last_id;
+            call->id = static_cast<LPARAM>(++pending.last_id);
             pending.calls.push_back(call);
         }
         catch (const std::bad_alloc&)
         {
             Clear();
-            return;
+            return E_OUTOFMEMORY;
         }
         DWORD_PTR ran = FALSE;
         const bool answered = SendMessageTimeoutW(edit_, SuggestMessage(), 0, call->id, SMTO_BLOCK, kSuggestTimeoutMs, &ran) != 0;
         TakePending(call->id);
+        // a timed out call counts as no suggestions, a provider that failed as an error
         if (!answered || !ran)
         {
             Clear();
-            return;
+            return answered ? E_FAIL : S_OK;
         }
         if (call->changed)
         {
@@ -351,13 +364,14 @@ class SuggestSource final : public IEnumString, public IACList
             suggestions_ = std::move(call->result);
             index_ = 0;
         }
+        return S_OK;
     }
 
     void Clear() noexcept
     {
         suggestions_.clear();
         index_ = 0;
-        last_.clear();
+        last_.reset();
     }
 
     LONG refs_ = 1;
@@ -366,7 +380,7 @@ class SuggestSource final : public IEnumString, public IACList
     std::vector<std::wstring> suggestions_;
     size_t index_ = 0;
     bool current_ = false;
-    std::wstring last_;
+    std::optional<std::wstring> last_;
     std::wstring expand_;
 };
 
@@ -527,11 +541,16 @@ BOOL CALLBACK ThemePopup(HWND window, LPARAM)
 
 IEnumString* CreateSuggestSource(HWND edit, AutoCompleteSuggest suggest)
 {
-    if (!EnsureSubclass(edit, EditProc, kSubclassId))
+    UniqueCom<SuggestSource> source;
+    try
+    {
+        source.reset(new SuggestSource(edit, std::make_shared<const AutoCompleteSuggest>(std::move(suggest))));
+    }
+    catch (const std::bad_alloc&)
     {
         return nullptr;
     }
-    return new SuggestSource(edit, std::make_shared<const AutoCompleteSuggest>(std::move(suggest)));
+    return EnsureSubclass(edit, EditProc, kSubclassId) ? source.release() : nullptr;
 }
 
 bool AttachAutoComplete(HWND edit, AutoCompleteSuggest suggest)
@@ -551,12 +570,17 @@ bool AttachAutoComplete(HWND edit, AutoCompleteSuggest suggest)
     {
         return false;
     }
+    DWORD_PTR data = 0;
+    const bool subclassed = GetWindowSubclass(edit, EditProc, kSubclassId, &data);
     const UniqueCom<IEnumString> source(CreateSuggestSource(edit, std::move(suggest)));
     if (!source || FAILED(autocomplete.get()->Init(edit, source.get(), nullptr, nullptr)))
     {
+        if (!subclassed)
+        {
+            RemoveWindowSubclass(edit, EditProc, kSubclassId);
+        }
         return false;
     }
-    // Init created the popup on this thread, subclass it before its first paint
     EnumThreadWindows(GetCurrentThreadId(), SubclassPopup, 0);
     // the edit keeps the autocomplete object alive
     return true;
