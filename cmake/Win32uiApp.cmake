@@ -18,7 +18,7 @@ function(win32ui_app_settings name)
             $<$<CONFIG:Release>:/CETCOMPAT>
             $<$<CONFIG:Release>:/OPT:REF>
             $<$<CONFIG:Release>:/OPT:ICF>
-            $<$<CONFIG:Release>:/PDBALTPATH:%_PDB%>
+            $<$<CONFIG:Release>:/PDBALTPATH:$<TARGET_PDB_FILE_NAME:$<TARGET_PROPERTY:NAME>>>
         )
     endif()
 endfunction()
