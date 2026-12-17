@@ -46,6 +46,7 @@ void SetListGridChanged(void (*changed)(void* context, bool shown), void* contex
 void SetAllListGridLines(bool shown);
 bool AllListGridLines();
 LRESULT DrawListGrid(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result);
+// on the clock of the message being handled, call it while routing a retrieved key
 bool ListTypeSearchActive(HWND list);
 
 void SetListColumns(HWND list, const std::vector<ListColumn>& columns);

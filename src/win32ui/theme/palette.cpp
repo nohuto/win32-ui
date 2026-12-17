@@ -79,12 +79,28 @@ bool SystemPrefersDark()
     return ReadRegistryDword(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", &value) == ERROR_SUCCESS && value == 0;
 }
 
+bool HighContrast()
+{
+    HIGHCONTRASTW contrast = {sizeof(contrast)};
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) && (contrast.dwFlags & HCF_HIGHCONTRASTON);
+}
+
+// a contrast theme sets every color, the chosen mode stays for when it ends
+ThemeColors ContrastColors()
+{
+    ThemeColors colors = {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_GRAYTEXT), GetSysColor(COLOR_HOTLIGHT), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOWTEXT)};
+    colors.dark = GetRValue(colors.background) * 299 + GetGValue(colors.background) * 587 + GetBValue(colors.background) * 114 < 128000;
+    return colors;
+}
+
 bool Refresh(PaletteState& state)
 {
-    const ThemeColors colors = state.mode == ThemeMode::kCustom   ? state.custom
+    const bool contrast = HighContrast();
+    const ThemeColors colors = contrast                           ? ContrastColors()
+                               : state.mode == ThemeMode::kCustom ? state.custom
                                : state.mode == ThemeMode::kSystem ? BuiltInThemeColors(SystemPrefersDark())
                                                                   : BuiltInThemeColors(state.mode == ThemeMode::kDark);
-    const bool bar_custom = colors.dark || state.mode == ThemeMode::kCustom;
+    const bool bar_custom = !contrast && (colors.dark || state.mode == ThemeMode::kCustom);
     const bool changed = !state.initialized || colors != state.colors || bar_custom != state.bar_custom;
     state.initialized = true;
     state.bar_custom = bar_custom;

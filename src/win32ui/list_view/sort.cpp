@@ -81,7 +81,7 @@ bool ReadCellNumber(std::wstring_view text, CellNumber* number)
     const int saved_errno = errno;
     errno = 0;
     number->magnitude = _wcstoui64_l(digits, &integer_end, hex ? 16 : 10, c_locale.get());
-    // negative magnitudes past 2^63 leave int64 and fall back to the double
+    // int64 holds a negative magnitude only up to 2^63
     number->exact = integer_end == end && errno != ERANGE && (digits == terminated || number->magnitude <= 0x8000000000000000ull);
     errno = saved_errno;
     return true;

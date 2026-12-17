@@ -84,32 +84,6 @@ void ApplyTheme(HWND dialog)
     }
 }
 
-// the monitor under the target center as in OpeningMonitor, fixed windows that dont fit keep their size and caption on screen
-RECT CenteredRect(HWND owner, int width, int height, bool resizable)
-{
-    RECT target = {};
-    if (!owner || !GetWindowRect(owner, &target))
-    {
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &target, 0);
-    }
-    RECT rect = {};
-    rect.left = target.left + (target.right - target.left - width) / 2;
-    rect.top = target.top + (target.bottom - target.top - height) / 2;
-    rect.right = rect.left + width;
-    rect.bottom = rect.top + height;
-    MONITORINFO monitor = {sizeof(monitor)};
-    if (GetMonitorInfoW(MonitorFromPoint({target.left + (target.right - target.left) / 2, target.top + (target.bottom - target.top) / 2}, MONITOR_DEFAULTTONEAREST), &monitor))
-    {
-        const RECT& work = monitor.rcWork;
-        OffsetRect(&rect, std::clamp<LONG>(rect.left, work.left, std::max<LONG>(work.left, work.right - width)) - rect.left, std::clamp<LONG>(rect.top, work.top, std::max<LONG>(work.top, work.bottom - height)) - rect.top);
-    }
-    if (resizable)
-    {
-        ClampToWorkArea(&rect);
-    }
-    return rect;
-}
-
 // return presses the default button in multiline edits without ES_WANTRETURN, Ctrl+Return breaks the line
 bool PressDefaultOnReturn(HWND dialog, const MSG& message)
 {
@@ -371,14 +345,23 @@ HWND ModalOwner(HWND owner)
     return root_owner;
 }
 
-HMONITOR OpeningMonitor(HWND dialog)
+HMONITOR OpeningMonitor(HWND dialog, RECT* target)
 {
-    RECT owner = {};
-    if (!GetWindowRect(GetWindow(dialog, GW_OWNER), &owner))
+    HWND around = GetWindow(dialog, GW_OWNER);
+    if (const DialogWindow* window = around ? nullptr : DialogWindow::FromWindow(dialog))
     {
-        return MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST);
+        around = window->place_on_;
     }
-    return MonitorFromPoint({owner.left + (owner.right - owner.left) / 2, owner.top + (owner.bottom - owner.top) / 2}, MONITOR_DEFAULTTONEAREST);
+    RECT rect = {};
+    if (!around || !GetWindowRect(around, &rect))
+    {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &rect, 0);
+    }
+    if (target)
+    {
+        *target = rect;
+    }
+    return MonitorFromPoint({rect.left + (rect.right - rect.left) / 2, rect.top + (rect.bottom - rect.top) / 2}, MONITOR_DEFAULTTONEAREST);
 }
 
 void ReapplyThemeToDialogs()
@@ -595,10 +578,26 @@ void DialogWindow::CenterOnOwner()
     // layout can resize the window, center after it finishes
     RECT window = {};
     GetWindowRect(hwnd_, &window);
-    const bool resizable = (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME) != 0;
-    HWND owner = GetWindow(hwnd_, GW_OWNER);
-    const RECT centred = CenteredRect(owner ? owner : place_on_, window.right - window.left, window.bottom - window.top, resizable);
-    SetWindowPos(hwnd_, nullptr, centred.left, centred.top, centred.right - centred.left, centred.bottom - centred.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    LONG width = window.right - window.left;
+    LONG height = window.bottom - window.top;
+    RECT target = {};
+    MONITORINFO monitor = {sizeof(monitor)};
+    const bool known = GetMonitorInfoW(OpeningMonitor(hwnd_, &target), &monitor) != FALSE;
+    const RECT& work = monitor.rcWork;
+    if (known && (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME))
+    {
+        width = std::min(width, work.right - work.left);
+        height = std::min(height, work.bottom - work.top);
+    }
+    LONG left = target.left + (target.right - target.left - width) / 2;
+    LONG top = target.top + (target.bottom - target.top - height) / 2;
+    // a fixed window that does not fit keeps its size and its caption on screen
+    if (known)
+    {
+        left = std::clamp(left, work.left, std::max(work.left, work.right - width));
+        top = std::clamp(top, work.top, std::max(work.top, work.bottom - height));
+    }
+    SetWindowPos(hwnd_, nullptr, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void DialogWindow::FocusInitial()

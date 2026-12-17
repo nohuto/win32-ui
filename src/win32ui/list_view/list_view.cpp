@@ -78,7 +78,7 @@ struct ListState
     };
     std::vector<DpiWidth> dpi_widths;
     ColumnModel model;
-    int translating = 0;
+    int pins = 0;
     HTHEME header_theme = nullptr;
     TypedText typed;
     HWND grid_button = nullptr;
@@ -103,6 +103,18 @@ std::vector<HWND> g_lists;
 const UINT g_grid_message = RegisterWindowMessageW(L"win32ui.ListGridLines");
 const UINT g_copy_message = RegisterWindowMessageW(L"win32ui.ListCopyRows");
 int g_grid_icons[2] = {};
+
+struct CopyRequest
+{
+    ULONG_PTR id = 0;
+    std::wstring text;
+    bool done = false;
+};
+
+// the sender owns each request, a list thread writes only into one still registered
+std::mutex g_copy_lock;
+ULONG_PTR g_copy_last = 0;
+std::vector<CopyRequest*> g_copy_requests;
 void (*g_grid_changed)(void* context, bool shown) = nullptr;
 void* g_grid_changed_context = nullptr;
 
@@ -157,6 +169,21 @@ ListState* StateOf(HWND list)
 bool Alive(HWND list, const ListState* state)
 {
     return state ? StateOf(list) == state : IsWindow(list) != FALSE;
+}
+
+// a native call inside a column model operation can destroy the list, the last operation still running deletes the state
+bool Unpin(HWND list, ListState* state)
+{
+    --state->pins;
+    if (Alive(list, state))
+    {
+        return true;
+    }
+    if (state->pins == 0)
+    {
+        delete state;
+    }
+    return false;
 }
 
 class PaintBatch
@@ -254,11 +281,10 @@ int ColumnCount(HWND list)
 
 std::wstring ColumnTitle(HWND list, int subitem)
 {
-    if (const ListState* state = StateOf(list))
-    {
-        return state->model.Title(subitem);
-    }
-    return HeaderText(ListView_GetHeader(list), subitem);
+    const ListState* state = StateOf(list);
+    const int position = state ? state->model.Position(subitem) : subitem;
+    // HDM_SETITEMW can rename a shown column past the model
+    return state && position < 0 ? state->model.Title(subitem) : HeaderText(ListView_GetHeader(list), position);
 }
 
 void FollowDpi(HWND list, ListState* state)
@@ -523,7 +549,7 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
     ColumnsChanged(list, state);
 }
 
-// callers keep the buffer across cells so it grows once
+// callers keep the buffer across cells, it grows only for a longer cell
 void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vector<wchar_t>* buffer, std::wstring* text)
 {
     if (state && state->hooks && state->hooks->cell_text)
@@ -984,7 +1010,7 @@ LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lpa
     {
         return DefWindowProcW(header, message, wparam, lparam);
     }
-    // copies, a menu loop below can change the registry
+    // copies, WM_NCDESTROY erases the entry before the call below
     const WNDPROC next = entry->next;
     ListState* state = entry->state;
     switch (message)
@@ -1087,39 +1113,46 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     }
     if (message == g_copy_message && message != 0)
     {
-        // only a waiting sender of this process owns lparam, a callback that replied early released it
-        if (wparam != GetCurrentProcessId() || !(InSendMessageEx(nullptr) & ISMEX_SEND))
+        const auto find = [wparam] { return std::ranges::find_if(g_copy_requests, [wparam](const CopyRequest* request) { return request->id == wparam; }); };
         {
-            return FALSE;
+            const std::lock_guard lock(g_copy_lock);
+            if (find() == g_copy_requests.end())
+            {
+                return FALSE;
+            }
         }
         std::wstring text = SelectedRowsText(list);
-        if (InSendMessageEx(nullptr) & ISMEX_REPLIED)
+        const std::lock_guard lock(g_copy_lock);
+        const auto request = find();
+        if (request == g_copy_requests.end())
         {
             return FALSE;
         }
-        *reinterpret_cast<std::wstring*>(lparam) = std::move(text);
+        (*request)->text = std::move(text);
+        (*request)->done = true;
         return TRUE;
     }
-    // a native call inside can destroy the list, the state outlives every translation still running
-    ++state->translating;
+    // a column operation keeps column references across its native calls, a nested column change from a subclass or parent would move them
+    if (state->pins > 0 && (message == LVM_INSERTCOLUMNW || message == LVM_DELETECOLUMN || message == LVM_SETCOLUMNWIDTH || message == LVM_SETCOLUMNW || message == LVM_SETCOLUMNORDERARRAY))
+    {
+        return message == LVM_INSERTCOLUMNW ? -1 : FALSE;
+    }
+    ++state->pins;
     LRESULT translated = 0;
     const bool handled = state->model.Translate(list, message, wparam, lparam, &translated);
-    --state->translating;
+    if (!Unpin(list, state))
+    {
+        return translated;
+    }
     if (handled)
     {
-        if (Alive(list, state))
-        {
-            HookParent(list, state);
-        }
-        else if (state->translating == 0)
-        {
-            delete state;
-        }
+        HookParent(list, state);
         return translated;
     }
     if (state->resize_posted && message == ColumnsResizedMessage())
     {
         state->resize_posted = false;
+        ++state->pins;
         if (static_cast<size_t>(state->model.Count()) == state->shown_dip.size() && !state->shown_dip.empty())
         {
             state->model.Reconcile(list, Scale(state->shown_dip[0], WindowDpi(list)));
@@ -1127,6 +1160,10 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         else
         {
             state->model.Reconcile(list, Scale(kDefaultWidthDip, WindowDpi(list)));
+        }
+        if (!Unpin(list, state))
+        {
+            return 0;
         }
         HookParent(list, state);
         RememberWidths(list, state);
@@ -1359,7 +1396,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         }
         std::erase_if(t_attached, [&](const AttachedList& entry) { return entry.list == list; });
         RemoveWindowSubclass(list, ListProc, kListSubclassId);
-        if (state->translating == 0)
+        if (state->pins == 0)
         {
             delete state;
         }
@@ -1403,7 +1440,12 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
     }
     state->hooks = hooks;
     state->dialog_keys = state->dialog_keys || dialog_keys;
+    ++state->pins;
     state->model.Load(list);
+    if (!Unpin(list, state))
+    {
+        return false;
+    }
     HWND header = ListView_GetHeader(list);
     if (header && !HeaderEntry(header))
     {
@@ -1762,13 +1804,22 @@ std::wstring SelectedRowsText(HWND list)
     if (!local && g_copy_message)
     {
         // hooks and the column model belong to the list thread
-        std::wstring text;
-        if (SendMessageW(list, g_copy_message, GetCurrentProcessId(), reinterpret_cast<LPARAM>(&text)))
+        CopyRequest request;
         {
-            return text;
+            const std::lock_guard lock(g_copy_lock);
+            request.id = ++g_copy_last;
+            g_copy_requests.push_back(&request);
+        }
+        SendMessageW(list, g_copy_message, request.id, 0);
+        const std::lock_guard lock(g_copy_lock);
+        std::erase(g_copy_requests, &request);
+        if (request.done)
+        {
+            return std::move(request.text);
         }
     }
-    const int count = ColumnCount(list);
+    // the state of another thread can be freed between messages
+    const int count = local ? ColumnCount(list) : Header_GetItemCount(ListView_GetHeader(list));
     std::vector<int> order(static_cast<size_t>(std::max(count, 0)));
     if (count <= 0 || !ListView_GetColumnOrderArray(list, count, order.data()))
     {
@@ -1782,7 +1833,6 @@ std::wstring SelectedRowsText(HWND list)
             shown.push_back(column);
         }
     }
-    // a list of another thread can close between messages, its state stays unread here
     const ListState* state = local ? StateOf(list) : nullptr;
     if (state)
     {
@@ -1826,11 +1876,11 @@ std::vector<int> SelectedListItems(HWND list)
         return rows;
     }
     rows.reserve(static_cast<size_t>(std::clamp(send(LVM_GETSELECTEDCOUNT, 0, 0), 0, count)));
-    // row at or before the last one ends a list that changed while it was read
     for (int row = -1; static_cast<int>(rows.size()) < count;)
     {
         const int next = send(LVM_GETNEXTITEM, static_cast<WPARAM>(row), MAKELPARAM(LVNI_SELECTED, 0));
-        if (next <= row)
+        // a send to a closed list returns 0
+        if (next <= row || !IsWindow(list))
         {
             break;
         }
@@ -1878,7 +1928,7 @@ void DrawCellTextMatch(HDC dc, const RECT& rect, std::wstring_view text, int sta
     {
         return;
     }
-    // a cut cell ends in an ellipsis, its space is reserved and the match drawn only before it
+    // the list draws a cut cell with an ellipsis, the match stays in the space before it
     int visible = total;
     if (full.cx > available)
     {
@@ -1986,7 +2036,6 @@ void InvertListSelection(HWND list)
     {
         ++first;
     }
-    // one message for the larger side, one per row for the smaller
     if (kept <= count - kept)
     {
         ListView_SetItemState(list, -1, LVIS_SELECTED, LVIS_SELECTED);
@@ -2033,7 +2082,7 @@ int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen)
         hit.pt = *screen;
         ScreenToClient(list, &hit.pt);
         const int row = ListView_HitTest(list, &hit);
-        // a WM_CONTEXTMENU sent with a point comes without the click that selects the row
+        // a sent WM_CONTEXTMENU can name a row no click selected
         if (row >= 0 && !ListView_GetItemState(list, row, LVIS_SELECTED))
         {
             SelectOnlyListRow(list, row, false);

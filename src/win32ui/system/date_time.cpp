@@ -69,7 +69,7 @@ bool DynamicZone(DYNAMIC_TIME_ZONE_INFORMATION* zone) noexcept
     return GetDynamicTimeZoneInformation(zone) != TIME_ZONE_ID_INVALID && !zone->DynamicDaylightTimeDisabled;
 }
 
-// each UTC year caches the ticks of its offset changes, a conversion in another year reads the registry, 5 us
+// each UTC year caches the ticks of its offset changes, a conversion in another year reads the registry
 constexpr ULONGLONG kTicksPerMs = 10'000;
 constexpr ULONGLONG kTicksPerDay = 86'400'000 * kTicksPerMs;
 // near New Year the rules of the other year can apply, those days convert one by one

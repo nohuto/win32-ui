@@ -361,7 +361,13 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
             icon = MB_ICONINFORMATION;
         }
         const ModalScope modal;
-        MessageBoxW(ModalOwner(owner), text.c_str(), spec.title.c_str(), MB_OK | icon);
+        HWND box_owner = ModalOwner(owner);
+        // a native modal popup of a disabled owner is not a library dialog
+        if (box_owner && !IsWindowEnabled(box_owner))
+        {
+            box_owner = GetLastActivePopup(box_owner);
+        }
+        MessageBoxW(box_owner, text.c_str(), spec.title.c_str(), MB_OK | icon);
     }
     // a question that cant be shown must not count as yes or no
     return result == -1 ? IDCANCEL : result;

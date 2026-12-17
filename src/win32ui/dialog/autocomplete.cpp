@@ -48,11 +48,13 @@ struct SuggestCall
     // in the Expand text or empty for the edit text without the appended part, out the query used
     std::wstring query;
     std::optional<std::wstring> last;
+    // the outcome, published under the pending lock once the provider returned, a sender that returned earlier never reads it
+    bool done = false;
+    HRESULT hr = S_OK;
     bool changed = false;
     std::vector<std::wstring> result;
 };
 
-// calls queued for an edit thread, the sender removes its own after the wait so a timed out call does not leak
 struct PendingCalls
 {
     std::mutex lock;
@@ -89,23 +91,45 @@ UINT SuggestMessage()
 
 void RunSuggestCall(HWND edit, SuggestCall& call)
 {
-    if (call.query.empty())
+    std::wstring query;
+    bool changed = false;
+    std::vector<std::wstring> result;
+    HRESULT hr = S_OK;
+    try
     {
-        call.query = WindowText(edit);
-        DWORD start = 0;
-        DWORD end = 0;
-        SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
-        // without the appended part, it is selected up to the end
-        if (end > start && end == call.query.size())
+        query = call.query;
+        if (query.empty())
         {
-            call.query.resize(start);
+            query = WindowText(edit);
+            DWORD start = 0;
+            DWORD end = 0;
+            SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+            // without the appended part, it is selected up to the end
+            if (end > start && end == query.size())
+            {
+                query.resize(start);
+            }
+        }
+        changed = query != call.last;
+        if (changed)
+        {
+            result = (*call.suggest)(query);
         }
     }
-    if (call.query != call.last)
+    catch (const std::bad_alloc&)
     {
-        call.changed = true;
-        call.result = (*call.suggest)(call.query);
+        hr = E_OUTOFMEMORY;
     }
+    catch (...)
+    {
+        hr = E_FAIL;
+    }
+    const std::lock_guard lock(Pending().lock);
+    call.query = std::move(query);
+    call.changed = changed;
+    call.result = std::move(result);
+    call.hr = hr;
+    call.done = true;
 }
 
 LRESULT CALLBACK EditProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
@@ -113,19 +137,11 @@ LRESULT CALLBACK EditProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam,
     if (message == SuggestMessage())
     {
         const std::shared_ptr<SuggestCall> call = TakePending(lparam);
-        if (!call)
-        {
-            return FALSE;
-        }
-        try
+        if (call)
         {
             RunSuggestCall(edit, *call);
         }
-        catch (...)
-        {
-            return FALSE;
-        }
-        return TRUE;
+        return call != nullptr;
     }
     if (message == WM_NCDESTROY)
     {
@@ -187,12 +203,12 @@ class SuggestSource final : public IEnumString, public IACList
         {
             return E_POINTER;
         }
+        if (pceltFetched)
+        {
+            *pceltFetched = 0;
+        }
         if (const HRESULT hr = Begin(); FAILED(hr))
         {
-            if (pceltFetched)
-            {
-                *pceltFetched = 0;
-            }
             return hr;
         }
         ULONG fetched = 0;
@@ -206,10 +222,6 @@ class SuggestSource final : public IEnumString, public IACList
                 for (ULONG i = 0; i < fetched; ++i)
                 {
                     CoTaskMemFree(rgelt[i]);
-                }
-                if (pceltFetched)
-                {
-                    *pceltFetched = 0;
                 }
                 return E_OUTOFMEMORY;
             }
@@ -248,10 +260,8 @@ class SuggestSource final : public IEnumString, public IACList
     {
         // the provider source can change between enumerations of the same text
         last_.reset();
-        const HRESULT hr = Refresh();
-        current_ = SUCCEEDED(hr);
         index_ = 0;
-        return hr;
+        return Refresh();
     }
 
     HRESULT STDMETHODCALLTYPE Clone(IEnumString** out) override
@@ -307,26 +317,15 @@ class SuggestSource final : public IEnumString, public IACList
   private:
     ~SuggestSource() = default;
 
-    // Next or Skip without a Reset, the switch applies in the middle of an enumeration too
+    // the switch applies in the middle of an enumeration too
     HRESULT Begin()
     {
-        if (!autocomplete_enabled.load(std::memory_order_relaxed))
-        {
-            Clear();
-            current_ = false;
-            return S_OK;
-        }
-        if (current_)
-        {
-            return S_OK;
-        }
-        const HRESULT hr = Refresh();
-        current_ = SUCCEEDED(hr);
-        return hr;
+        return current_ && autocomplete_enabled.load(std::memory_order_relaxed) ? S_OK : Refresh();
     }
 
     HRESULT Refresh()
     {
+        current_ = false;
         if (!autocomplete_enabled.load(std::memory_order_relaxed) || !*suggest_)
         {
             Clear();
@@ -349,22 +348,25 @@ class SuggestSource final : public IEnumString, public IACList
             Clear();
             return E_OUTOFMEMORY;
         }
-        DWORD_PTR ran = FALSE;
-        const bool answered = SendMessageTimeoutW(edit_, SuggestMessage(), 0, call->id, SMTO_BLOCK, kSuggestTimeoutMs, &ran) != 0;
+        const bool answered = SendMessageTimeoutW(edit_, SuggestMessage(), 0, call->id, SMTO_BLOCK, kSuggestTimeoutMs, nullptr) != 0;
+        const DWORD error = answered ? ERROR_SUCCESS : GetLastError();
         TakePending(call->id);
-        // a timed out call counts as no suggestions, a provider that failed as an error
-        if (!answered || !ran)
+        const std::lock_guard lock(Pending().lock);
+        // a timeout or a provider still running after an early reply gives no suggestions
+        const HRESULT hr = call->done ? call->hr : error == ERROR_TIMEOUT ? S_OK
+                                                                          : HRESULT_FROM_WIN32(error);
+        if (!call->done || FAILED(hr))
         {
             Clear();
-            return answered ? E_FAIL : S_OK;
         }
-        if (call->changed)
+        else if (call->changed)
         {
             last_ = std::move(call->query);
             suggestions_ = std::move(call->result);
             index_ = 0;
         }
-        return S_OK;
+        current_ = SUCCEEDED(hr);
+        return hr;
     }
 
     void Clear() noexcept
@@ -520,7 +522,7 @@ BOOL CALLBACK ThemePopup(HWND window, LPARAM)
     EnumChildWindows(
         window,
         [](HWND child, LPARAM) -> BOOL {
-            // theme walk gave the list the panel color
+            // the theme walk gives the list the panel color
             if (ClassIs(child, WC_LISTVIEWW))
             {
                 ListView_SetBkColor(child, CurrentThemeColors().surface);

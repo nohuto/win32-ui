@@ -25,6 +25,7 @@ enum class ThemePresetError
     kTooLarge,
     kBadEncoding,
     kMissingName,
+    kDuplicateName,
     kBadLine,
     kWriteFailed,
 };

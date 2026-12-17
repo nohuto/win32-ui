@@ -9,8 +9,8 @@ namespace win32ui
 {
 
 void ReapplyThemeToDialogs();
-// the monitor under the owner center, CenteredRect keeps an owned dialog on it
-HMONITOR OpeningMonitor(HWND dialog);
+// the monitor under the center of the owner, else of the window the dialog opens over, else of the primary work area
+HMONITOR OpeningMonitor(HWND dialog, RECT* target = nullptr);
 // a disabled owner hands over to the innermost modal dialog it owns
 HWND ModalOwner(HWND owner);
 

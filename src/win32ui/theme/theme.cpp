@@ -153,7 +153,9 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     }
     else
     {
-        DrawFrameControl(hdc, &box, DFC_BUTTON, (is_radio ? DFCS_BUTTONRADIO : DFCS_BUTTONCHECK) | (checked ? DFCS_CHECKED : 0) | (disabled ? DFCS_INACTIVE : 0));
+        const UINT kind = is_radio ? DFCS_BUTTONRADIO : mixed ? DFCS_BUTTON3STATE
+                                                              : DFCS_BUTTONCHECK;
+        DrawFrameControl(hdc, &box, DFC_BUTTON, kind | (checked || mixed ? DFCS_CHECKED : 0) | (disabled ? DFCS_INACTIVE : 0));
     }
 
     const std::wstring text = WindowText(draw->hdr.hwndFrom);
@@ -428,6 +430,11 @@ void PaintGroupBox(HWND group, HDC hdc)
         text_rect.left += centered ? (rect.right - rect.left - text_size.cx) / 2 : Scale(kGroupTextInsetDip, WindowDpi(group));
         text_rect.right = text_rect.left + text_size.cx + 4;
         text_rect.bottom = text_rect.top + text_size.cy;
+    }
+    // a WM_PRINTCLIENT caller can pass its own clip region
+    const int saved = text.empty() ? 0 : SaveDC(hdc);
+    if (saved)
+    {
         ExcludeClipRect(hdc, text_rect.left, text_rect.top, text_rect.right, text_rect.bottom);
     }
     const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.border, 1));
@@ -435,7 +442,10 @@ void PaintGroupBox(HWND group, HDC hdc)
     Rectangle(hdc, frame.left, frame.top, frame.right, frame.bottom);
     SelectObject(hdc, old_brush);
     SelectObject(hdc, old_pen);
-    SelectClipRgn(hdc, nullptr);
+    if (saved)
+    {
+        RestoreDC(hdc, saved);
+    }
     if (!text.empty())
     {
         SetBkMode(hdc, TRANSPARENT);

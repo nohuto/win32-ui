@@ -10,8 +10,8 @@
 #include "win32ui/theme/theme_presets_internal.h"
 
 #include <algorithm>
-#include <cwctype>
 #include <limits>
+#include <set>
 
 namespace win32ui
 {
@@ -67,8 +67,8 @@ bool ApplyField(ThemePreset* preset, std::wstring_view key, std::wstring_view va
     }
     if (EqualsInsensitive(key, L"dark"))
     {
-        preset->colors.dark = value == L"1" || EqualsInsensitive(value, L"true");
-        return preset->colors.dark || value == L"0" || EqualsInsensitive(value, L"false");
+        preset->colors.dark = value == L"1";
+        return preset->colors.dark || value == L"0";
     }
     const auto field = std::ranges::find_if(kColorFields, [&](const ColorField& entry) { return EqualsInsensitive(key, entry.key); });
     return field == std::end(kColorFields) || ParseThemeColor(value, &(preset->colors.*field->member));
@@ -77,9 +77,13 @@ bool ApplyField(ThemePreset* preset, std::wstring_view key, std::wstring_view va
 ThemePresetResult ReadText(const std::wstring& path, std::wstring* content)
 {
     TextEncoding encoding = TextEncoding::kUtf8;
-    switch (const DWORD code = ReadTextFile(path.c_str(), content, kMaxFileBytes, true, &encoding))
+    switch (const DWORD code = ReadTextFile(path.c_str(), content, kMaxFileBytes, false, &encoding))
     {
     case ERROR_SUCCESS:
+        if (encoding == TextEncoding::kUtf16)
+        {
+            return {ThemePresetError::kBadEncoding};
+        }
         // empty file cant be read, a byte order mark alone isnt text
         return content->empty() ? ThemePresetResult{encoding == TextEncoding::kUtf8 ? ThemePresetError::kReadFailed : ThemePresetError::kBadEncoding} : ThemePresetResult{};
     case ERROR_FILE_TOO_LARGE:
@@ -143,22 +147,29 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
     ThemePreset current;
     current.colors.dark = true;
     int section_line = 0;
+    const auto less = [](const std::wstring& left, const std::wstring& right) { return CompareInsensitive(left, right) < 0; };
+    std::set<std::wstring, decltype(less)> names(less);
     const auto fail = [&](ThemePresetError error, int line, std::wstring_view text = {}) {
         presets->clear();
         return ThemePresetResult{error, line, 0, std::wstring(text)};
     };
+    // a preset is applied by name, a second one with the same name would never be
     const auto finish = [&] {
         if (section_line == 0)
         {
-            return true;
+            return ThemePresetResult{};
         }
         if (current.name.empty())
         {
-            return false;
+            return fail(ThemePresetError::kMissingName, section_line, kPresetSection);
+        }
+        if (!names.insert(current.name).second)
+        {
+            return fail(ThemePresetError::kDuplicateName, section_line, current.name);
         }
         current.colors.error = BuiltInThemeColors(current.colors.dark).error;
         presets->push_back(current);
-        return true;
+        return ThemePresetResult{};
     };
     int line_number = 1;
     while (!content.empty())
@@ -167,9 +178,9 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
         const std::wstring_view line = TrimView(content.substr(0, end));
         if (line == kPresetSection)
         {
-            if (!finish())
+            if (ThemePresetResult finished = finish(); finished.error != ThemePresetError::kNone)
             {
-                return fail(ThemePresetError::kMissingName, section_line, kPresetSection);
+                return finished;
             }
             current = {};
             current.colors.dark = true;
@@ -195,7 +206,7 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
             ++line_number;
         }
     }
-    return finish() ? ThemePresetResult{} : fail(ThemePresetError::kMissingName, section_line, kPresetSection);
+    return finish();
 }
 
 std::wstring FormatThemePresets(const std::vector<ThemePreset>& presets)
@@ -256,6 +267,9 @@ std::wstring ThemePresetErrorText(const ThemePresetResult& result)
     case ThemePresetError::kMissingName:
         text = Text(L"A preset has no name.");
         break;
+    case ThemePresetError::kDuplicateName:
+        text = Text(L"Two presets have the same name.");
+        break;
     case ThemePresetError::kBadLine:
         text = Text(L"A line is not a valid entry.");
         break;
@@ -307,81 +321,28 @@ const ThemePreset* FindThemePreset(const std::vector<ThemePreset>& presets, std:
 
 std::wstring FormatThemeColor(COLORREF color)
 {
-    constexpr wchar_t digits[] = L"0123456789ABCDEF";
-    std::wstring result = L"#000000";
-    const BYTE values[] = {GetRValue(color), GetGValue(color), GetBValue(color)};
-    for (size_t index = 0; index < std::size(values); ++index)
-    {
-        result[1 + index * 2] = digits[values[index] >> 4];
-        result[2 + index * 2] = digits[values[index] & 15];
-    }
-    return result;
+    std::wstring text = FormatHex((GetRValue(color) << 16) | (GetGValue(color) << 8) | GetBValue(color), 6);
+    return text.replace(0, 2, L"#");
 }
 
 bool ParseThemeColor(std::wstring_view text, COLORREF* color)
 {
-    if (!color)
+    if (!color || text.size() != 7 || text[0] != L'#')
     {
         return false;
     }
-    text = TrimView(text);
-    const size_t prefix = text.size() == 7 && text[0] == L'#' ? 1 : text.size() == 8 && text.starts_with(L"0x") ? 2
-                                                                                                                : 0;
-    if (prefix != 0)
+    unsigned rgb = 0;
+    for (const wchar_t character : text.substr(1))
     {
-        unsigned rgb = 0;
-        for (const wchar_t character : text.substr(prefix))
+        const int digit = HexDigitValue(character);
+        if (digit < 0)
         {
-            const int digit = HexDigitValue(character);
-            if (digit < 0)
-            {
-                return false;
-            }
-            rgb = (rgb << 4) | static_cast<unsigned>(digit);
+            return false;
         }
-        *color = RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-        return true;
+        rgb = (rgb << 4) | static_cast<unsigned>(digit);
     }
-    if (text.find(L',') != std::wstring_view::npos)
-    {
-        unsigned values[3] = {};
-        for (size_t index = 0; index < std::size(values); ++index)
-        {
-            // whitespace may come before a component
-            while (!text.empty() && iswspace(text.front()))
-            {
-                text.remove_prefix(1);
-            }
-            size_t digits = 0;
-            while (!text.empty() && text.front() >= L'0' && text.front() <= L'9')
-            {
-                if (++digits > 3)
-                {
-                    return false;
-                }
-                values[index] = values[index] * 10 + static_cast<unsigned>(text.front() - L'0');
-                text.remove_prefix(1);
-            }
-            if (digits == 0 || values[index] > 255)
-            {
-                return false;
-            }
-            if (index + 1 < std::size(values))
-            {
-                if (text.empty() || text.front() != L',')
-                {
-                    return false;
-                }
-                text.remove_prefix(1);
-            }
-        }
-        if (text.empty())
-        {
-            *color = RGB(values[0], values[1], values[2]);
-            return true;
-        }
-    }
-    return false;
+    *color = RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+    return true;
 }
 
 }
