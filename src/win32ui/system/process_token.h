@@ -21,7 +21,7 @@ bool IsProcessTrustedInstaller();
 bool IsProcessPrivileged();
 bool IsUacEnabled();
 
-// scopes on any thread share the token, the last one restores the state from before the first
+// scopes on any thread share the token, the last one restores the state from before the first, a failed restore is retried by the next last one
 class PrivilegeScope
 {
   public:

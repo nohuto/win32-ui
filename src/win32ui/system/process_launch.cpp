@@ -109,7 +109,7 @@ DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
             winlogon_pid = process.ProcessId;
         }
     }
-    // winlogon backs up a protected lsass that can refuse its token, the sid check catches a pid reused since the snapshot
+    // winlogon backs up a protected lsass that can refuse its token, the sid check catches a pid reused by another account since the snapshot
     DWORD error = ERROR_NOT_FOUND;
     for (const DWORD process_id : {lsass_pid, winlogon_pid})
     {
@@ -171,7 +171,6 @@ DWORD OpenTrustedInstallerToken(UniqueHandle* token)
     SERVICE_STATUS_PROCESS status = {};
     DWORD error = QueryServiceProcess(service.get(), &status);
     error = error == ERROR_SUCCESS ? WaitWhileServicePending(service.get(), SERVICE_STOP_PENDING, &status) : error;
-    // running or starting service only reports ERROR_SERVICE_ALREADY_RUNNING to the start
     error = error == ERROR_SUCCESS ? StartServiceAndWait(service.get(), &status) : error;
     if (error != ERROR_SUCCESS)
     {

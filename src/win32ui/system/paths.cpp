@@ -93,9 +93,14 @@ size_t RootLength(std::wstring_view path) noexcept
     return is_separator(0) ? 1 : 0;
 }
 
-// attributes describe a link itself and fail on a share root, the handle follows the link and opens the share
+// attributes describe a link itself and can fail on a share root, only those need the handle that follows the link
 bool IsUsableDirectory(const wchar_t* path) noexcept
 {
+    const DWORD attributes = GetFileAttributesW(path);
+    if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    {
+        return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
     const UniqueFile file(CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
     BY_HANDLE_FILE_INFORMATION info;
     return file && GetFileInformationByHandle(file.get(), &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -338,7 +343,8 @@ DWORD EnsureDirectory(const wchar_t* path)
         }
         else if (error != ERROR_SUCCESS && !IsUsableDirectory(directory.c_str()))
         {
-            return error;
+            // an ancestor in the way keeps the error of the requested path
+            return error == ERROR_ALREADY_EXISTS && ends.size() > 1 ? ERROR_PATH_NOT_FOUND : error;
         }
         else
         {

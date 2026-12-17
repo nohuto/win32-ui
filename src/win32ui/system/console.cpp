@@ -25,15 +25,18 @@ bool Usable(HANDLE handle)
 UniqueFile FallbackOutput()
 {
     const auto open = [] { return UniqueFile(CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr)); };
-    UniqueFile output = open();
-    if (!output && (AttachConsole(ATTACH_PARENT_PROCESS) || AllocConsole()))
+    if (UniqueFile output = open())
     {
-        output = open();
+        return output;
     }
-    return output;
+    // both calls fail once a concurrent write attached, its console serves this write too
+    if (!AttachConsole(ATTACH_PARENT_PROCESS))
+    {
+        AllocConsole();
+    }
+    return open();
 }
 
-// read on every write, attaching and SetStdHandle change them
 HANDLE StreamHandle(ConsoleStream stream)
 {
     const HANDLE error = GetStdHandle(STD_ERROR_HANDLE);

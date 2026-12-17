@@ -73,7 +73,7 @@ struct AsyncRequest
     }
 };
 
-// deletes once HANDLE_CLOSING signals, a failed close or wait leaks the state since callbacks can still come
+// with callbacks installed it deletes once HANDLE_CLOSING signals, a failed close or wait leaks the state since callbacks can still come
 struct RequestCloser
 {
     void operator()(AsyncRequest* request) const noexcept
@@ -240,15 +240,19 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
     {
         return ERROR_CANCELLED;
     }
+    const auto failure = [&] {
+        const DWORD error = GetLastError();
+        return cancel.load() ? static_cast<DWORD>(ERROR_CANCELLED) : error;
+    };
     UniqueInternet session(WinHttpOpen(user_agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
-    if (!session)
+    if (!session && !cancel.load())
     {
         // automatic proxy needs windows 8.1
         session.reset(WinHttpOpen(user_agent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
     }
     if (!session)
     {
-        return GetLastError();
+        return failure();
     }
     EnableTls12(session.get());
     // redirects are followed here so the host check runs before each hop is contacted
@@ -261,7 +265,7 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
         const UniqueInternet connect(WinHttpConnect(session.get(), parts.host.c_str(), parts.port, 0));
         if (!connect)
         {
-            return GetLastError();
+            return failure();
         }
         const RequestOwner owner(new AsyncRequest);
         AsyncRequest& request = *owner;
@@ -272,12 +276,12 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
         }
         if (!request.done || !request.closed)
         {
-            return GetLastError();
+            return failure();
         }
         request.handle = WinHttpOpenRequest(connect.get(), L"GET", parts.path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, parts.secure ? WINHTTP_FLAG_SECURE : 0);
         if (!request.handle)
         {
-            return GetLastError();
+            return failure();
         }
         DWORD_PTR context = reinterpret_cast<DWORD_PTR>(&request);
         DWORD no_redirects = WINHTTP_DISABLE_REDIRECTS;
@@ -285,10 +289,10 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
             !WinHttpSetTimeouts(request.handle, 5000, 10000, 10000, 30000) ||
             WinHttpSetStatusCallback(request.handle, RequestCallback, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK)
         {
-            return cancel.load() ? ERROR_CANCELLED : GetLastError();
+            return failure();
         }
         request.callbacks = true;
-        // a failed step with cancel set reports the cancel, a reset connection can wake the wait early
+        // a reset connection can wake the wait early
         const auto run = [&](auto start) {
             if (cancel.load())
             {

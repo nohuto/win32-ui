@@ -23,7 +23,6 @@ namespace win32ui
 
 DWORD NameThread(HANDLE thread, const wchar_t* name) noexcept;
 
-// virtual destructor lets a queue drain free any payload
 class PostedPayload
 {
   public:
@@ -250,8 +249,12 @@ class DebouncedTask
 
     void Submit(Task task)
     {
-        std::unique_ptr<Task> displaced(new (std::nothrow) Task(std::move(task)));
-        if (!displaced)
+        std::unique_ptr<Task> displaced;
+        try
+        {
+            displaced = std::make_unique<Task>(std::move(task));
+        }
+        catch (const std::bad_alloc&)
         {
             return;
         }

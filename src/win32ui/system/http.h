@@ -14,7 +14,7 @@ namespace win32ui
 
 using HttpHostCheck = bool (*)(std::wstring_view host, bool secure);
 
-// cancel is polled every 100 ms, closing the request can take longer
+// cancel is polled every 100 ms while a request operation runs, setup steps and closing the request can take longer
 DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body);
 
 }

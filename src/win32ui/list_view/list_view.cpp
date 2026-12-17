@@ -78,6 +78,7 @@ struct ListState
     };
     std::vector<DpiWidth> dpi_widths;
     ColumnModel model;
+    int translating = 0;
     HTHEME header_theme = nullptr;
     TypedText typed;
     HWND grid_button = nullptr;
@@ -1099,12 +1100,20 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         *reinterpret_cast<std::wstring*>(lparam) = std::move(text);
         return TRUE;
     }
-    if (LRESULT translated = 0; state->model.Translate(list, message, wparam, lparam, &translated))
+    // a native call inside can destroy the list, the state outlives every translation still running
+    ++state->translating;
+    LRESULT translated = 0;
+    const bool handled = state->model.Translate(list, message, wparam, lparam, &translated);
+    --state->translating;
+    if (handled)
     {
-        // translated message can notify the parent, which can destroy the list
         if (Alive(list, state))
         {
             HookParent(list, state);
+        }
+        else if (state->translating == 0)
+        {
+            delete state;
         }
         return translated;
     }
@@ -1350,7 +1359,10 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         }
         std::erase_if(t_attached, [&](const AttachedList& entry) { return entry.list == list; });
         RemoveWindowSubclass(list, ListProc, kListSubclassId);
-        delete state;
+        if (state->translating == 0)
+        {
+            delete state;
+        }
         break;
     default:
         break;
