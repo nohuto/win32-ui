@@ -456,7 +456,7 @@ LRESULT CALLBACK GroupBoxProc(HWND group, UINT message, WPARAM wparam, LPARAM lp
         break;
     case WM_ENABLE:
         {
-            // group frame shows through controls, repaint the parent area
+            // group frame shows through controls
             const LRESULT result = DefSubclassProc(group, message, wparam, lparam);
             RECT rect = {};
             if (HWND parent = GetParent(group); ChildRect(parent, group, &rect))
@@ -479,7 +479,7 @@ LRESULT CALLBACK GroupBoxProc(HWND group, UINT message, WPARAM wparam, LPARAM lp
     return DefSubclassProc(group, message, wparam, lparam);
 }
 
-// dark trees skip native erase to avoid a window color flash, printing fills the panel color
+// dark trees skip native erase to avoid a window color flash
 LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     switch (message)
@@ -584,7 +584,6 @@ void RefreshLibraryControl(HWND window)
 {
     wchar_t name[64] = {};
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
-    // refresh leaves controls outside the library unchanged
     if (_wcsicmp(name, WC_LISTVIEWW) == 0)
     {
         RefreshListView(window);

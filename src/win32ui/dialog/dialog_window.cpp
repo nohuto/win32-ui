@@ -351,6 +351,16 @@ void CancelOpenDialogs()
     }
 }
 
+HMONITOR OpeningMonitor(HWND dialog)
+{
+    RECT owner = {};
+    if (!GetWindowRect(GetWindow(dialog, GW_OWNER), &owner))
+    {
+        return MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST);
+    }
+    return MonitorFromPoint({owner.left + (owner.right - owner.left) / 2, owner.top + (owner.bottom - owner.top) / 2}, MONITOR_DEFAULTTONEAREST);
+}
+
 void ReapplyThemeToDialogs()
 {
     // dialogs may close or open others during theme changes
@@ -470,7 +480,7 @@ bool DialogWindow::CreateTemplateWindow(HWND root_owner, const wchar_t* template
     g_creating = this;
     const HWND created = CreateDialogIndirectParamW(g_class_instance, reinterpret_cast<const DLGTEMPLATE*>(dialog.data()), root_owner, [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
     g_creating = nullptr;
-    return created != nullptr;
+    return created && hwnd_;
 }
 
 void DialogWindow::InitTemplate()

@@ -19,6 +19,13 @@ std::wstring Label(const wchar_t* text, const wchar_t* shortcut)
     return shortcut && *shortcut ? std::wstring(text) + L'\t' + shortcut : std::wstring(text);
 }
 
+bool IsMenuSeparator(HMENU menu, int position)
+{
+    MENUITEMINFOW item = {sizeof(item)};
+    item.fMask = MIIM_FTYPE | MIIM_SUBMENU;
+    return GetMenuItemInfoW(menu, static_cast<UINT>(position), TRUE, &item) && (item.fType & MFT_SEPARATOR) && !item.hSubMenu;
+}
+
 }
 
 bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
@@ -72,7 +79,7 @@ std::wstring MenuName(std::wstring text, size_t max_chars)
     constexpr std::wstring_view kEllipsis = L"...";
     if (max_chars && text.size() > max_chars)
     {
-        const size_t dots = (std::min)(max_chars, kEllipsis.size());
+        const size_t dots = std::min(max_chars, kEllipsis.size());
         size_t keep = max_chars - dots;
         keep -= keep && IS_HIGH_SURROGATE(text[keep - 1]) ? 1 : 0;
         text.resize(keep);
@@ -83,13 +90,6 @@ std::wstring MenuName(std::wstring text, size_t max_chars)
         text.insert(amp, 1, L'&');
     }
     return text;
-}
-
-bool IsMenuSeparator(HMENU menu, int position)
-{
-    MENUITEMINFOW item = {sizeof(item)};
-    item.fMask = MIIM_FTYPE | MIIM_SUBMENU;
-    return GetMenuItemInfoW(menu, static_cast<UINT>(position), TRUE, &item) && (item.fType & MFT_SEPARATOR) && !item.hSubMenu;
 }
 
 void RemoveMenuCommands(HMENU menu, std::span<const int> commands)
@@ -181,11 +181,15 @@ int TrackContextMenu(HMENU menu, POINT screen, HWND owner)
 int TrackDropdownMenu(HMENU menu, const RECT& button, HWND owner)
 {
     const ModalScope modal;
-    return TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, button.left, button.bottom, 0, owner, nullptr);
+    return TrackPopupMenu(menu, TPM_RETURNCMD, button.left, button.bottom, 0, owner, nullptr);
 }
 
 void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span<const std::wstring> labels)
 {
+    if (first > last)
+    {
+        return;
+    }
     int lowest = -1;
     for (int position = GetMenuItemCount(popup) - 1; position >= 0; --position)
     {
@@ -201,7 +205,7 @@ void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span
         DeleteMenu(popup, static_cast<UINT>(lowest - 1), MF_BYPOSITION);
     }
 
-    const size_t count = std::min(labels.size(), static_cast<size_t>(last - first) + 1);
+    const auto count = static_cast<size_t>(std::min<ULONGLONG>(labels.size(), ULONGLONG{last} - first + 1));
     if (std::none_of(labels.begin(), labels.begin() + static_cast<ptrdiff_t>(count), [](const std::wstring& label) { return !label.empty(); }))
     {
         return;

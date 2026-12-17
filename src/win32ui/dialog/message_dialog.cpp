@@ -342,20 +342,36 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
 {
     MessageDialog dialog(spec);
     const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_MESSAGE");
-    // a notice still reaches the user, the buttons of a question have no native match
+    // a notice still reaches the user, custom button labels have no native match
     if (result == -1 && spec.buttons.size() <= 1)
     {
         const std::wstring text = spec.details.empty() ? spec.message : spec.message + L"\n\n" + spec.details;
-        MessageBoxW(owner, text.c_str(), spec.title.c_str(), MB_OK | (spec.icon == IDI_ERROR ? MB_ICONERROR : 0));
+        UINT icon = 0;
+        if (spec.icon == IDI_ERROR)
+        {
+            icon = MB_ICONERROR;
+        }
+        else if (spec.icon == IDI_WARNING)
+        {
+            icon = MB_ICONWARNING;
+        }
+        else if (spec.icon == IDI_INFORMATION)
+        {
+            icon = MB_ICONINFORMATION;
+        }
+        // a disabled owner hands over to its active modal dialog like RunModal
+        const ModalScope modal;
+        MessageBoxW(owner && !IsWindowEnabled(owner) ? GetLastActivePopup(owner) : owner, text.c_str(), spec.title.c_str(), MB_OK | icon);
     }
     // a question that cant be shown must not count as yes or no
     return result == -1 ? IDCANCEL : result;
 }
 
-void ShowAbout(HWND owner, const AboutSpec& spec)
+DWORD ShowAbout(HWND owner, const AboutSpec& spec)
 {
     AboutDialog dialog(spec);
-    dialog.RunModal(owner, L"WIN32UI_ABOUT");
+    const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_ABOUT");
+    return result == -1 && GetLastError() ? GetLastError() : 0;
 }
 
 void SplitMessageText(std::wstring_view text, std::wstring* message, std::wstring* details)

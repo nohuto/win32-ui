@@ -3,9 +3,13 @@
 
 #pragma once
 
+#include <windows.h>
+
 namespace win32ui
 {
 
 void ReapplyThemeToDialogs();
+// the monitor CenterOnOwner moves a new dialog to, it opens at the client origin of its owner
+HMONITOR OpeningMonitor(HWND dialog);
 
 }

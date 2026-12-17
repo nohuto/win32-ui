@@ -25,6 +25,6 @@ struct EditMenuCommand
     bool enabled = true;
 };
 
-UINT ShowEditContextMenu(HWND edit, LPARAM screen_point, const EditMenuCommand* extra = nullptr);
+UINT ShowEditContextMenu(HWND edit, LPARAM screen_point, const EditMenuCommand* extra);
 
 }

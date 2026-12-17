@@ -525,14 +525,15 @@ class PresetEditor final : public DialogWindow
 
 }
 
-void ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks)
+DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks)
 {
     if (!hooks)
     {
-        return;
+        return ERROR_INVALID_PARAMETER;
     }
     PresetEditor editor(presets, active_name, hooks);
-    editor.RunModal(owner, L"WIN32UI_THEME_PRESETS");
+    const INT_PTR result = editor.RunModal(owner, L"WIN32UI_THEME_PRESETS");
+    return result == -1 && GetLastError() ? GetLastError() : 0;
 }
 
 }

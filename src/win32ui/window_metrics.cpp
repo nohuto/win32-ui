@@ -113,6 +113,13 @@ void RaiseMinTrackSize(HWND window, MINMAXINFO* info, SIZE size_dip, UINT dpi, b
     }
     info->ptMinTrackSize.x = std::max(info->ptMinTrackSize.x, rect.right - rect.left);
     info->ptMinTrackSize.y = std::max(info->ptMinTrackSize.y, rect.bottom - rect.top);
+    // a minimum beyond the work area would keep the window under the taskbar
+    MONITORINFO monitor = {sizeof(monitor)};
+    if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
+    {
+        info->ptMinTrackSize.x = std::min(info->ptMinTrackSize.x, monitor.rcWork.right - monitor.rcWork.left);
+        info->ptMinTrackSize.y = std::min(info->ptMinTrackSize.y, monitor.rcWork.bottom - monitor.rcWork.top);
+    }
 }
 
 void ApplySuggestedRect(HWND window, const RECT* suggested)

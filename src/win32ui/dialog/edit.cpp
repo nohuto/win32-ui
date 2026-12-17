@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cwchar>
 #include <iterator>
+#include <new>
 #include <string>
 
 namespace win32ui
@@ -76,8 +77,15 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
             HANDLE handle = GetClipboardData(CF_UNICODETEXT);
             if (const auto* data = handle ? static_cast<const wchar_t*>(GlobalLock(handle)) : nullptr)
             {
-                // the allocation need not hold a NUL
-                text.assign(data, wcsnlen(data, GlobalSize(handle) / sizeof(wchar_t)));
+                // the allocation need not hold a NUL, a failed copy leaves the stock paste
+                try
+                {
+                    text.assign(data, wcsnlen(data, GlobalSize(handle) / sizeof(wchar_t)));
+                }
+                catch (const std::bad_alloc&)
+                {
+                    text.clear();
+                }
                 GlobalUnlock(handle);
             }
             CloseClipboard();
@@ -124,10 +132,7 @@ LRESULT CALLBACK SelectOnFocusProc(HWND edit, UINT message, WPARAM wparam, LPARA
 
 void KeepSingleLine(HWND edit)
 {
-    if (edit)
-    {
-        SetWindowSubclass(edit, SingleLineProc, kSingleLineSubclassId, 0);
-    }
+    EnsureSubclass(edit, SingleLineProc, kSingleLineSubclassId);
 }
 
 void AllowLineBreaks(HWND edit)

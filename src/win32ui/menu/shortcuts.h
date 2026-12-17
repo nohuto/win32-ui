@@ -28,13 +28,11 @@ class ShortcutTable
     ShortcutTable(const ShortcutTable&) = delete;
     ShortcutTable& operator=(const ShortcutTable&) = delete;
 
-    void Create(std::span<const Shortcut> shortcuts);
-    HACCEL accelerators() const noexcept
-    {
-        return accelerators_;
-    }
+    DWORD Create(std::span<const Shortcut> shortcuts);
 
   private:
+    friend bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message));
+
     HACCEL accelerators_ = nullptr;
 };
 

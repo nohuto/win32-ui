@@ -51,7 +51,7 @@ struct AboutSpec
     std::wstring ok_text;
 };
 
-void ShowAbout(HWND owner, const AboutSpec& spec);
+DWORD ShowAbout(HWND owner, const AboutSpec& spec);
 
 // readers of CF_UNICODETEXT stop at an embedded NUL, GetLastError has the reason of a failure
 bool CopyTextToClipboard(HWND owner, std::wstring_view text);

@@ -20,7 +20,6 @@ enum class FileDialogKind
     kFolder,
 };
 
-std::vector<COMDLG_FILTERSPEC> ParseFileFilter(const wchar_t* filter);
 std::wstring DefaultExtension(const wchar_t* pattern);
 // filters must outlive the dialog
 HRESULT ConfigureFileDialog(IFileDialog* dialog, FileDialogKind kind, const FileDialogSpec& spec, const std::vector<COMDLG_FILTERSPEC>& filters);

@@ -12,7 +12,6 @@ namespace win32ui
 {
 
 std::wstring MenuName(std::wstring text, size_t max_chars = 0);
-bool IsMenuSeparator(HMENU menu, int position);
 void RemoveMenuCommands(HMENU menu, std::span<const int> commands);
 int SubMenuWithCommand(HMENU menu, UINT command);
 bool MenuContains(HMENU root, HMENU menu);

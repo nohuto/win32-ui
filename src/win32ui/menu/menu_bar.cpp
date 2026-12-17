@@ -58,8 +58,14 @@ const MenuBar::Item* MenuBar::Find(ULONG_PTR data) const
 void MenuBar::Attach(HWND window, HMENU bar)
 {
     HMENU old = GetMenu(window);
-    SetMenu(window, bar);
-    // keep items belonging to a bar still in use
+    if (!SetMenu(window, bar))
+    {
+        if (bar != old)
+        {
+            DestroyMenu(bar);
+        }
+        return;
+    }
     if (old && old != bar)
     {
         DestroyMenu(old);
@@ -92,14 +98,14 @@ void MenuBar::ApplyTheme()
     const int line_height = metrics.tmHeight + metrics.tmExternalLeading;
     // keep old item data until every menu item points to new data
     std::vector<std::unique_ptr<Item>> items;
-    const int count = GetMenuItemCount(menu_);
-    for (int index = 0; index < count; ++index)
+    bool old_data_kept = false;
+    for (int index = 0; index < GetMenuItemCount(menu_); ++index)
     {
-        // length first, the item is inserted again with its whole caption
         MENUITEMINFOW item = {sizeof(item)};
-        item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_SUBMENU | MIIM_ID | MIIM_STATE;
+        item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_SUBMENU | MIIM_ID | MIIM_STATE | MIIM_DATA;
         if (!GetMenuItemInfoW(menu_, static_cast<UINT>(index), TRUE, &item))
         {
+            old_data_kept = true;
             continue;
         }
         auto data = std::make_unique<Item>();
@@ -108,6 +114,7 @@ void MenuBar::ApplyTheme()
         item.cch = static_cast<UINT>(data->text.size());
         if (!GetMenuItemInfoW(menu_, static_cast<UINT>(index), TRUE, &item))
         {
+            old_data_kept = true;
             continue;
         }
         data->text.resize(item.cch);
@@ -118,19 +125,40 @@ void MenuBar::ApplyTheme()
         DrawTextW(dc, data->text.c_str(), static_cast<int>(data->text.size()), &measure, DT_SINGLELINE | DT_CALCRECT);
         data->width = measure.right - measure.left + Scale(10, dpi);
         data->height = std::max(line_height + Scale(4, dpi), SystemMetricForDpi(SM_CYMENU, dpi) - 1);
-        item.fMask |= MIIM_DATA;
+        const MENUITEMINFOW original = item;
         item.fType |= MFT_OWNERDRAW;
         item.dwItemData = reinterpret_cast<ULONG_PTR>(data.get());
-        items.push_back(std::move(data));
         // Windows caches bar item measurements for the item lifetime
-        RemoveMenu(menu_, static_cast<UINT>(index), MF_BYPOSITION);
-        InsertMenuItemW(menu_, static_cast<UINT>(index), TRUE, &item);
+        if (!RemoveMenu(menu_, static_cast<UINT>(index), MF_BYPOSITION))
+        {
+            old_data_kept = true;
+            continue;
+        }
+        if (!InsertMenuItemW(menu_, static_cast<UINT>(index), TRUE, &item))
+        {
+            old_data_kept = true;
+            // RemoveMenu leaves the submenu to the caller
+            if (!InsertMenuItemW(menu_, static_cast<UINT>(index), TRUE, &original))
+            {
+                if (original.hSubMenu)
+                {
+                    DestroyMenu(original.hSubMenu);
+                }
+                --index;
+            }
+            continue;
+        }
+        items.push_back(std::move(data));
     }
     if (old_font)
     {
         SelectObject(dc, old_font);
     }
     ReleaseDC(window_, dc);
+    if (old_data_kept)
+    {
+        std::move(items_.begin(), items_.end(), std::back_inserter(items));
+    }
     items_ = std::move(items);
     DrawMenuBar(window_);
 }

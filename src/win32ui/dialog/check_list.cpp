@@ -7,6 +7,7 @@
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_metrics.h"
 #include "win32ui/dialog/dialog_window.h"
+#include "win32ui/dialog/dialog_window_internal.h"
 #include "win32ui/text/text.h"
 #include "win32ui/window_metrics.h"
 
@@ -216,8 +217,7 @@ class CheckListDialog final : public DialogWindow
         if (message == WM_SETFOCUS)
         {
             auto* self = reinterpret_cast<CheckListDialog*>(dialog);
-            const int row = static_cast<int>(std::find(self->checks_.begin(), self->checks_.end(), check) - self->checks_.begin()) % self->rows_per_column_;
-            self->ScrollTo(std::clamp(self->top_row_, row - self->visible_rows_ + 1, row));
+            self->ScrollTo(self->TopRowShowing(check));
         }
         else if (message == WM_NCDESTROY)
         {
@@ -228,13 +228,14 @@ class CheckListDialog final : public DialogWindow
 
     void FitToWorkArea()
     {
+        const HMONITOR target = fit_dpi_ ? MonitorFromWindow(hwnd(), MONITOR_DEFAULTTONEAREST) : OpeningMonitor(hwnd());
         fit_dpi_ = dpi();
         columns_ = kColumns;
         const int buttons_height = Px(metrics::kDialogContentMargin) + Px(metrics::kButtonGap) + TextPx(metrics::kButtonHeight) + Px(metrics::kDialogButtonBottomMargin);
         MONITORINFO monitor = {sizeof(monitor)};
         RECT window = {};
         RECT client = {};
-        if (GetMonitorInfoW(MonitorFromWindow(hwnd(), MONITOR_DEFAULTTONEAREST), &monitor) && GetWindowRect(hwnd(), &window) && GetClientRect(hwnd(), &client))
+        if (GetMonitorInfoW(target, &monitor) && GetWindowRect(hwnd(), &window) && GetClientRect(hwnd(), &client))
         {
             const int frame = window.right - window.left - client.right;
             const int room = monitor.rcWork.right - monitor.rcWork.left - frame;
@@ -244,14 +245,13 @@ class CheckListDialog final : public DialogWindow
             {
                 --columns_;
             }
-            // template scales with font, beyond the work area use the width needed by columns
             if (client.right > room)
             {
                 SetWindowPos(hwnd(), nullptr, 0, 0, ContentWidth(columns_) + frame, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
         }
         rows_per_column_ = Rows(columns_);
-        top_row_ = std::clamp(top_row_, 0, std::max(0, rows_per_column_ - visible_rows_));
+        top_row_ = std::clamp(TopRowShowing(GetFocus()), 0, std::max(0, rows_per_column_ - visible_rows_));
         const SCROLLINFO info = {sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS, 0, rows_per_column_ - 1, static_cast<UINT>(visible_rows_), top_row_};
         SetScrollInfo(scroll_, SB_CTL, &info, FALSE);
         ShowWindow(scroll_, rows_per_column_ > visible_rows_ ? SW_SHOWNA : SW_HIDE);
@@ -267,6 +267,17 @@ class CheckListDialog final : public DialogWindow
             SetScrollPos(scroll_, SB_CTL, row, TRUE);
             Relayout();
         }
+    }
+
+    int TopRowShowing(HWND check) const
+    {
+        const auto found = std::find(checks_.begin(), checks_.end(), check);
+        if (found == checks_.end())
+        {
+            return top_row_;
+        }
+        const int row = static_cast<int>(found - checks_.begin()) % rows_per_column_;
+        return std::clamp(top_row_, row - visible_rows_ + 1, row);
     }
 
     int Rows(int columns) const

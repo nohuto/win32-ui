@@ -35,6 +35,6 @@ struct TablesSpec
     void* context = nullptr;
 };
 
-void ShowTables(HWND owner, const TablesSpec& spec);
+DWORD ShowTables(HWND owner, const TablesSpec& spec);
 
 }

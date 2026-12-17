@@ -58,6 +58,7 @@ void UpdateSample(HWND dialog, PickerState* state)
         wcsncpy_s(preview.lfFaceName, selected.lfFaceName, _TRUNCATE);
         preview.lfWeight = selected.lfWeight;
         preview.lfItalic = selected.lfItalic;
+        preview.lfCharSet = selected.lfCharSet;
     }
     wchar_t size_text[32] = {};
     GetWindowTextW(size_combo, size_text, static_cast<int>(_countof(size_text)));
@@ -193,7 +194,7 @@ void InitDialog(HWND dialog, PickerState* state)
     EnsureSubclass(dialog, DialogProc, kDialogSubclassId);
     ApplyThemeToWindow(dialog);
     AddSelectAllShortcut(dialog);
-    // once, a theme set again on every selection change costs a WM_THEMECHANGED each (B6-4)
+    // once, a theme set again on every selection change costs a WM_THEMECHANGED each
     for (const int combo : {cmb1, cmb2, cmb3, cmb5})
     {
         ThemeCombo(GetDlgItem(dialog, combo));
@@ -224,7 +225,8 @@ UINT_PTR CALLBACK HookProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     case kUpdatePreviewMessage:
         UpdateSample(hwnd, state);
         return 0;
-    case 0x02E0: // WM_DPICHANGED, not in the targeted SDK
+    // WM_DPICHANGED, not in the targeted SDK
+    case 0x02E0:
         PostMessageW(hwnd, kUpdatePreviewMessage, 0, 0);
         break;
     case WM_COMMAND:
@@ -283,7 +285,9 @@ DWORD ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_
     {
         return CommDlgExtendedError() == 0 ? ERROR_CANCELLED : ERROR_GEN_FAILURE;
     }
-    out->use_default = SameChoice(chosen, default_font);
+    // the dialog reports the script it shows, for DEFAULT_CHARSET that is the realized one
+    const UniqueFont realized(CreateFontIndirectW(&default_font));
+    out->use_default = SameChoice(chosen, default_font) && chosen.lfCharSet == FontMetrics(realized.get()).tmCharSet;
     out->font = out->use_default ? default_font : chosen;
     return ERROR_SUCCESS;
 }

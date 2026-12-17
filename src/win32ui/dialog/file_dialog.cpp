@@ -15,7 +15,10 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
+#include <new>
+#include <ranges>
 #include <utility>
 
 namespace win32ui
@@ -60,7 +63,7 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
     SetFolder(dialog, ShellUserDocuments(), true);
 }
 
-// IFileDialog::Close leaves the dialog open unless called from its own event callbacks
+// IFileDialog::Close works only inside its own event callbacks
 void CloseFileDialog(void* dialog)
 {
     UniqueCom<IOleWindow> window;
@@ -95,8 +98,8 @@ HRESULT AddChoices(IFileDialogCustomize* customize, const FileDialogSpec& spec)
 class ChoiceEvents final : public IFileDialogEvents
 {
   public:
-    ChoiceEvents(IFileDialogCustomize* customize, std::span<const FileDialogChoice> choices, std::span<const COMDLG_FILTERSPEC> filters)
-        : customize_(customize), choices_(choices), filters_(filters)
+    ChoiceEvents(std::span<const FileDialogChoice> choices, std::span<const COMDLG_FILTERSPEC> filters)
+        : choices_(choices), filters_(filters)
     {
     }
 
@@ -115,27 +118,32 @@ class ChoiceEvents final : public IFileDialogEvents
     }
     HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog* dialog) override
     {
+        UniqueCom<IFileDialogCustomize> customize;
         UINT type = 0;
-        DWORD selected = 0;
-        if (FAILED(dialog->GetFileTypeIndex(&type)) || FAILED(customize_->GetSelectedControlItem(kChoiceCombo, &selected)))
+        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(customize.put()))) || FAILED(dialog->GetFileTypeIndex(&type)))
         {
             return S_OK;
         }
+        // read before hiding, the selection of a hidden item cant be read
+        DWORD selected = 0;
+        const bool known = SUCCEEDED(customize.get()->GetSelectedControlItem(kChoiceCombo, &selected));
         for (const FileDialogChoice& choice : choices_)
         {
-            customize_->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
+            customize.get()->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
         }
-        const auto at = std::ranges::find(choices_, selected, &FileDialogChoice::id);
-        if (at != choices_.end() && Hidden(*at, type))
+        const auto at = known ? std::ranges::find(choices_, selected, &FileDialogChoice::id) : choices_.end();
+        if (at == choices_.end() || !Hidden(*at, type))
         {
-            for (auto shown = at; shown != choices_.begin();)
-            {
-                if (!Hidden(*--shown, type))
-                {
-                    customize_->SetSelectedControlItem(kChoiceCombo, shown->id);
-                    break;
-                }
-            }
+            return S_OK;
+        }
+        const auto shown = [&](const FileDialogChoice& choice) { return !Hidden(choice, type); };
+        if (const auto earlier = std::find_if(std::make_reverse_iterator(at), choices_.rend(), shown); earlier != choices_.rend())
+        {
+            customize.get()->SetSelectedControlItem(kChoiceCombo, earlier->id);
+        }
+        else if (const auto later = std::find_if(at, choices_.end(), shown); later != choices_.end())
+        {
+            customize.get()->SetSelectedControlItem(kChoiceCombo, later->id);
         }
         return S_OK;
     }
@@ -171,24 +179,37 @@ class ChoiceEvents final : public IFileDialogEvents
         {
             return false;
         }
-        const std::wstring_view patterns = filters_[type - 1].pszSpec;
-        return patterns.find(choice.file_pattern) == std::wstring_view::npos && patterns.find(L"*.*") == std::wstring_view::npos;
+        for (const auto part : std::views::split(std::wstring_view(filters_[type - 1].pszSpec), L';'))
+        {
+            const std::wstring_view pattern(part.begin(), part.end());
+            if (pattern == choice.file_pattern || pattern == L"*.*")
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
-    IFileDialogCustomize* customize_;
     std::span<const FileDialogChoice> choices_;
     std::span<const COMDLG_FILTERSPEC> filters_;
 };
 
 DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec, std::wstring* path)
 {
-    if (!path || (spec.choice && std::none_of(spec.choices.begin(), spec.choices.end(), [&](const FileDialogChoice& choice) { return choice.id == *spec.choice; })))
+    if (!path || std::ranges::any_of(spec.filters, [](const COMDLG_FILTERSPEC& filter) { return !filter.pszName || !filter.pszSpec; }) ||
+        (spec.choice && std::none_of(spec.choices.begin(), spec.choices.end(), [&](const FileDialogChoice& choice) { return choice.id == *spec.choice; })))
     {
         return ERROR_INVALID_PARAMETER;
     }
+    // registered with the dialog, it outlives the dialog on every exit
+    ChoiceEvents events(spec.choices, spec.filters);
     UniqueCom<IFileDialog> dialog;
     HRESULT hr = CoCreateInstance(kind == FileDialogKind::kSave ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put()));
-    const std::vector<COMDLG_FILTERSPEC> filters = ParseFileFilter(spec.filter);
+    std::vector<COMDLG_FILTERSPEC> filters;
+    for (const COMDLG_FILTERSPEC& filter : spec.filters)
+    {
+        filters.push_back({Text(filter.pszName), filter.pszSpec});
+    }
     if (SUCCEEDED(hr))
     {
         hr = ConfigureFileDialog(dialog.get(), kind, spec, filters);
@@ -211,17 +232,18 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
             return Win32FromHResult(hr);
         }
     }
-    ChoiceEvents events(customize.get(), spec.choices, filters);
     DWORD cookie = 0;
-    const bool typed = customize && std::ranges::any_of(spec.choices, [](const FileDialogChoice& choice) { return choice.file_pattern != nullptr; }) &&
-                       SUCCEEDED(dialog.get()->Advise(&events, &cookie));
+    if (customize && std::ranges::any_of(spec.choices, [](const FileDialogChoice& choice) { return choice.file_pattern != nullptr; }))
+    {
+        hr = dialog.get()->Advise(&events, &cookie);
+        if (FAILED(hr))
+        {
+            return Win32FromHResult(hr);
+        }
+    }
     {
         const ModalScope modal(CloseFileDialog, dialog.get());
         hr = dialog.get()->Show(owner);
-    }
-    if (typed)
-    {
-        dialog.get()->Unadvise(cookie);
     }
     DWORD chosen = 0;
     if (SUCCEEDED(hr) && customize)
@@ -250,23 +272,6 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     return ERROR_SUCCESS;
 }
 
-}
-
-std::vector<COMDLG_FILTERSPEC> ParseFileFilter(const wchar_t* filter)
-{
-    std::vector<COMDLG_FILTERSPEC> filters;
-    for (const wchar_t* cursor = filter; cursor && *cursor;)
-    {
-        const wchar_t* name = cursor;
-        cursor += wcslen(cursor) + 1;
-        if (!*cursor)
-        {
-            break;
-        }
-        filters.push_back({Text(name), cursor});
-        cursor += wcslen(cursor) + 1;
-    }
-    return filters;
 }
 
 std::wstring DefaultExtension(const wchar_t* pattern)
@@ -383,6 +388,10 @@ DWORD ChooseComputer(HWND owner, std::wstring* name)
     }
     FORMATETC format = {};
     format.cfFormat = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_DSOP_DS_SELECTION_LIST));
+    if (!format.cfFormat)
+    {
+        return GetLastError();
+    }
     format.dwAspect = DVASPECT_CONTENT;
     format.lindex = -1;
     format.tymed = TYMED_HGLOBAL;
@@ -393,13 +402,27 @@ DWORD ChooseComputer(HWND owner, std::wstring* name)
         return Win32FromHResult(hr);
     }
     const std::unique_ptr<STGMEDIUM, decltype(&ReleaseStgMedium)> release(&medium, ReleaseStgMedium);
-    if (const auto* list = static_cast<const DS_SELECTION_LIST*>(GlobalLock(medium.hGlobal)))
+    const auto* list = static_cast<const DS_SELECTION_LIST*>(GlobalLock(medium.hGlobal));
+    if (!list)
+    {
+        return GetLastError();
+    }
+    DWORD error = ERROR_SUCCESS;
+    try
     {
         if (list->cItems > 0 && list->aDsSelection[0].pwzName)
         {
             name->assign(list->aDsSelection[0].pwzName);
         }
-        GlobalUnlock(medium.hGlobal);
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    GlobalUnlock(medium.hGlobal);
+    if (error != ERROR_SUCCESS)
+    {
+        return error;
     }
     if (!name->empty() && name->back() == L'$')
     {

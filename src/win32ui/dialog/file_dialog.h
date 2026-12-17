@@ -4,6 +4,7 @@
 #pragma once
 
 #include <windows.h>
+#include <shtypes.h>
 
 #include <span>
 #include <string>
@@ -22,7 +23,7 @@ struct FileDialogChoice
 
 struct FileDialogSpec
 {
-    const wchar_t* filter = nullptr;
+    std::span<const COMDLG_FILTERSPEC> filters;
     const wchar_t* title = nullptr;
     std::wstring_view initial_name;
     std::wstring_view folder;
@@ -36,7 +37,7 @@ DWORD ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* pat
 DWORD ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path);
 DWORD ChooseFolder(HWND owner, std::wstring* path);
 DWORD ChooseComputer(HWND owner, std::wstring* name);
-// asked once per process as SYSTEM without a Desktop folder, file dialogs would show Location is not available
+// asked once per process as SYSTEM without a Desktop folder, else file dialogs show Location is not available
 void SetMissingDesktopPrompt(bool (*prompt)(HWND owner, const wchar_t* path));
 
 }

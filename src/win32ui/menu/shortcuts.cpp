@@ -28,31 +28,46 @@ ShortcutTable::~ShortcutTable()
     }
 }
 
-void ShortcutTable::Create(std::span<const Shortcut> shortcuts)
+DWORD ShortcutTable::Create(std::span<const Shortcut> shortcuts)
 {
     std::vector<ACCEL> table;
     table.reserve(shortcuts.size());
     for (const Shortcut& shortcut : shortcuts)
     {
-        if (shortcut.key)
+        if (!shortcut.key)
         {
-            table.push_back({static_cast<BYTE>(FVIRTKEY | shortcut.modifiers), shortcut.key, static_cast<WORD>(shortcut.command)});
+            continue;
+        }
+        if (shortcut.command != static_cast<WORD>(shortcut.command))
+        {
+            return ERROR_INVALID_PARAMETER;
+        }
+        table.push_back({static_cast<BYTE>(FVIRTKEY | shortcut.modifiers), shortcut.key, static_cast<WORD>(shortcut.command)});
+    }
+    HACCEL created = nullptr;
+    if (!table.empty())
+    {
+        created = CreateAcceleratorTableW(table.data(), static_cast<int>(table.size()));
+        if (!created)
+        {
+            return GetLastError();
         }
     }
     if (accelerators_)
     {
         DestroyAcceleratorTable(accelerators_);
     }
-    accelerators_ = table.empty() ? nullptr : CreateAcceleratorTableW(table.data(), static_cast<int>(table.size()));
+    accelerators_ = created;
+    return ERROR_SUCCESS;
 }
 
 bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message))
 {
-    if (!table.accelerators() || GetAncestor(message->hwnd, GA_ROOT) != main || (keep && keep(*message)))
+    if (!table.accelerators_ || GetAncestor(message->hwnd, GA_ROOT) != main || (keep && keep(*message)))
     {
         return false;
     }
-    return TranslateAcceleratorW(main, table.accelerators(), message) != FALSE;
+    return TranslateAcceleratorW(main, table.accelerators_, message) != FALSE;
 }
 
 }

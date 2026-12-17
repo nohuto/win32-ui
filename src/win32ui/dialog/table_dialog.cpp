@@ -6,6 +6,7 @@
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_metrics.h"
 #include "win32ui/dialog/dialog_window.h"
+#include "win32ui/dialog/dialog_window_internal.h"
 #include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/list_view/list_view.h"
@@ -245,13 +246,12 @@ void CreateLists(HWND dialog, State* state)
     GetWindowRect(dialog, &window);
     GetClientRect(dialog, &client);
     MONITORINFO monitor = {sizeof(monitor)};
-    GetMonitorInfoW(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST), &monitor);
+    GetMonitorInfoW(OpeningMonitor(dialog), &monitor);
     const int count = static_cast<int>(state->lists.size());
     const int needed_height = content_height + Gap(dialog) * (count + 1);
     // the minimum size keeps a header and a row in every list while the work area allows
     const int least_height = client.bottom - bottom.top + top.bottom + Gap(dialog) * (count + 1) + count * (state->title_height + least_list);
-    const int work_height = monitor.rcWork.bottom - monitor.rcWork.top - (window.bottom - window.top - client.bottom);
-    state->min_height_dip = std::max(state->min_height_dip, Unscale(std::min(least_height, work_height), state->layout_dpi));
+    state->min_height_dip = std::max(state->min_height_dip, Unscale(least_height, state->layout_dpi));
     const int extra_width = std::max(0, std::min(content_width - static_cast<int>(top.right - top.left), static_cast<int>(monitor.rcWork.right - monitor.rcWork.left) * 9 / 10 - static_cast<int>(window.right - window.left)));
     const int extra_height = std::max(0, std::min(needed_height - static_cast<int>(bottom.top - top.bottom), static_cast<int>(monitor.rcWork.bottom - monitor.rcWork.top) * 85 / 100 - static_cast<int>(window.bottom - window.top)));
     // anchors are captured after WM_INITDIALOG, set opening positions at the grown size
@@ -321,14 +321,7 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
     }
     if (message == WM_GETMINMAXINFO && state->min_width_dip > 0)
     {
-        auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-        RaiseMinTrackSize(dialog, info, {state->min_width_dip, state->min_height_dip}, DpiForWindow(dialog), true);
-        // the minimum fits the work area of the opening monitor, another one can be smaller
-        MONITORINFO monitor = {sizeof(monitor)};
-        if (GetMonitorInfoW(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST), &monitor))
-        {
-            info->ptMinTrackSize.y = std::min(info->ptMinTrackSize.y, monitor.rcWork.bottom - monitor.rcWork.top);
-        }
+        RaiseMinTrackSize(dialog, reinterpret_cast<MINMAXINFO*>(lparam), {state->min_width_dip, state->min_height_dip}, DpiForWindow(dialog), true);
         return TRUE;
     }
     switch (message)
@@ -384,11 +377,12 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
 
 }
 
-void ShowTables(HWND owner, const TablesSpec& spec)
+DWORD ShowTables(HWND owner, const TablesSpec& spec)
 {
     State state;
     state.spec = &spec;
-    RunProcDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state));
+    const INT_PTR result = RunProcDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state));
+    return result == -1 && GetLastError() ? GetLastError() : 0;
 }
 
 }
