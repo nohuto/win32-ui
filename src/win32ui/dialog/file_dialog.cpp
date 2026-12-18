@@ -5,6 +5,7 @@
 
 #include "win32ui/dialog/dialog_window.h"
 #include "win32ui/dialog/file_dialog_internal.h"
+#include "win32ui/dialog/message_dialog.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/error_text.h"
 #include "win32ui/system/paths.h"
@@ -13,6 +14,7 @@
 
 #include <objsel.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 
 #include <algorithm>
 #include <iterator>
@@ -131,10 +133,17 @@ class ChoiceEvents final : public IFileDialogEvents
         Correct(dialog);
         return S_OK;
     }
-    // writes in OnTypeChange can fail and leave a hidden choice shown, the user then confirms the corrected one
     HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog* dialog) override
     {
-        return Correct(dialog) ? S_FALSE : S_OK;
+        const HRESULT hr = Correct(dialog);
+        if (SUCCEEDED(hr))
+        {
+            return hr;
+        }
+        HWND owner = nullptr;
+        IUnknown_GetWindow(dialog, &owner);
+        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The selection couldn't be changed."), .details = FormatWin32Error(Win32FromHResult(hr)), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
+        return S_FALSE;
     }
     HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog*, IShellItem*) override
     {
@@ -197,22 +206,21 @@ class ChoiceEvents final : public IFileDialogEvents
   private:
     ~ChoiceEvents() = default;
 
-    // true when the selection had to move to a shown choice
-    bool Correct(IFileDialog* dialog)
+    HRESULT Correct(IFileDialog* dialog)
     {
         if (choices_.empty())
         {
-            return false;
+            return S_OK;
         }
         UniqueCom<IFileDialogCustomize> customize;
         if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(customize.put()))))
         {
-            return false;
+            return S_OK;
         }
         UINT type = 0;
         if (FAILED(dialog->GetFileTypeIndex(&type)))
         {
-            return false;
+            return S_OK;
         }
         // hiding the selected item can make its id unreadable
         DWORD selected = 0;
@@ -224,10 +232,11 @@ class ChoiceEvents final : public IFileDialogEvents
         DWORD shown = selected;
         if (!ShownChoice(&shown, known, type) || (known && shown == selected))
         {
-            return false;
+            return S_OK;
         }
-        customize.get()->SetSelectedControlItem(kChoiceCombo, shown);
-        return true;
+        const HRESULT hr = customize.get()->SetSelectedControlItem(kChoiceCombo, shown);
+        // let the user review a corrected choice before accepting
+        return FAILED(hr) ? hr : S_FALSE;
     }
 
     bool Hidden(const FileDialogChoice& choice, UINT type) const
@@ -236,15 +245,11 @@ class ChoiceEvents final : public IFileDialogEvents
         {
             return false;
         }
-        for (const auto part : std::views::split(std::wstring_view(filters_[type - 1].pszSpec), L';'))
-        {
+        auto patterns = std::views::split(std::wstring_view(filters_[type - 1].pszSpec), L';');
+        return std::ranges::none_of(patterns, [&](const auto part) {
             const std::wstring_view pattern(part.begin(), part.end());
-            if (pattern == choice.file_pattern || pattern == L"*.*")
-            {
-                return false;
-            }
-        }
-        return true;
+            return pattern == choice.file_pattern || pattern == L"*.*";
+        });
     }
 
     LONG refs_ = 1;

@@ -77,12 +77,12 @@ void MenuBar::ApplyTheme()
         return;
     }
     const bool contrast = ThemeHighContrast();
-    // own brush, the menu keeps using the old one until a set succeeds
+    // a failed menu update leaves the previous brush in use
     UniqueBrush background(contrast ? nullptr : CreateSolidBrush(CurrentThemeColors().background));
     MENUINFO info = {sizeof(info)};
     info.fMask = MIM_BACKGROUND;
     info.hbrBack = background.get();
-    if (SetMenuInfo(menu_, &info))
+    if ((contrast || background) && SetMenuInfo(menu_, &info))
     {
         background_ = std::move(background);
     }
@@ -184,24 +184,22 @@ void MenuBar::ApplyTheme()
         item.fType |= MFT_OWNERDRAW;
         item.dwItemData = reinterpret_cast<ULONG_PTR>(data.get());
         items_.push_back(std::move(data));
-        if (!InsertMenuItemW(menu_, position, TRUE, &item))
+        if (InsertMenuItemW(menu_, position, TRUE, &item))
         {
-            items_.pop_back();
+            if (RemoveMenu(menu_, position + 1, MF_BYPOSITION))
+            {
+                live[index] = item.dwItemData;
+                continue;
+            }
+            if (!RemoveMenu(menu_, position, MF_BYPOSITION))
+            {
+                items_.back()->duplicate = true;
+                live.push_back(item.dwItemData);
+                ++position;
+                continue;
+            }
         }
-        else if (RemoveMenu(menu_, position + 1, MF_BYPOSITION))
-        {
-            live[index] = item.dwItemData;
-        }
-        else if (RemoveMenu(menu_, position, MF_BYPOSITION))
-        {
-            items_.pop_back();
-        }
-        else
-        {
-            items_.back()->duplicate = true;
-            live.push_back(item.dwItemData);
-            ++position;
-        }
+        items_.pop_back();
     }
     if (old_font)
     {

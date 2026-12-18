@@ -38,8 +38,7 @@ struct State
     std::vector<HWND> titles;
     std::vector<HWND> lists;
     std::vector<int> heights;
-    std::vector<int> sort_columns;
-    std::vector<bool> sort_ascending;
+    SortKeys sorts;
     int title_height = 0;
     UINT layout_dpi = 0;
     int right_margin_dip = 0;
@@ -237,8 +236,7 @@ void CreateLists(HWND dialog, State* state)
         least_list = std::max(least_list, chrome + row);
         state->titles.push_back(title);
         state->lists.push_back(list);
-        state->sort_columns.push_back(-1);
-        state->sort_ascending.push_back(true);
+        state->sorts.emplace_back(-1, true);
     }
     const RECT bottom = ControlRect(dialog, IDOK);
     RECT window = {};
@@ -342,9 +340,10 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             const size_t index = static_cast<size_t>(list - state->lists.begin());
             if (list != state->lists.end() && header->code == LVN_COLUMNCLICK)
             {
-                bool ascending = state->sort_ascending[index];
-                SortListViewItems(*list, change->iSubItem, true, &state->sort_columns[index], &ascending, nullptr, CompareTextRows, const_cast<TextRows*>(&state->spec->tables[index].rows));
-                state->sort_ascending[index] = ascending;
+                auto& [column, direction] = state->sorts[index];
+                bool ascending = direction;
+                SortListViewItems(*list, change->iSubItem, true, &column, &ascending, nullptr, CompareTextRows, const_cast<TextRows*>(&state->spec->tables[index].rows));
+                direction = ascending;
                 return TRUE;
             }
             if (list != state->lists.end() && header->code == LVN_ITEMCHANGED && state->ready && HasChecks(*state, index) && ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK) &&

@@ -24,14 +24,6 @@ namespace win32ui
 namespace
 {
 
-struct LocaleCloser
-{
-    void operator()(_locale_t locale) const noexcept
-    {
-        _free_locale(locale);
-    }
-};
-
 struct CellNumber
 {
     double value = 0;
@@ -41,7 +33,7 @@ struct CellNumber
 
 bool ReadCellNumber(std::wstring_view text, CellNumber* number)
 {
-    static const UniqueNullable<_locale_t, LocaleCloser> c_locale(_create_locale(LC_NUMERIC, "C"));
+    static const UniqueNative<_locale_t, _free_locale> c_locale(_create_locale(LC_NUMERIC, "C"));
     const size_t start = text.find_first_not_of(L' ');
     if (!c_locale.get() || start == std::wstring_view::npos)
     {

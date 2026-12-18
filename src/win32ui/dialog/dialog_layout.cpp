@@ -351,7 +351,6 @@ void FitDialogText(HWND dialog)
         bool group = false;
         bool option = false;
         bool group_start = false;
-        bool edge = false;
         Control* container = nullptr;
         int depth = 0;
         int short_by = 0;
@@ -395,12 +394,12 @@ void FitDialogText(HWND dialog)
     const int option_gap = Scale(metrics::kOptionGap, dpi);
     auto width = [](const RECT& rect) { return static_cast<int>(rect.right - rect.left); };
     auto contains = [](const RECT& box, const RECT& rect) { return box.left <= rect.left && box.right >= rect.right && box.top <= rect.top && box.bottom >= rect.bottom; };
+    auto at_edge = [&](const Control& control) { return control.initial.right >= client.right; };
     LONG content_left = client.right;
     LONG content_right = client.left;
     for (Control& control : controls)
     {
-        control.edge = control.rect.right >= client.right;
-        if (!control.edge)
+        if (!at_edge(control))
         {
             content_left = std::min(content_left, control.rect.left);
             content_right = std::max(content_right, control.rect.right);
@@ -476,7 +475,7 @@ void FitDialogText(HWND dialog)
     auto left_limit = [&](const Control& control) { return control.container ? control.container->rect.left + gap : content_left; };
     auto right_limit = [&](const Control& control) { return control.container ? control.container->rect.right - gap : content_right; };
     auto shrinkable = [&](const Control& field) { return std::max(0, width(field.rect) - width(field.initial) / 2); };
-    auto same_row = [](const Control& a, const Control& b) { return &a != &b && a.container == b.container && !b.edge && a.rect.top < b.rect.bottom && a.rect.bottom > b.rect.top; };
+    auto same_row = [&](const Control& a, const Control& b) { return &a != &b && a.container == b.container && !at_edge(b) && a.rect.top < b.rect.bottom && a.rect.bottom > b.rect.top; };
     auto widen = [&](Control& control, int missing) {
         std::vector<Control*> row;
         std::vector<Control*> right_side;
@@ -585,8 +584,14 @@ void FitDialogText(HWND dialog)
             }
             for (Control* member : cluster)
             {
-                member->rect.left -= take;
-                member->rect.right -= member == &control ? 0 : take;
+                if (member == &control)
+                {
+                    member->rect.left -= take;
+                }
+                else
+                {
+                    OffsetRect(&member->rect, -take, 0);
+                }
             }
             missing -= take;
         }
@@ -602,12 +607,12 @@ void FitDialogText(HWND dialog)
         for (Control* control : order)
         {
             const int missing = needed(*control) - width(control->rect);
-            control->short_by = missing > 0 && !control->edge ? widen(*control, missing) : 0;
+            control->short_by = missing > 0 && !at_edge(*control) ? widen(*control, missing) : 0;
         }
         int grow = 0;
         for (const Control& control : controls)
         {
-            if (!control.container && !control.edge)
+            if (!control.container && !at_edge(control))
             {
                 grow = std::max({grow, control.short_by, static_cast<int>(control.rect.left + std::max(width(control.rect), needed(control)) - content_right)});
             }
@@ -624,7 +629,7 @@ void FitDialogText(HWND dialog)
         auto stretches = [&](const Control& control) { return control.field || control.group || control.short_by > 0 || control.rect.left <= content_left + gap; };
         for (Control& control : controls)
         {
-            if (!control.container && !control.edge && control.rect.right >= content_right - gap)
+            if (!control.container && !at_edge(control) && control.rect.right >= content_right - gap)
             {
                 (stretches(control) ? stretching : moving).push_back(&control);
             }
@@ -641,7 +646,7 @@ void FitDialogText(HWND dialog)
         }
         for (Control& control : controls)
         {
-            if (control.edge)
+            if (at_edge(control))
             {
                 moving.push_back(&control);
             }

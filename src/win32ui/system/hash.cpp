@@ -25,14 +25,6 @@ struct AlgorithmCloser
     }
 };
 
-struct HashCloser
-{
-    void operator()(BCRYPT_HASH_HANDLE hash) const noexcept
-    {
-        BCryptDestroyHash(hash);
-    }
-};
-
 }
 
 DWORD Sha256(std::string_view bytes, Sha256Digest* digest)
@@ -40,7 +32,7 @@ DWORD Sha256(std::string_view bytes, Sha256Digest* digest)
     UniqueNullable<BCRYPT_ALG_HANDLE, AlgorithmCloser> algorithm;
     // Vista needs a hash object from the caller, it outlives the hash handle
     std::vector<UCHAR> object;
-    UniqueNullable<BCRYPT_HASH_HANDLE, HashCloser> hash;
+    UniqueNative<BCRYPT_HASH_HANDLE, BCryptDestroyHash> hash;
     NTSTATUS status = BCryptOpenAlgorithmProvider(algorithm.put(), BCRYPT_SHA256_ALGORITHM, nullptr, 0);
     DWORD object_size = 0;
     ULONG written = 0;

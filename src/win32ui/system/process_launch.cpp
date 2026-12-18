@@ -24,22 +24,7 @@ namespace win32ui
 namespace
 {
 
-struct DestroyEnvironment
-{
-    void operator()(LPVOID block) const noexcept
-    {
-        DestroyEnvironmentBlock(block);
-    }
-};
-using UniqueEnvironment = UniqueNullable<LPVOID, DestroyEnvironment>;
-
-struct FreeWts
-{
-    void operator()(PWTS_PROCESS_INFOW processes) const noexcept
-    {
-        WTSFreeMemory(processes);
-    }
-};
+using UniqueEnvironment = UniqueNative<LPVOID, DestroyEnvironmentBlock>;
 
 std::wstring QuoteArgument(std::wstring_view argument)
 {
@@ -92,7 +77,7 @@ DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
     {
         return LastError();
     }
-    const UniqueNullable<PWTS_PROCESS_INFOW, FreeWts> owned(processes);
+    const UniqueNative<PWTS_PROCESS_INFOW, WTSFreeMemory> owned(processes);
     for (DWORD i = 0; i < process_count; ++i)
     {
         const auto& process = processes[i];

@@ -16,8 +16,7 @@ struct TextPrompt
     std::wstring_view title;
     std::wstring_view label;
     bool multiline = false;
-    bool (*browse)(void* context, HWND owner, std::wstring* line) = nullptr;
-    void* context = nullptr;
+    bool (*browse)(HWND owner, std::wstring* line) = nullptr;
 };
 
 DWORD PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text);

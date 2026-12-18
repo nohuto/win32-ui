@@ -26,14 +26,7 @@ constexpr DWORD HttpStatusError(DWORD status) noexcept
     return static_cast<DWORD>(MAKE_HRESULT(SEVERITY_ERROR, FACILITY_HTTP, status));
 }
 
-struct InternetCloser
-{
-    void operator()(HINTERNET handle) const noexcept
-    {
-        WinHttpCloseHandle(handle);
-    }
-};
-using UniqueInternet = UniqueNullable<HINTERNET, InternetCloser>;
+using UniqueInternet = UniqueNative<HINTERNET, WinHttpCloseHandle>;
 
 // one operation at a time, only the calling thread closes the handle, WinHTTP reuses closed handle values
 struct AsyncRequest
@@ -189,25 +182,24 @@ bool IsRedirect(DWORD status)
     return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
 }
 
-bool ContentLength(HINTERNET request, unsigned long long* length)
+unsigned long long ContentLength(HINTERNET request)
 {
     wchar_t text[24] = {};
     DWORD size = sizeof(text);
     if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, text, &size, WINHTTP_NO_HEADER_INDEX) || size == 0)
     {
-        return false;
+        return 0;
     }
     unsigned long long value = 0;
     for (const wchar_t c : std::wstring_view(text, size / sizeof(wchar_t)))
     {
         if (c < L'0' || c > L'9')
         {
-            return false;
+            return 0;
         }
         value = value > (ULLONG_MAX - 9) / 10 ? ULLONG_MAX : value * 10 + static_cast<unsigned>(c - L'0');
     }
-    *length = value;
-    return true;
+    return value;
 }
 
 // tls 1.2 is off by default on windows 7 and 8.0, windows 7 has it with KB3140245, other systems keep their defaults
@@ -346,16 +338,12 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
         {
             return HttpStatusError(status);
         }
-        unsigned long long length = 0;
-        const bool announced = ContentLength(request.handle, &length);
-        if (announced && length > max_bytes)
+        const auto length = ContentLength(request.handle);
+        if (length > max_bytes)
         {
             return ERROR_FILE_TOO_LARGE;
         }
-        if (announced)
-        {
-            body->reserve(static_cast<size_t>(length));
-        }
+        body->reserve(static_cast<size_t>(length));
         for (;;)
         {
             if (const DWORD error = run([&] { return WinHttpReadData(request.handle, request.piece, kPieceBytes, nullptr); }))
@@ -372,7 +360,7 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
             }
             body->append(request.piece, request.bytes);
         }
-        return announced && body->size() < length ? ERROR_HANDLE_EOF : ERROR_SUCCESS;
+        return body->size() < length ? ERROR_HANDLE_EOF : ERROR_SUCCESS;
     }
 }
 

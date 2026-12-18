@@ -16,14 +16,6 @@ namespace win32ui
 namespace
 {
 
-struct DestroyWindowFn
-{
-    void operator()(HWND window) const noexcept
-    {
-        DestroyWindow(window);
-    }
-};
-
 // both sides read the image path the same way, subst drives and short names dont matter
 bool RunsThisExe(DWORD process_id)
 {
@@ -85,7 +77,7 @@ DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD 
         return ERROR_INVALID_PARAMETER;
     }
     const std::wstring data(text);
-    const UniqueNullable<HWND, DestroyWindowFn> sender(CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr));
+    const UniqueNative<HWND, DestroyWindow> sender(CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr));
     if (!sender)
     {
         return GetLastError();

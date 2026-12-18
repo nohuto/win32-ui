@@ -42,8 +42,15 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
         // command lookup could stop at a duplicate in an earlier submenu
         const UINT position = static_cast<UINT>(index);
         const bool submenu = id == static_cast<UINT>(-1);
-        const int command = static_cast<int>(id);
-        const bool enabled = submenu ? UpdateMenuPopup(GetSubMenu(popup, index), hooks) : !hooks.enabled || hooks.enabled(hooks.context, command);
+        bool enabled = true;
+        if (submenu)
+        {
+            enabled = UpdateMenuPopup(GetSubMenu(popup, index), hooks);
+        }
+        else if (hooks.enabled)
+        {
+            enabled = hooks.enabled(hooks.context, static_cast<int>(id));
+        }
         if (hooks.enabled)
         {
             EnableMenuItem(popup, position, MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -53,6 +60,7 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
         {
             continue;
         }
+        const int command = static_cast<int>(id);
         if (hooks.checked)
         {
             CheckMenuItem(popup, position, MF_BYPOSITION | (hooks.checked(hooks.context, command) ? MF_CHECKED : MF_UNCHECKED));
@@ -62,7 +70,7 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
         {
             MENUITEMINFOW item = {sizeof(item)};
             item.fMask = MIIM_STRING;
-            item.dwTypeData = const_cast<wchar_t*>(text.c_str());
+            item.dwTypeData = text.data();
             SetMenuItemInfoW(popup, position, TRUE, &item);
         }
     }

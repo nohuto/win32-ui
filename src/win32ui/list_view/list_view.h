@@ -34,6 +34,7 @@ struct ListColumn
     int format = LVCFMT_LEFT;
     bool visible = true;
     bool available = true;
+    bool operator==(const ListColumn&) const = default;
 };
 
 bool AttachListView(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 0);

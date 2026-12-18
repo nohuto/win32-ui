@@ -454,7 +454,6 @@ bool DecodeBase64Body(std::wstring_view text, size_t padding, std::vector<unsign
 bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* bytes, std::wstring* error)
 {
     bytes->clear();
-    // check the size before copying url input
     if (text.size() > MAXDWORD)
     {
         *error = Text(L"Input is too large to decode.");

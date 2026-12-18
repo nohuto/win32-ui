@@ -16,6 +16,8 @@ namespace win32ui
 namespace
 {
 
+constexpr size_t kMaxTitle = size_t{1} << 20;
+
 bool OwnerData(HWND list)
 {
     return (GetWindowLongPtrW(list, GWL_STYLE) & LVS_OWNERDATA) != 0;
@@ -26,7 +28,6 @@ bool OwnerData(HWND list)
 // headers report no length and can return their own text buffer
 std::wstring HeaderText(HWND header, int index, std::wstring_view fallback)
 {
-    constexpr size_t kMaxTitle = size_t{1} << 20;
     wchar_t first[64];
     std::vector<wchar_t> grown;
     wchar_t* buffer = first;
@@ -43,7 +44,11 @@ std::wstring HeaderText(HWND header, int index, std::wstring_view fallback)
         }
         if (item.pszText != buffer)
         {
-            return item.pszText && item.pszText != LPSTR_TEXTCALLBACKW ? item.pszText : L"";
+            if (!item.pszText || item.pszText == LPSTR_TEXTCALLBACKW)
+            {
+                return {};
+            }
+            return std::wstring(item.pszText, wcsnlen(item.pszText, kMaxTitle - 1));
         }
         const size_t length = wcsnlen(buffer, size);
         if (length + 1 < size || size >= kMaxTitle)
@@ -333,12 +338,13 @@ bool ColumnModel::Hide(HWND list, int subitem)
                     break;
                 }
                 // list may point at its own copy instead of filling the buffer
-                const bool own = item.pszText != buffer.data();
-                const size_t length = own ? (item.pszText ? std::wcslen(item.pszText) : 0) : wcsnlen_s(buffer.data(), buffer.size());
+                const wchar_t* text = item.pszText ? item.pszText : L"";
+                const bool own = text != buffer.data();
+                const size_t length = wcsnlen(text, own ? kMaxTitle - 1 : buffer.size());
                 if (own || length + 1 < buffer.size())
                 {
                     const UINT id = static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0));
-                    texts.try_emplace(id, item.pszText ? item.pszText : L"", length);
+                    texts.try_emplace(id, text, length);
                     break;
                 }
                 buffer.resize(buffer.size() * 2);
@@ -851,17 +857,23 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
     }
 }
 
-void ColumnModel::ForgetCells(UINT message, UINT id)
+void ColumnModel::ForgetCells(HWND list, UINT message, UINT id)
 {
+    // a subclass can insert rows while the delete is forwarded
+    const bool rows_left = message == LVM_DELETEALLITEMS && Direct(list, LVM_GETITEMCOUNT, 0, 0) > 0;
     for (Column& column : columns_)
     {
-        if (message == LVM_DELETEALLITEMS)
+        if (message != LVM_DELETEALLITEMS)
         {
-            column.texts.clear();
+            column.texts.erase(id);
+        }
+        else if (rows_left)
+        {
+            std::erase_if(column.texts, [&](const auto& cell) { return Direct(list, LVM_MAPIDTOINDEX, cell.first, 0) < 0; });
         }
         else
         {
-            column.texts.erase(id);
+            column.texts.clear();
         }
     }
 }

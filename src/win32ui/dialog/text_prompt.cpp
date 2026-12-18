@@ -151,7 +151,7 @@ class TextPromptDialog final : public DialogWindow
     void AppendBrowsed()
     {
         std::wstring line;
-        if (!prompt_.browse(prompt_.context, hwnd(), &line) || line.empty())
+        if (!prompt_.browse(hwnd(), &line) || line.empty())
         {
             return;
         }
@@ -166,7 +166,7 @@ class TextPromptDialog final : public DialogWindow
         SetFocus(edit_);
     }
 
-    const TextPrompt& prompt_;
+    const TextPrompt prompt_;
     std::wstring title_;
     std::wstring label_;
     bool initialized_ = false;

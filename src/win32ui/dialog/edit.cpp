@@ -167,19 +167,19 @@ void SelectAllOnFocus(HWND edit)
     }
 }
 
-void SetEditPadding(HWND edit, int horizontal_dip, int min_vertical_dip)
+void SetEditPadding(HWND edit)
 {
     if (!edit)
     {
         return;
     }
     const UINT dpi = WindowDpi(edit);
-    const int horizontal = Scale(horizontal_dip, dpi);
+    const int horizontal = Scale(6, dpi);
     SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(horizontal, horizontal));
     RECT rect = {};
     GetClientRect(edit, &rect);
     InflateRect(&rect, -horizontal, 0);
-    int pad = Scale(min_vertical_dip, dpi);
+    int pad = Scale(2, dpi);
     const TEXTMETRICW metrics = FontMetrics(nullptr, edit);
     if (metrics.tmHeight > 0)
     {

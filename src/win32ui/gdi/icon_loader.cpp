@@ -105,13 +105,8 @@ UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(i
     ImageList_SetBkColor(images.get(), CLR_NONE);
     for (int index = 0; index < count; ++index)
     {
-        HICON icon = load(index);
-        const bool added = ImageListAddOrBlank(images.get(), icon, size);
-        if (icon)
-        {
-            DestroyIcon(icon);
-        }
-        if (!added)
+        const UniqueIcon icon(load(index));
+        if (!ImageListAddOrBlank(images.get(), icon.get(), size))
         {
             return {};
         }

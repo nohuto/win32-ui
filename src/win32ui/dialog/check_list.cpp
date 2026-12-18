@@ -147,7 +147,7 @@ class CheckListDialog final : public DialogWindow
                         checked.push_back(index);
                     }
                 }
-                if (spec_.accept && !spec_.accept(spec_.context, hwnd(), checked))
+                if (spec_.accept && !spec_.accept(hwnd(), checked))
                 {
                     return true;
                 }

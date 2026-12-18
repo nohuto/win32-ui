@@ -6,7 +6,6 @@
 #include "win32ui/dialog/combo_box.h"
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_window.h"
-#include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/list_view/sort.h"
 #include "win32ui/menu/popup_menu.h"
@@ -33,8 +32,6 @@ namespace
 constexpr int kGroupPresetsId = 2114;
 constexpr int kGroupColorsId = 2115;
 constexpr int kGroupTemplatesId = 2116;
-constexpr int kCopyCommand = 0x7F00;
-constexpr int kSelectAllCommand = 0x7F01;
 
 // name is one line of the preset file and the reader trims it
 std::wstring Trimmed(std::wstring text)
@@ -170,35 +167,22 @@ class PresetEditor final : public DialogWindow
                 End(IDOK);
             }
             return true;
-        case kCopyCommand:
-            if (const std::wstring text = SelectedRowsText(GetFocus() == color_list_ ? color_list_ : preset_list_); !text.empty())
-            {
-                CopyTextOrShowError(hwnd(), text);
-            }
-            return true;
-        case kSelectAllCommand:
-            SelectAllListItems(GetFocus() == color_list_ ? color_list_ : preset_list_);
-            return true;
         default:
-            return false;
+            return RunListRowCommand(GetFocus() == color_list_ ? color_list_ : preset_list_, id);
         }
     }
 
-    LRESULT OnNotify(NMHDR* header, bool* handled) override
+    LRESULT OnNotify(NMHDR* header, bool*) override
     {
-        *handled = false;
         if (header->hwndFrom == preset_list_ && header->code == LVN_ITEMCHANGED)
         {
             const auto* change = reinterpret_cast<NMLISTVIEW*>(header);
             LPARAM data = -1;
-            if ((change->uNewState & LVIS_SELECTED) && ListViewItemData(preset_list_, change->iItem, &data))
+            const bool selected = (change->uNewState & LVIS_SELECTED) != 0;
+            if ((selected && ListViewItemData(preset_list_, change->iItem, &data)) ||
+                (!selected && (change->uOldState & LVIS_SELECTED) && ListView_GetSelectedCount(preset_list_) == 0))
             {
                 selected_ = static_cast<int>(data);
-                SyncSelection();
-            }
-            else if ((change->uOldState & LVIS_SELECTED) && !(change->uNewState & LVIS_SELECTED) && ListView_GetSelectedCount(preset_list_) == 0)
-            {
-                selected_ = -1;
                 SyncSelection();
             }
         }
@@ -456,9 +440,7 @@ class PresetEditor final : public DialogWindow
         }
 
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        const bool can_select_all = ListView_GetItemCount(list) > 0 && !(GetWindowLongPtrW(list, GWL_STYLE) & LVS_SINGLESEL);
-        AppendMenuItem(menu, row_flags, kCopyCommand, Text(L"&Copy"), L"Ctrl+C");
-        AppendMenuItem(menu, MF_STRING | (can_select_all ? 0 : MF_GRAYED), kSelectAllCommand, Text(L"Select &All"), L"Ctrl+A");
+        AppendListRowCommands(menu, list);
         SetFocus(list);
         const int chosen = TrackContextMenu(menu, screen, hwnd());
         if (chosen != 0)

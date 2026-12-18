@@ -150,6 +150,7 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
     }
     std::wstring languages(code);
     languages.push_back(L'\0');
+    // an empty code selects the user languages
     if (code.empty())
     {
         ULONG count = 0;
@@ -206,7 +207,7 @@ std::vector<LanguagePack> InstalledLanguages(const wchar_t* folder)
 {
     std::vector<LanguagePack> packs;
     ForEachFile(JoinPath(folder, L"*.po").c_str(), [&](const WIN32_FIND_DATAW& data) {
-        // the pattern also matches short names, an empty code selects the user languages
+        // the pattern also matches short names
         if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && HasFileExtension(data.cFileName, L".po") && wcslen(data.cFileName) > 3)
         {
             std::wstring code(data.cFileName, wcslen(data.cFileName) - 3);

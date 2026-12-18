@@ -20,12 +20,12 @@ constexpr int kTipMaxWidthDip = 600;
 constexpr int kTipCursorGapDip = 18;
 
 // tip is a popup without the child DPI messages its control gets
-LRESULT CALLBACK ToolDpiProc(HWND control, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
+LRESULT CALLBACK ToolDpiProc(HWND control, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
 {
     // WM_DPICHANGED_BEFOREPARENT, not in the targeted SDK
     if (message == 0x02E2)
     {
-        SendMessageW(reinterpret_cast<HWND>(data), TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(control)));
+        SendMessageW(reinterpret_cast<HWND>(id), TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(control)));
     }
     else if (message == WM_NCDESTROY)
     {
@@ -70,7 +70,7 @@ HWND AddTooltip(HWND owner, HWND control, const wchar_t* text)
     }
     SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(owner)));
     // without the destroy link the control would keep sending to a destroyed tip
-    if (SetWindowSubclass(control, ToolDpiProc, reinterpret_cast<UINT_PTR>(tip), reinterpret_cast<DWORD_PTR>(tip)) &&
+    if (SetWindowSubclass(control, ToolDpiProc, reinterpret_cast<UINT_PTR>(tip), 0) &&
         !SetWindowSubclass(tip, TipDestroyProc, 1, reinterpret_cast<DWORD_PTR>(control)))
     {
         RemoveWindowSubclass(control, ToolDpiProc, reinterpret_cast<UINT_PTR>(tip));

@@ -5,6 +5,7 @@
 
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
+#include "win32ui/handle_owner.h"
 #include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/system_api.h"
 #include "win32ui/theme/palette.h"
@@ -53,7 +54,9 @@ std::vector<HWND>& OpenDialogs()
     return dialogs;
 }
 
-void ApplyTheme(HWND dialog)
+}
+
+void ApplyRegisteredTheme(HWND dialog)
 {
     if (!g_theme || !g_theme->apply)
     {
@@ -83,7 +86,10 @@ void ApplyTheme(HWND dialog)
     }
 }
 
-// control return still inserts a line break in multiline edits
+namespace
+{
+
+// leave control return to the edit
 bool PressDefaultOnReturn(HWND dialog, const MSG& message)
 {
     if (message.message != WM_KEYDOWN || message.wParam != VK_RETURN || GetKeyState(VK_CONTROL) < 0 || !IsChild(dialog, message.hwnd))
@@ -261,23 +267,21 @@ bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const Di
     window_class.style = CS_HREDRAW | CS_VREDRAW;
     window_class.hInstance = instance;
     window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    UniqueIcon small_icon;
     if (icon)
     {
         window_class.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(icon));
-        window_class.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(icon), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+        small_icon.reset(static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(icon), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR)));
+        window_class.hIconSm = small_icon.get();
     }
     window_class.lpszClassName = class_name;
     window_class.cbWndExtra = kObjectOffset + sizeof(void*);
     const ATOM atom = RegisterClassExW(&window_class);
     if (!atom)
     {
-        // only the small icon is owned
-        if (window_class.hIconSm)
-        {
-            DestroyIcon(window_class.hIconSm);
-        }
         return false;
     }
+    small_icon.release();
     g_caption_icon = window_class.hIconSm != nullptr || window_class.hIcon != nullptr;
     g_class_name = class_name;
     g_class_atom = atom;
@@ -368,7 +372,7 @@ void ReapplyThemeToDialogs()
         {
             continue;
         }
-        ApplyTheme(dialog);
+        ApplyRegisteredTheme(dialog);
         // grid buttons and tooltips can live outside the control tree
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
@@ -393,7 +397,7 @@ HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HW
         return nullptr;
     }
     dialog->owned = true;
-    return dialog->window();
+    return dialog->hwnd();
 }
 
 void EndDialogWindow(HWND dialog, INT_PTR result)
@@ -419,11 +423,6 @@ DialogWindow* DialogWindow::FromWindow(HWND window) noexcept
         return nullptr;
     }
     return reinterpret_cast<DialogWindow*>(GetWindowLongPtrW(window, kObjectOffset));
-}
-
-const DialogTheme* DialogWindow::theme() noexcept
-{
-    return g_theme;
 }
 
 void DialogWindow::FinishControls(const std::vector<HWND>& from_template)
@@ -525,7 +524,7 @@ void DialogWindow::InitTemplate()
         GetSystemMenu(hwnd_, TRUE);
     }
     FinishControls(from_template);
-    ApplyTheme(hwnd_);
+    ApplyRegisteredTheme(hwnd_);
     Relayout();
     if ((GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME) && min_width_dip_ == 0 && min_height_dip_ == 0)
     {

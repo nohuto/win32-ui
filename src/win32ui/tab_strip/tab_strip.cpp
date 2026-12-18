@@ -44,6 +44,7 @@ constexpr size_t kMaxLabel = 32768;
 struct TabState
 {
     const TabStripHooks* hooks = nullptr;
+    int pins = 1;
     int hot = -1;
     int close_hot = -1;
     int close_down = -1;
@@ -130,31 +131,15 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
 {
     // tab control adds the image width plus the horizontal padding
     const int width = std::max(1, Scale(kCloseDip + 2 * kCloseGapDip, dpi) - 2 * Scale(kPadXDip, dpi));
-    // a nested refresh during the readback would install a list this call then adopts and frees, so it reruns after the install
-    if (state->installing)
-    {
-        state->rerun = true;
-    }
-    else if (!state->close_room || state->close_room_width != width)
+    if (!state->close_room || state->close_room_width != width)
     {
         UniqueImageList images(ImageList_Create(width, 1, ILC_COLOR32, 1, 0));
         if (!images || !ImageList_SetImageCount(images.get(), 1))
         {
             return;
         }
-        state->installing = true;
         TabCtrl_SetImageList(strip, images.get());
-        if (StateOf(strip) != state)
-        {
-            return;
-        }
-        const HIMAGELIST installed = TabCtrl_GetImageList(strip);
-        if (StateOf(strip) != state)
-        {
-            return;
-        }
-        state->installing = false;
-        if (installed != images.get())
+        if (TabCtrl_GetImageList(strip) != images.get())
         {
             return;
         }
@@ -162,7 +147,7 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
         state->close_room_width = width;
     }
     const int count = TabCtrl_GetItemCount(strip);
-    for (int index = 0; index < count && StateOf(strip) == state; ++index)
+    for (int index = 0; index < count; ++index)
     {
         TCITEMW item = {};
         item.mask = TCIF_IMAGE;
@@ -183,10 +168,10 @@ RECT LabelRect(HWND strip, const TabState* state, int index, const RECT& item)
 
 std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
 {
-    // a font callback can rename, resize or close the strip, so geometry follows it
+    // a font callback can rename or resize the strip, so geometry follows it
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(strip, WM_GETFONT, 0, 0));
     RECT item = {};
-    if (!TabCtrl_GetItemRect(strip, index, &item) || StateOf(strip) != state)
+    if (!TabCtrl_GetItemRect(strip, index, &item))
     {
         return {};
     }
@@ -314,7 +299,8 @@ class TabAccessible final : public IAccessible
     }
     HRESULT STDMETHODCALLTYPE get_accChildCount(long* count) override
     {
-        if (!Connected())
+        TabState* state = *link_;
+        if (!state)
         {
             return CO_E_OBJNOTCONNECTED;
         }
@@ -322,7 +308,8 @@ class TabAccessible final : public IAccessible
         {
             return E_POINTER;
         }
-        *count = static_cast<long>(TabCtrl_GetItemCount(strip_) + ClosableTabs(strip_, *link_).size());
+        const StatePin pin(state);
+        *count = static_cast<long>(TabCtrl_GetItemCount(strip_) + ClosableTabs(strip_, state).size());
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_accChild(VARIANT child, IDispatch** dispatch) override
@@ -391,10 +378,12 @@ class TabAccessible final : public IAccessible
     }
     HRESULT STDMETHODCALLTYPE get_accState(VARIANT child, VARIANT* state_out) override
     {
-        if (!Connected())
+        TabState* state = *link_;
+        if (!state)
         {
             return CO_E_OBJNOTCONNECTED;
         }
+        const StatePin pin(state);
         const int index = CloseIndex(child);
         if (index < 0)
         {
@@ -404,7 +393,7 @@ class TabAccessible final : public IAccessible
         RECT client = {};
         RECT shown = {};
         GetClientRect(strip_, &client);
-        const bool visible = IsWindowVisible(strip_) && CloseRect(strip_, *link_, index, &close) && IntersectRect(&shown, &close, &client);
+        const bool visible = IsWindowVisible(strip_) && CloseRect(strip_, state, index, &close) && IntersectRect(&shown, &close, &client);
         state_out->vt = VT_I4;
         state_out->lVal = (visible ? 0 : STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN) | (IsWindowEnabled(strip_) ? 0 : STATE_SYSTEM_UNAVAILABLE);
         return S_OK;
@@ -459,17 +448,19 @@ class TabAccessible final : public IAccessible
     }
     HRESULT STDMETHODCALLTYPE accLocation(long* left, long* top, long* width, long* height, VARIANT child) override
     {
-        if (!Connected())
+        TabState* state = *link_;
+        if (!state)
         {
             return CO_E_OBJNOTCONNECTED;
         }
+        const StatePin pin(state);
         const int index = CloseIndex(child);
         if (index < 0)
         {
             return standard_.get()->accLocation(left, top, width, height, child);
         }
         RECT close = {};
-        if (!CloseRect(strip_, *link_, index, &close))
+        if (!CloseRect(strip_, state, index, &close))
         {
             return S_FALSE;
         }
@@ -490,19 +481,21 @@ class TabAccessible final : public IAccessible
     }
     HRESULT STDMETHODCALLTYPE accHitTest(long x, long y, VARIANT* child) override
     {
-        if (!Connected())
+        TabState* state = *link_;
+        if (!state)
         {
             return CO_E_OBJNOTCONNECTED;
         }
+        const StatePin pin(state);
         POINT point = {x, y};
         ScreenToClient(strip_, &point);
         RECT client = {};
         GetClientRect(strip_, &client);
-        const std::vector<int> closes = PtInRect(&client, point) ? ClosableTabs(strip_, *link_) : std::vector<int>();
+        const std::vector<int> closes = PtInRect(&client, point) ? ClosableTabs(strip_, state) : std::vector<int>();
         for (size_t position = 0; position < closes.size(); ++position)
         {
             RECT close = {};
-            if (CloseRect(strip_, *link_, closes[position], &close) && PtInRect(&close, point))
+            if (CloseRect(strip_, state, closes[position], &close) && PtInRect(&close, point))
             {
                 child->vt = VT_I4;
                 child->lVal = static_cast<long>(TabCtrl_GetItemCount(strip_) + position + 1);
@@ -513,10 +506,12 @@ class TabAccessible final : public IAccessible
     }
     HRESULT STDMETHODCALLTYPE accDoDefaultAction(VARIANT child) override
     {
-        if (!Connected())
+        TabState* state = *link_;
+        if (!state)
         {
             return CO_E_OBJNOTCONNECTED;
         }
+        const StatePin pin(state);
         const int index = CloseIndex(child);
         if (index < 0)
         {
@@ -526,7 +521,7 @@ class TabAccessible final : public IAccessible
         {
             return E_FAIL;
         }
-        return PostMessageW(strip_, CloseMessage(), static_cast<WPARAM>(index), (*link_)->tab_changes) ? S_OK : E_FAIL;
+        return PostMessageW(strip_, CloseMessage(), static_cast<WPARAM>(index), state->tab_changes) ? S_OK : E_FAIL;
     }
     HRESULT STDMETHODCALLTYPE put_accName(VARIANT, BSTR) override
     {
@@ -544,16 +539,18 @@ class TabAccessible final : public IAccessible
     }
     int CloseIndex(const VARIANT& child) const
     {
-        if (child.vt != VT_I4)
+        TabState* state = *link_;
+        if (child.vt != VT_I4 || !state)
         {
             return -1;
         }
+        const StatePin pin(state);
         const long position = child.lVal - TabCtrl_GetItemCount(strip_) - 1;
         if (position < 0)
         {
             return -1;
         }
-        const std::vector<int> closes = ClosableTabs(strip_, *link_);
+        const std::vector<int> closes = ClosableTabs(strip_, state);
         return position < static_cast<long>(closes.size()) ? closes[static_cast<size_t>(position)] : -1;
     }
     static HRESULT Nothing(BSTR* text)
@@ -732,6 +729,7 @@ void SelectFocused(HWND strip)
 LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
 {
     auto* state = reinterpret_cast<TabState*>(data);
+    const StatePin pin(state);
     const POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
     if (message == CloseMessage())
     {
@@ -739,7 +737,10 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         if (const int index = static_cast<int>(wparam); lparam == state->tab_changes && IsWindowEnabled(strip) && index < TabCtrl_GetItemCount(strip) && CanClose(state, index))
         {
             ForgetTabs(strip, state);
-            state->hooks->close(state->hooks->context, index);
+            if (state->hooks)
+            {
+                state->hooks->close(state->hooks->context, index);
+            }
         }
         return 0;
     }
@@ -759,7 +760,8 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         {
             const int index = static_cast<int>(header->idFrom);
             std::wstring label = ClippedLabel(strip, state, index);
-            if (StateOf(strip) != state)
+            // the pin can free a closed strip before the tooltip copies the text
+            if (!IsWindow(strip))
             {
                 return 0;
             }
@@ -825,11 +827,10 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
             ReleaseCapture();
             InvalidateRect(strip, nullptr, FALSE);
             RECT close = {};
-            if (CloseRect(strip, state, index, &close) && PtInRect(&close, point))
+            if (CloseRect(strip, state, index, &close) && PtInRect(&close, point) && state->hooks)
             {
                 state->hot = -1;
                 state->close_hot = -1;
-                // hook may delete tabs or destroy the strip, dont access it afterward
                 state->hooks->close(state->hooks->context, index);
             }
             return 0;
@@ -884,7 +885,8 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         }
         TabCtrl_SetImageList(strip, nullptr);
         RemoveWindowSubclass(strip, TabProc, kTabSubclassId);
-        delete state;
+        state->hooks = nullptr;
+        --state->pins;
         break;
     default:
         break;
@@ -922,35 +924,35 @@ void RefreshTabStrip(HWND strip)
     {
         return;
     }
-    // renames and font changes can change rows without changing cached fit inputs
-    state->fit_inputs = {};
-    state->row_height = 0;
-    state->hot = -1;
-    state->close_hot = -1;
-    const UINT dpi = WindowDpi(strip);
-    ReserveCloseRoom(strip, state, dpi);
-    if (StateOf(strip) != state)
+    // a nested install would leave a list this call then adopts and frees, requests during the refresh get one whole replay
+    if (state->installing)
     {
+        state->rerun = true;
         return;
     }
-    // whole refresh from the call that finished the install, the sends below would apply the older dpi
-    if (!state->installing && std::exchange(state->rerun, false))
+    const StatePin pin(state);
+    state->installing = true;
+    for (int pass = 0; pass == 0 || (pass == 1 && std::exchange(state->rerun, false)); ++pass)
     {
-        RefreshTabStrip(strip);
-        return;
+        // renames and font changes can change rows without changing cached fit inputs
+        state->fit_inputs = {};
+        state->row_height = 0;
+        state->hot = -1;
+        state->close_hot = -1;
+        const UINT dpi = WindowDpi(strip);
+        ReserveCloseRoom(strip, state, dpi);
+        TabCtrl_SetPadding(strip, Scale(kPadXDip, dpi), Scale(kPadYDip, dpi));
+        SendMessageW(strip, TCM_SETMINTABWIDTH, 0, Scale(kTabMinWidthDip, dpi));
+        ApplyFrame(state->hooks, strip);
+        ApplyFrame(state->hooks, FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));
+        if (state->tip)
+        {
+            ApplyFrame(state->hooks, state->tip);
+            SendMessageW(state->tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, dpi));
+        }
     }
-    // sends below can close the strip and free its state
-    const TabStripHooks* hooks = state->hooks;
-    HWND tip = state->tip;
-    TabCtrl_SetPadding(strip, Scale(kPadXDip, dpi), Scale(kPadYDip, dpi));
-    SendMessageW(strip, TCM_SETMINTABWIDTH, 0, Scale(kTabMinWidthDip, dpi));
-    ApplyFrame(hooks, strip);
-    ApplyFrame(hooks, FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));
-    if (tip)
-    {
-        ApplyFrame(hooks, tip);
-        SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, dpi));
-    }
+    state->installing = false;
+    state->rerun = false;
     InvalidateRect(strip, nullptr, FALSE);
 }
 
@@ -973,6 +975,7 @@ int FitTabStrip(HWND strip, int width, int max_height)
     {
         return 0;
     }
+    const StatePin pin(state);
     if (!state->row_height)
     {
         state->row_height = TabStripRowHeight(strip);

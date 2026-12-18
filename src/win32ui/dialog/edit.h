@@ -14,7 +14,7 @@ void AllowLineBreaks(HWND edit);
 void AddSelectAllShortcut(HWND window);
 void SelectAllOnFocus(HWND edit);
 // call again after a size, font or dpi change
-void SetEditPadding(HWND edit, int horizontal_dip, int min_vertical_dip);
+void SetEditPadding(HWND edit);
 
 struct EditMenuCommand
 {

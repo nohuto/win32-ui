@@ -6,7 +6,6 @@
 #include "win32ui/handle_owner.h"
 
 #include <windows.h>
-
 #include <commctrl.h>
 
 #include <functional>
@@ -18,7 +17,7 @@ inline constexpr int kIconDip = 16;
 
 HICON LoadIconResource(int resource_id, UINT dpi);
 HICON LoadIconFromFile(PCWSTR path, UINT dpi);
-// the loader must return owned icons because each is destroyed after insertion
+// null requests a blank cell, other icons are consumed even on failure
 UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(int index)>& load);
 
 }

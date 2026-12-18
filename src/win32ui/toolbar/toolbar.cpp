@@ -7,6 +7,7 @@
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/gdi/icon_loader.h"
+#include "win32ui/handle_owner.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
@@ -30,6 +31,7 @@ constexpr int kBarMarginDip = 4;
 struct ToolbarState
 {
     const ToolbarHooks* hooks = nullptr;
+    int pins = 1;
     std::vector<int> commands;
     UniqueImageList images;
     bool installing = false;
@@ -50,59 +52,50 @@ ToolbarState* StateOf(HWND toolbar)
 
 HWND ToolbarOfTip(HWND tip)
 {
-    const auto found = std::ranges::find_if(g_toolbars, [tip](HWND toolbar) { return reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)) == tip; });
-    return found == g_toolbars.end() ? nullptr : *found;
+    // a tooltip query can close a toolbar and erase it from the registry
+    const std::vector<HWND> toolbars = g_toolbars;
+    const auto found = std::ranges::find_if(toolbars, [tip](HWND toolbar) { return reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)) == tip; });
+    return found == toolbars.end() ? nullptr : *found;
 }
 
 bool LoadIcons(HWND toolbar, ToolbarState* state)
 {
-    // a nested refresh during the readback would install a list this call then adopts and frees, so it reruns after the install
+    // a nested load would install a list this call then adopts and frees, requests during the load get one replay
     if (state->installing)
     {
         state->rerun = true;
         return false;
     }
-    const UINT dpi = WindowDpi(toolbar);
-    const int size = Scale(kIconDip, dpi);
-    // the icon hook can close the toolbar and free its state
-    const ToolbarHooks* hooks = state->hooks;
-    const std::vector<int> commands = state->commands;
-    UniqueImageList images = CreateIconStrip(size, static_cast<int>(commands.size()), [&](int index) {
-        return hooks && hooks->icon ? hooks->icon(hooks->context, commands[index], dpi) : nullptr;
-    });
-    if (!images || StateOf(toolbar) != state)
-    {
-        return false;
-    }
     state->installing = true;
-    // sizing with dropdown arrows adds six pixels after dpi changes
-    const LRESULT extended = SendMessageW(toolbar, TB_GETEXTENDEDSTYLE, 0, 0);
-    SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended & ~TBSTYLE_EX_DRAWDDARROWS);
-    SendMessageW(toolbar, TB_SETPADDING, 0, MAKELPARAM(Scale(kPaddingXDip, dpi), Scale(kPaddingYDip, dpi)));
-    SendMessageW(toolbar, TB_SETBITMAPSIZE, 0, MAKELPARAM(size, size));
-    const int button = size + Scale(kButtonMarginDip, dpi);
-    SendMessageW(toolbar, TB_SETBUTTONSIZE, 0, MAKELPARAM(button, button));
-    SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
-    if (StateOf(toolbar) != state)
+    bool adopted = false;
+    for (int pass = 0; pass == 0 || (pass == 1 && std::exchange(state->rerun, false)); ++pass)
     {
-        return false;
-    }
-    SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended);
-    const auto installed = reinterpret_cast<HIMAGELIST>(SendMessageW(toolbar, TB_GETIMAGELIST, 0, 0));
-    if (StateOf(toolbar) != state)
-    {
-        return false;
+        const UINT dpi = WindowDpi(toolbar);
+        const int size = Scale(kIconDip, dpi);
+        UniqueImageList images = CreateIconStrip(size, static_cast<int>(state->commands.size()), [&](int index) {
+            return state->hooks && state->hooks->icon ? state->hooks->icon(state->hooks->context, state->commands[static_cast<size_t>(index)], dpi) : nullptr;
+        });
+        if (!images)
+        {
+            break;
+        }
+        // sizing with dropdown arrows adds six pixels after dpi changes
+        const LRESULT extended = SendMessageW(toolbar, TB_GETEXTENDEDSTYLE, 0, 0);
+        SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended & ~TBSTYLE_EX_DRAWDDARROWS);
+        SendMessageW(toolbar, TB_SETPADDING, 0, MAKELPARAM(Scale(kPaddingXDip, dpi), Scale(kPaddingYDip, dpi)));
+        SendMessageW(toolbar, TB_SETBITMAPSIZE, 0, MAKELPARAM(size, size));
+        const int button = size + Scale(kButtonMarginDip, dpi);
+        SendMessageW(toolbar, TB_SETBUTTONSIZE, 0, MAKELPARAM(button, button));
+        SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
+        SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended);
+        adopted = reinterpret_cast<HIMAGELIST>(SendMessageW(toolbar, TB_GETIMAGELIST, 0, 0)) == images.get();
+        if (adopted)
+        {
+            state->images = std::move(images);
+        }
     }
     state->installing = false;
-    const bool adopted = installed == images.get();
-    if (adopted)
-    {
-        state->images = std::move(images);
-    }
-    if (std::exchange(state->rerun, false))
-    {
-        return LoadIcons(toolbar, state);
-    }
+    state->rerun = false;
     return adopted;
 }
 
@@ -243,6 +236,7 @@ LRESULT CustomDraw(HWND toolbar, ToolbarState* state, NMTBCUSTOMDRAW* draw)
 LRESULT CALLBACK ToolbarProc(HWND toolbar, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
 {
     auto* state = reinterpret_cast<ToolbarState*>(data);
+    const StatePin pin(state);
     switch (message)
     {
     case WM_SETFOCUS:
@@ -266,7 +260,8 @@ LRESULT CALLBACK ToolbarProc(HWND toolbar, UINT message, WPARAM wparam, LPARAM l
     case WM_NCDESTROY:
         std::erase(g_toolbars, toolbar);
         RemoveWindowSubclass(toolbar, ToolbarProc, kToolbarSubclassId);
-        delete state;
+        state->hooks = nullptr;
+        --state->pins;
         break;
     default:
         break;
@@ -290,6 +285,7 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
         return nullptr;
     }
     ToolbarState* state = created.release();
+    const StatePin pin(state);
     g_toolbars.push_back(toolbar);
     state->hooks = hooks;
     SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
@@ -324,8 +320,8 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
     SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     // toolbar does not retain window text
     SetAccessibleName(toolbar, name ? name : L"");
-    ApplyFrame(hooks, toolbar);
-    ApplyFrame(hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
+    ApplyFrame(state->hooks, toolbar);
+    ApplyFrame(state->hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     return toolbar;
 }
 
@@ -336,19 +332,14 @@ void RefreshToolbar(HWND toolbar)
     {
         return;
     }
-    // sends below can close the toolbar and free its state
-    const ToolbarHooks* hooks = state->hooks;
+    const StatePin pin(state);
     {
         const RedrawScope redraw(toolbar, 0);
         LoadIcons(toolbar, state);
         SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     }
-    if (StateOf(toolbar) != state)
-    {
-        return;
-    }
-    ApplyFrame(hooks, toolbar);
-    ApplyFrame(hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
+    ApplyFrame(state->hooks, toolbar);
+    ApplyFrame(state->hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     InvalidateRect(toolbar, nullptr, TRUE);
 }
 
@@ -372,32 +363,37 @@ bool ToolbarNotify(NMHDR* header, LRESULT* result)
     {
         return false;
     }
-    if (header->code == TTN_GETDISPINFOW)
+    const bool tooltip = header->code == TTN_GETDISPINFOW;
+    HWND toolbar = tooltip ? ToolbarOfTip(header->hwndFrom) : header->hwndFrom;
+    ToolbarState* state = StateOf(toolbar);
+    if (!state)
     {
-        HWND toolbar = ToolbarOfTip(header->hwndFrom);
-        ToolbarState* state = StateOf(toolbar);
-        if (!state)
-        {
-            return false;
-        }
+        return false;
+    }
+    const StatePin pin(state);
+    if (tooltip)
+    {
         auto* info = reinterpret_cast<NMTTDISPINFOW*>(header);
         const int command = static_cast<int>(info->hdr.idFrom);
-        // the hooks and text reads can close the toolbar and free its state
-        const ToolbarHooks* hooks = state->hooks;
-        std::wstring tip = hooks && hooks->tip ? hooks->tip(hooks->context, command) : std::wstring();
+        std::wstring tip = state->hooks && state->hooks->tip ? state->hooks->tip(state->hooks->context, command) : std::wstring();
         if (tip.empty())
         {
+            // a subclass can lengthen the text after the length read
             const int length = static_cast<int>(SendMessageW(toolbar, TB_GETBUTTONTEXTW, command, 0));
             tip.resize(static_cast<size_t>(std::max(length, 0)) + 1);
-            SendMessageW(toolbar, TB_GETBUTTONTEXTW, command, reinterpret_cast<LPARAM>(tip.data()));
-            tip.resize(static_cast<size_t>(std::max(length, 0)));
+            TBBUTTONINFOW button = {sizeof(button), TBIF_TEXT};
+            button.pszText = tip.data();
+            button.cchText = static_cast<int>(tip.size());
+            SendMessageW(toolbar, TB_GETBUTTONINFOW, command, reinterpret_cast<LPARAM>(&button));
+            tip.resize(wcsnlen(tip.data(), tip.size()));
         }
-        const wchar_t* shortcut = hooks && hooks->shortcut ? hooks->shortcut(command) : nullptr;
+        const wchar_t* shortcut = state->hooks && state->hooks->shortcut ? state->hooks->shortcut(command) : nullptr;
         if (shortcut && *shortcut)
         {
             tip.append(L" (").append(shortcut).append(L")");
         }
-        if (StateOf(toolbar) != state)
+        // the pin can free a closed toolbar before the tooltip copies the text
+        if (!IsWindow(toolbar))
         {
             return false;
         }
@@ -405,12 +401,6 @@ bool ToolbarNotify(NMHDR* header, LRESULT* result)
         info->lpszText = state->tip.data();
         *result = 0;
         return true;
-    }
-    HWND toolbar = header->hwndFrom;
-    ToolbarState* state = StateOf(toolbar);
-    if (!state)
-    {
-        return false;
     }
     if (header->code == NM_CUSTOMDRAW)
     {

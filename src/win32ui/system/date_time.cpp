@@ -38,7 +38,7 @@ std::wstring TimePattern(bool with_seconds)
     return pattern.empty() ? LocaleText(LOCALE_STIMEFORMAT) : pattern;
 }
 
-// patterns hold at most 80 characters, their output can be longer
+// expanded date and time fields can outgrow the stack buffer
 template <typename Format>
 std::optional<std::wstring> Formatted(const Format& format)
 {
@@ -212,18 +212,13 @@ const YearOffsets* YearOf(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG t
     if (!SameZone(cache.zone, zone))
     {
         cache.zone = zone;
-        for (YearOffsets& year : cache.years)
-        {
-            year = {};
-        }
+        std::ranges::fill(cache.years, YearOffsets{});
         cache.next = 0;
     }
-    for (const YearOffsets& year : cache.years)
+    const auto hit = std::ranges::find_if(cache.years, [tick](const YearOffsets& year) { return tick >= year.begin && tick < year.end; });
+    if (hit != std::end(cache.years))
     {
-        if (tick >= year.begin && tick < year.end)
-        {
-            return &year;
-        }
+        return hit;
     }
     const SYSTEMTIME first = {utc_year, 1, 0, 1, 0, 0, 0, 0};
     const SYSTEMTIME after = {static_cast<WORD>(utc_year + 1), 1, 0, 1, 0, 0, 0, 0};

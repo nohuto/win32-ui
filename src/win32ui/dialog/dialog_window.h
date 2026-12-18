@@ -39,7 +39,7 @@ class DialogWindow
     // the owner must route keyboard messages for modeless dialogs
     bool OpenModeless(HWND owner, const wchar_t* template_name);
     void End(INT_PTR result);
-    HWND window() const noexcept
+    HWND hwnd() const noexcept
     {
         return hwnd_;
     }
@@ -59,11 +59,6 @@ class DialogWindow
     {
     }
 
-    HWND hwnd() const noexcept
-    {
-        return hwnd_;
-    }
-    static const DialogTheme* theme() noexcept;
     static DialogWindow* FromWindow(HWND window) noexcept;
     const FontSet& fonts() const noexcept
     {

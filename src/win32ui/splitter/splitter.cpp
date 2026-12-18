@@ -6,6 +6,7 @@
 #include "win32ui/accessible_name.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/gdi_cache.h"
+#include "win32ui/handle_owner.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
@@ -30,6 +31,7 @@ constexpr int kKeyStepDip = 8;
 struct SplitterState
 {
     const SplitterHooks* hooks = nullptr;
+    int pins = 1;
     bool columns = false;
     bool resizes_after = false;
     bool dragging = false;
@@ -84,6 +86,7 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
     {
         return DefWindowProcW(splitter, message, wparam, lparam);
     }
+    const StatePin pin(state);
     switch (message)
     {
     case WM_ERASEBKGND:
@@ -117,7 +120,6 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
             if (const int size = SizeAt(state, Along(splitter, state, lparam)); size != state->size)
             {
                 state->size = size;
-                // resize hook may destroy the bar, dont access it afterward
                 state->hooks->resize(state->hooks->context, splitter, size, false);
             }
         }
@@ -132,13 +134,11 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
             if (released)
             {
                 ReleaseCapture();
-                // a capture change handler can destroy the bar
-                if (GetWindowLongPtrW(splitter, 0) != reinterpret_cast<LONG_PTR>(state))
-                {
-                    return 0;
-                }
             }
-            state->hooks->resize(state->hooks->context, splitter, size, true);
+            if (state->hooks)
+            {
+                state->hooks->resize(state->hooks->context, splitter, size, true);
+            }
         }
         return 0;
     case WM_SETFOCUS:
@@ -155,14 +155,18 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
             {
                 const int step = Scale(kKeyStepDip, WindowDpi(splitter)) * (forward ? 1 : -1);
                 const int size = state->hooks->size(state->hooks->context, splitter) + (state->resizes_after ? -step : step);
-                state->hooks->resize(state->hooks->context, splitter, size, true);
+                if (state->hooks)
+                {
+                    state->hooks->resize(state->hooks->context, splitter, size, true);
+                }
                 return 0;
             }
             break;
         }
     case WM_NCDESTROY:
         SetWindowLongPtrW(splitter, 0, 0);
-        delete state;
+        state->hooks = nullptr;
+        --state->pins;
         break;
     default:
         break;

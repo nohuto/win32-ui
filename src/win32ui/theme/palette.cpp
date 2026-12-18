@@ -21,6 +21,8 @@ namespace
 constexpr ThemeColors kDark = {RGB(20, 20, 20), RGB(20, 20, 20), RGB(34, 34, 34), RGB(14, 14, 14), RGB(34, 34, 34), RGB(66, 66, 66), RGB(200, 200, 200), RGB(170, 170, 170), RGB(90, 162, 255), RGB(38, 79, 120), RGB(255, 255, 255), RGB(44, 44, 44), RGB(90, 162, 255), RGB(255, 120, 110), true};
 constexpr ThemeColors kLight = {RGB(245, 245, 245), RGB(255, 255, 255), RGB(242, 242, 242), RGB(235, 235, 235), RGB(242, 242, 242), RGB(204, 204, 204), RGB(32, 32, 32), RGB(96, 96, 96), RGB(0, 120, 215), RGB(229, 241, 255), RGB(32, 32, 32), RGB(236, 236, 236), RGB(0, 120, 215), RGB(186, 32, 24), false};
 
+constexpr const wchar_t* kModeNames[] = {L"system", L"light", L"dark", L"custom"};
+
 struct PaletteState
 {
     ThemeMode mode = ThemeMode::kSystem;
@@ -202,27 +204,17 @@ bool ThemeMessage(UINT message, LPARAM lparam)
 
 const wchar_t* ThemeModeName(ThemeMode mode)
 {
-    switch (mode)
-    {
-    case ThemeMode::kLight:
-        return L"light";
-    case ThemeMode::kDark:
-        return L"dark";
-    case ThemeMode::kCustom:
-        return L"custom";
-    default:
-        return L"system";
-    }
+    const size_t index = static_cast<size_t>(mode);
+    return kModeNames[index < std::size(kModeNames) ? index : 0];
 }
 
 bool ParseThemeMode(std::wstring_view name, ThemeMode* mode)
 {
-    for (const ThemeMode candidate : {ThemeMode::kSystem, ThemeMode::kLight, ThemeMode::kDark, ThemeMode::kCustom})
+    for (size_t index = 0; index < std::size(kModeNames); ++index)
     {
-        const std::wstring_view known = ThemeModeName(candidate);
-        if (EqualsInsensitive(name, known))
+        if (EqualsInsensitive(name, kModeNames[index]))
         {
-            *mode = candidate;
+            *mode = static_cast<ThemeMode>(index);
             return true;
         }
     }

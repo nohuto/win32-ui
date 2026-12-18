@@ -139,17 +139,8 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     }
 
     const std::wstring text = WindowText(draw->hdr.hwndFrom);
-    RECT text_rect = rect;
-    if (left_text)
-    {
-        text_rect.right = box.left - padding;
-        text_rect.left += padding;
-    }
-    else
-    {
-        text_rect.left = box.right + padding;
-        text_rect.right -= padding;
-    }
+    RECT text_rect = {left_text ? rect.left : box.right, rect.top, left_text ? box.left : rect.right, rect.bottom};
+    InflateRect(&text_rect, -padding, 0);
     const COLORREF text_color = disabled ? colors.muted_text : colors.text;
     const bool multiline = (style & BS_MULTILINE) != 0;
     const UINT format = (multiline ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS) | (show_cues ? 0 : DT_HIDEPREFIX);
@@ -558,18 +549,10 @@ void ApplyControl(HWND window)
     InvalidateRect(window, nullptr, TRUE);
 }
 
-struct AtomCloser
-{
-    void operator()(ATOM atom) const noexcept
-    {
-        GlobalDeleteAtom(atom);
-    }
-};
-
 LPCWSTR RoleProperty()
 {
     // a global atom reference outlives the process unless it is deleted
-    static const UniqueNullable<ATOM, AtomCloser> atom(GlobalAddAtomW(L"win32ui.TextRole"));
+    static const UniqueNative<ATOM, GlobalDeleteAtom> atom(GlobalAddAtomW(L"win32ui.TextRole"));
     return MAKEINTATOM(atom.get());
 }
 
@@ -631,15 +614,11 @@ void SetThemeClass(HWND window, const wchar_t* dark_class, const wchar_t* light_
     {
         return;
     }
-    if (ThemeHighContrast())
-    {
-        AllowDarkForWindow(window, false);
-        SetWindowTheme(window, nullptr, nullptr);
-        return;
-    }
-    const bool dark = ThemeDark();
+    const bool contrast = ThemeHighContrast();
+    const bool dark = !contrast && ThemeDark();
+    const wchar_t* name = dark ? dark_class : light_class;
     AllowDarkForWindow(window, dark);
-    SetWindowTheme(window, dark ? dark_class : light_class, nullptr);
+    SetWindowTheme(window, contrast ? nullptr : name, nullptr);
 }
 
 void ReapplyTheme(HWND top_level)
@@ -732,13 +711,10 @@ HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)
             return ThemeBrush(ThemeFill::kBackground);
         }
     case WM_CTLCOLORBTN:
-        SetTextColor(hdc, control && !IsWindowEnabled(control) ? colors.muted_text : colors.text);
-        SetBkColor(hdc, colors.surface);
-        SetBkMode(hdc, TRANSPARENT);
-        return ThemeBrush(ThemeFill::kBackground);
     default:
-        SetTextColor(hdc, colors.text);
-        SetBkColor(hdc, colors.background);
+        const bool button = message == WM_CTLCOLORBTN;
+        SetTextColor(hdc, button && control && !IsWindowEnabled(control) ? colors.muted_text : colors.text);
+        SetBkColor(hdc, button ? colors.surface : colors.background);
         SetBkMode(hdc, TRANSPARENT);
         return ThemeBrush(ThemeFill::kBackground);
     }

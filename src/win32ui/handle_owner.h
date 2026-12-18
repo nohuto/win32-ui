@@ -4,7 +4,6 @@
 #pragma once
 
 #include <windows.h>
-
 #include <commctrl.h>
 #include <objbase.h>
 
@@ -77,10 +76,15 @@ class UniqueResource
 namespace detail
 {
 
-template <BOOL(WINAPI* Closer)(HANDLE)>
-struct HandleTraitsBase
+template <BOOL(WINAPI* Closer)(HANDLE), bool NullDefault>
+struct HandleTraits
 {
     using type = HANDLE;
+    static HANDLE Invalid() noexcept
+    {
+        return NullDefault ? nullptr : INVALID_HANDLE_VALUE;
+    }
+    // invalid handle value also represents the current process
     static bool Valid(HANDLE handle) noexcept
     {
         return handle != nullptr && handle != INVALID_HANDLE_VALUE;
@@ -88,33 +92,6 @@ struct HandleTraitsBase
     static void Close(HANDLE handle) noexcept
     {
         Closer(handle);
-    }
-};
-
-}
-
-// invalid handle value also represents the current process
-struct KernelHandleTraits : detail::HandleTraitsBase<CloseHandle>
-{
-    static HANDLE Invalid() noexcept
-    {
-        return nullptr;
-    }
-};
-
-struct FileHandleTraits : detail::HandleTraitsBase<CloseHandle>
-{
-    static HANDLE Invalid() noexcept
-    {
-        return INVALID_HANDLE_VALUE;
-    }
-};
-
-struct FindHandleTraits : detail::HandleTraitsBase<FindClose>
-{
-    static HANDLE Invalid() noexcept
-    {
-        return INVALID_HANDLE_VALUE;
     }
 };
 
@@ -137,6 +114,12 @@ struct ComCloser
     }
 };
 
+}
+
+using KernelHandleTraits = detail::HandleTraits<CloseHandle, true>;
+using FileHandleTraits = detail::HandleTraits<CloseHandle, false>;
+using FindHandleTraits = detail::HandleTraits<FindClose, false>;
+
 template <typename T, typename Closer>
 struct NullableTraits
 {
@@ -158,27 +141,31 @@ struct NullableTraits
 template <typename T, typename Closer>
 using UniqueNullable = UniqueResource<NullableTraits<T, Closer>>;
 
+template <typename T, auto Close>
+using UniqueNative = UniqueNullable<T, detail::NativeCloser<Close>>;
+
 using UniqueHandle = UniqueResource<KernelHandleTraits>;
 using UniqueFile = UniqueResource<FileHandleTraits>;
 using UniqueFind = UniqueResource<FindHandleTraits>;
-using UniqueHKey = UniqueNullable<HKEY, NativeCloser<RegCloseKey>>;
+using UniqueHKey = UniqueNative<HKEY, RegCloseKey>;
+using UniqueIcon = UniqueNative<HICON, DestroyIcon>;
 
 template <typename T>
-using UniqueGdiObject = UniqueNullable<T, NativeCloser<DeleteObject>>;
+using UniqueGdiObject = UniqueNative<T, DeleteObject>;
 
 using UniqueFont = UniqueGdiObject<HFONT>;
 using UniqueBrush = UniqueGdiObject<HBRUSH>;
 
 template <typename T>
-using UniqueLocal = UniqueNullable<T, NativeCloser<LocalFree>>;
+using UniqueLocal = UniqueNative<T, LocalFree>;
 
 template <typename T>
-using UniqueCoTask = UniqueNullable<T, NativeCloser<CoTaskMemFree>>;
+using UniqueCoTask = UniqueNative<T, CoTaskMemFree>;
 
 template <typename T>
-using UniqueCom = UniqueNullable<T*, ComCloser>;
+using UniqueCom = UniqueNullable<T*, detail::ComCloser>;
 
-using UniqueImageList = UniqueNullable<HIMAGELIST, NativeCloser<ImageList_Destroy>>;
+using UniqueImageList = UniqueNative<HIMAGELIST, ImageList_Destroy>;
 
 // a repeated successful initialization also needs a matching uninitialize
 class ComInit
@@ -205,6 +192,33 @@ class ComInit
 
   private:
     HRESULT hr_;
+};
+
+// the window holds one pin, a send or callback can destroy the window and the last pin frees its state
+template <typename State>
+class StatePin
+{
+  public:
+    explicit StatePin(State* state) noexcept
+        : state_(state)
+    {
+        if (state_)
+        {
+            ++state_->pins;
+        }
+    }
+    ~StatePin()
+    {
+        if (state_ && --state_->pins == 0)
+        {
+            delete state_;
+        }
+    }
+    StatePin(const StatePin&) = delete;
+    StatePin& operator=(const StatePin&) = delete;
+
+  private:
+    State* state_;
 };
 
 }

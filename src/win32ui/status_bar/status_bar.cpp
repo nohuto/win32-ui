@@ -8,6 +8,7 @@
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/gdi/gdi_cache.h"
+#include "win32ui/handle_owner.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/theme/palette_internal.h"
 #include "win32ui/window_metrics.h"
@@ -36,7 +37,10 @@ constexpr int kTextInset = 4;
 struct StatusState
 {
     const StatusBarHooks* hooks = nullptr;
+    int pins = 1;
     std::vector<StatusPart> parts;
+    // a read back would trust the text length a subclass reports
+    std::vector<std::wstring> texts;
     HWND tip = nullptr;
     std::wstring tip_text;
     std::wstring message;
@@ -80,38 +84,28 @@ void ThemeProgress(const StatusState* state)
     {
         return;
     }
-    if (ThemeStatusBarCustom())
+    const bool custom = ThemeStatusBarCustom();
+    const ThemeColors colors = custom ? CurrentThemeColors() : ThemeColors{};
+    // no visual style provides a dark progress track, classic mode uses bar colors
+    const wchar_t* theme = custom ? L"" : nullptr;
+    SetWindowTheme(state->progress, theme, theme);
+    SendMessageW(state->progress, PBM_SETBKCOLOR, 0, custom ? colors.surface : CLR_DEFAULT);
+    SendMessageW(state->progress, PBM_SETBARCOLOR, 0, custom ? colors.accent : CLR_DEFAULT);
+    if (!custom)
     {
-        const ThemeColors colors = CurrentThemeColors();
-        // no visual style provides a dark progress track, classic mode uses bar colors
-        SetWindowTheme(state->progress, L"", L"");
-        SendMessageW(state->progress, PBM_SETBKCOLOR, 0, colors.surface);
-        SendMessageW(state->progress, PBM_SETBARCOLOR, 0, colors.accent);
-        return;
+        ApplyFrame(state->hooks, state->progress);
     }
-    SetWindowTheme(state->progress, nullptr, nullptr);
-    SendMessageW(state->progress, PBM_SETBKCOLOR, 0, CLR_DEFAULT);
-    SendMessageW(state->progress, PBM_SETBARCOLOR, 0, CLR_DEFAULT);
-    ApplyFrame(state->hooks, state->progress);
 }
 
-std::wstring PartText(HWND bar, int part)
+std::wstring_view PartText(const StatusState* state, int part)
 {
-    const int length = LOWORD(SendMessageW(bar, SB_GETTEXTLENGTHW, part, 0));
-    std::wstring text(static_cast<size_t>(length) + 1, L'\0');
-    if (length > 0)
-    {
-        SendMessageW(bar, SB_GETTEXTW, part, reinterpret_cast<LPARAM>(text.data()));
-    }
-    text.resize(static_cast<size_t>(length));
-    return text;
+    return part >= 0 && static_cast<size_t>(part) < state->texts.size() ? std::wstring_view(state->texts[static_cast<size_t>(part)]) : std::wstring_view();
 }
 
-std::vector<int> TextWidths(HWND bar, const std::vector<std::wstring_view>& texts)
+std::vector<int> TextWidths(HWND bar, HFONT font, const std::vector<std::wstring_view>& texts)
 {
     std::vector<int> widths;
     HDC dc = GetDC(bar);
-    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(bar, WM_GETFONT, 0, 0));
     const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
     for (const std::wstring_view text : texts)
     {
@@ -189,6 +183,8 @@ void PlaceProgress(HWND bar, StatusState* state)
 
 void LayoutParts(HWND bar, StatusState* state)
 {
+    // before the parts are read, the font read can replace them
+    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(bar, WM_GETFONT, 0, 0));
     if (!state->parts.empty())
     {
         RECT client = {};
@@ -199,7 +195,7 @@ void LayoutParts(HWND bar, StatusState* state)
         {
             samples.push_back(part.fill ? std::wstring_view() : std::wstring_view(part.sample));
         }
-        std::vector<int> widths = TextWidths(bar, samples);
+        std::vector<int> widths = TextWidths(bar, font, samples);
         for (size_t index = 0; index < widths.size(); ++index)
         {
             const StatusPart& part = state->parts[index];
@@ -221,6 +217,8 @@ void LayoutParts(HWND bar, StatusState* state)
             std::partial_sum(first, edges.end(), first, [](int left, int right) { return std::max(left, right); });
         }
         edges.back() = -1;
+        // the native bar drops the text of removed parts
+        state->texts.resize(std::min(state->texts.size(), edges.size()));
         SendMessageW(bar, SB_SETPARTS, edges.size(), reinterpret_cast<LPARAM>(edges.data()));
     }
     if (state->tip)
@@ -237,7 +235,7 @@ void SetMinHeight(HWND bar)
     SendMessageW(bar, WM_SIZE, 0, 0);
 }
 
-void Paint(HWND bar, HDC hdc, const ThemeColors& colors)
+void Paint(HWND bar, const StatusState* state, HDC hdc, const ThemeColors& colors)
 {
     RECT client = {};
     GetClientRect(bar, &client);
@@ -264,8 +262,8 @@ void Paint(HWND bar, HDC hdc, const ThemeColors& colors)
         }
         RECT text = part;
         InflateRect(&text, -(borders[2] + Scale(kTextInset, WindowDpi(bar))), 0);
-        const std::wstring content = PartText(bar, index);
-        DrawTextW(hdc, content.c_str(), static_cast<int>(content.size()), &text, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS | DT_NOPREFIX);
+        const std::wstring_view content = PartText(state, index);
+        DrawTextW(hdc, content.data(), static_cast<int>(content.size()), &text, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
     if (GripShown(bar))
     {
@@ -299,6 +297,7 @@ void Paint(HWND bar, HDC hdc, const ThemeColors& colors)
 LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
 {
     auto* state = reinterpret_cast<StatusState*>(data);
+    const StatePin pin(state);
     switch (message)
     {
     case WM_ERASEBKGND:
@@ -318,7 +317,7 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
         if (ThemeStatusBarCustom())
         {
             const ThemeColors colors = CurrentThemeColors();
-            Paint(bar, reinterpret_cast<HDC>(wparam), colors);
+            Paint(bar, state, reinterpret_cast<HDC>(wparam), colors);
             return 0;
         }
         break;
@@ -353,15 +352,21 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
             state->tip_text = state->hooks && state->hooks->part_tip ? state->hooks->part_tip(state->hooks->context, part) : std::wstring();
             if (state->tip_text.empty())
             {
-                state->tip_text = PartText(bar, part);
+                const HFONT font = reinterpret_cast<HFONT>(SendMessageW(bar, WM_GETFONT, 0, 0));
                 RECT rect = {};
                 SendMessageW(bar, SB_GETRECT, part, reinterpret_cast<LPARAM>(&rect));
-                if (state->tip_text.empty() || TextWidths(bar, {state->tip_text}).front() <= TextRoom(bar, rect))
+                const int room = TextRoom(bar, rect);
+                const std::wstring_view text = PartText(state, part);
+                if (TextWidths(bar, font, {text}).front() > room)
                 {
-                    state->tip_text.clear();
+                    state->tip_text = text;
                 }
             }
-            reinterpret_cast<NMTTDISPINFOW*>(lparam)->lpszText = state->tip_text.data();
+            // the pin can free a closed bar before the tooltip copies the text
+            if (IsWindow(bar))
+            {
+                reinterpret_cast<NMTTDISPINFOW*>(lparam)->lpszText = state->tip_text.data();
+            }
             return 0;
         }
         break;
@@ -372,7 +377,8 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
             DestroyWindow(state->tip);
         }
         RemoveWindowSubclass(bar, StatusProc, kStatusSubclassId);
-        delete state;
+        state->hooks = nullptr;
+        --state->pins;
         break;
     default:
         break;
@@ -420,6 +426,7 @@ void SetStatusParts(HWND bar, const std::vector<StatusPart>& parts)
 {
     if (StatusState* state = StateOf(bar); state && state->parts != parts)
     {
+        const StatePin pin(state);
         state->parts = parts;
         LayoutParts(bar, state);
     }
@@ -427,10 +434,17 @@ void SetStatusParts(HWND bar, const std::vector<StatusPart>& parts)
 
 void SetStatusText(HWND bar, int part, std::wstring_view text)
 {
-    if (PartText(bar, part) != text)
+    StatusState* state = StateOf(bar);
+    if (!state || part < 0 || part > SB_SIMPLEID || PartText(state, part) == text)
     {
-        const std::wstring copy(text);
-        SendMessageW(bar, SB_SETTEXTW, part, reinterpret_cast<LPARAM>(copy.c_str()));
+        return;
+    }
+    const StatePin pin(state);
+    std::wstring copy(text);
+    if (SendMessageW(bar, SB_SETTEXTW, static_cast<WPARAM>(part), reinterpret_cast<LPARAM>(copy.c_str())))
+    {
+        state->texts.resize(std::max(state->texts.size(), static_cast<size_t>(part) + 1));
+        state->texts[static_cast<size_t>(part)] = std::move(copy);
     }
 }
 
@@ -463,6 +477,7 @@ void ShowStatusProgress(HWND bar, int part, bool shown)
     {
         return;
     }
+    const StatePin pin(state);
     if (shown && !state->progress)
     {
         state->progress = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | PBS_MARQUEE, 0, 0, 0, 0, bar, nullptr, nullptr, nullptr);
@@ -492,6 +507,7 @@ void RefreshStatusBar(HWND bar)
     {
         return;
     }
+    const StatePin pin(state);
     ApplyFrame(state->hooks, bar);
     ApplyFrame(state->hooks, state->tip);
     ThemeProgress(state);

@@ -34,14 +34,6 @@ constexpr int kMaxDetailLines = 10;
 constexpr int kIconSize = 32;
 constexpr int kBoxTextInset = 10;
 
-struct IconCloser
-{
-    void operator()(HICON icon) const noexcept
-    {
-        DestroyIcon(icon);
-    }
-};
-
 std::wstring_view TrimTrailingBreaks(std::wstring_view text)
 {
     return text.substr(0, text.find_last_not_of(L"\r\n") + 1);
@@ -103,9 +95,9 @@ class MessageDialog final : public DialogWindow
             if (!multiline_)
             {
                 tooltip_ = win32ui::AddTooltip(hwnd(), details_box_, details_.c_str());
-                if (tooltip_ && theme() && theme()->apply)
+                if (tooltip_)
                 {
-                    theme()->apply(tooltip_);
+                    ApplyRegisteredTheme(tooltip_);
                 }
             }
             if (!spec_.copy_text.empty())
@@ -246,7 +238,7 @@ class MessageDialog final : public DialogWindow
     std::wstring details_;
     bool multiline_ = false;
     bool sized_ = false;
-    UniqueNullable<HICON, IconCloser> icon_;
+    UniqueIcon icon_;
     HWND icon_control_ = nullptr;
     HWND message_ = nullptr;
     HWND details_box_ = nullptr;
@@ -274,7 +266,7 @@ class AboutDialog final : public DialogWindow
             rows_.push_back(CreateControl(hwnd(), link ? WC_LINK : WC_STATICW, row.c_str(), link ? WS_TABSTOP : SS_LEFT | SS_NOPREFIX, kAboutFirstRowId + static_cast<int>(rows_.size())));
         }
         ok_ = GetDlgItem(hwnd(), IDOK);
-        SetWindowTextW(ok_, spec_.ok_text.empty() ? Text(L"OK") : spec_.ok_text.c_str());
+        SetWindowTextW(ok_, Text(L"OK"));
         SetWindowPos(ok_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
@@ -388,7 +380,6 @@ void SplitMessageText(std::wstring_view text, std::wstring* message, std::wstrin
 
 bool CopyTextToClipboard(HWND owner, std::wstring_view text)
 {
-    // allocate before emptying the clipboard to preserve its contents on allocation failure
     const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
     void* locked = memory ? GlobalLock(memory) : nullptr;
     if (!locked)

@@ -49,8 +49,7 @@ struct SuggestCall
     std::wstring query;
     std::optional<std::wstring> last;
     // the sender can time out before the provider returns
-    bool done = false;
-    HRESULT hr = S_OK;
+    std::optional<HRESULT> hr;
     std::vector<std::wstring> result;
 };
 
@@ -90,27 +89,24 @@ UINT SuggestMessage()
 
 void RunSuggestCall(HWND edit, SuggestCall& call)
 {
-    std::wstring query;
-    std::vector<std::wstring> result;
     HRESULT hr = S_OK;
     try
     {
-        query = call.query;
-        if (query.empty())
+        if (call.query.empty())
         {
-            query = WindowText(edit);
+            call.query = WindowText(edit);
             DWORD start = 0;
             DWORD end = 0;
             SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
             // without the appended part, it is selected up to the end
-            if (end > start && end == query.size())
+            if (end > start && end == call.query.size())
             {
-                query.resize(start);
+                call.query.resize(start);
             }
         }
-        if (query != call.last)
+        if (call.query != call.last)
         {
-            result = (*call.suggest)(query);
+            call.result = (*call.suggest)(call.query);
         }
     }
     catch (const std::bad_alloc&)
@@ -122,10 +118,7 @@ void RunSuggestCall(HWND edit, SuggestCall& call)
         hr = E_FAIL;
     }
     const std::lock_guard lock(Pending().lock);
-    call.query = std::move(query);
-    call.result = std::move(result);
     call.hr = hr;
-    call.done = true;
 }
 
 LRESULT CALLBACK EditProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
@@ -304,9 +297,7 @@ class SuggestSource final : public IEnumString, public IACList
         {
             return E_OUTOFMEMORY;
         }
-        suggestions_.clear();
-        index_ = 0;
-        last_.reset();
+        Clear();
         return S_OK;
     }
 
@@ -348,9 +339,8 @@ class SuggestSource final : public IEnumString, public IACList
         const DWORD error = answered ? ERROR_SUCCESS : GetLastError();
         TakePending(call->id);
         const std::lock_guard lock(Pending().lock);
-        const HRESULT hr = call->done ? call->hr : error == ERROR_TIMEOUT ? S_OK
-                                                                          : HRESULT_FROM_WIN32(error);
-        if (!call->done || FAILED(hr))
+        const HRESULT hr = call->hr.value_or(error == ERROR_TIMEOUT ? S_OK : HRESULT_FROM_WIN32(error));
+        if (!call->hr || FAILED(hr))
         {
             Clear();
         }

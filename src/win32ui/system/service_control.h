@@ -10,14 +10,7 @@
 namespace win32ui
 {
 
-struct CloseServiceHandleFn
-{
-    void operator()(SC_HANDLE service) const noexcept
-    {
-        CloseServiceHandle(service);
-    }
-};
-using UniqueService = UniqueNullable<SC_HANDLE, CloseServiceHandleFn>;
+using UniqueService = UniqueNative<SC_HANDLE, CloseServiceHandle>;
 
 DWORD QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
 // stopped service gives its win32 exit code, a service-specific one stays in the status

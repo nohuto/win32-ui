@@ -48,7 +48,6 @@ struct AboutSpec
 {
     std::wstring title;
     std::vector<std::wstring> rows;
-    std::wstring ok_text;
 };
 
 DWORD ShowAbout(HWND owner, const AboutSpec& spec);

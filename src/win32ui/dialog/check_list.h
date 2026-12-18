@@ -17,8 +17,7 @@ struct CheckListSpec
 {
     std::wstring_view title;
     std::span<const std::wstring> labels;
-    bool (*accept)(void* context, HWND dialog, const std::vector<size_t>& checked) = nullptr;
-    void* context = nullptr;
+    bool (*accept)(HWND dialog, const std::vector<size_t>& checked) = nullptr;
 };
 
 DWORD PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* checked);
