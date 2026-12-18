@@ -128,24 +128,32 @@ class ChoiceEvents final : public IFileDialogEvents
     }
     HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog* dialog) override
     {
-        UniqueCom<IFileDialogCustomize> customize;
-        UINT type = 0;
-        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(customize.put()))) || FAILED(dialog->GetFileTypeIndex(&type)))
+        if (choices_.empty())
         {
             return S_OK;
         }
-        // read before hiding, the selection of a hidden item cant be read
+        UniqueCom<IFileDialogCustomize> customize;
+        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(customize.put()))))
+        {
+            return S_OK;
+        }
+        UINT type = 0;
+        if (FAILED(dialog->GetFileTypeIndex(&type)))
+        {
+            return S_OK;
+        }
+        // hiding the selected item can make its id unreadable
         DWORD selected = 0;
         const bool known = SUCCEEDED(customize.get()->GetSelectedControlItem(kChoiceCombo, &selected));
         for (const FileDialogChoice& choice : choices_)
         {
             customize.get()->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
         }
-        if (const DWORD shown = ShownChoice(selected, known, type); !known || shown != selected)
+        DWORD shown = selected;
+        if (ShownChoice(&shown, known, type) && (!known || shown != selected))
         {
             customize.get()->SetSelectedControlItem(kChoiceCombo, shown);
         }
-        // a failure returned here ends the dialog, ShowFileDialog corrects the accepted choice instead
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog*) override
@@ -173,21 +181,34 @@ class ChoiceEvents final : public IFileDialogEvents
         return E_NOTIMPL;
     }
 
-    // an unreadable selection counts as the first choice, a hidden one moves to the nearest earlier shown choice, else to a later one
-    DWORD ShownChoice(DWORD selected, bool known, UINT type) const
+    bool ShownChoice(DWORD* selected, bool known, UINT type) const
     {
-        const auto at = known ? std::ranges::find(choices_, selected, &FileDialogChoice::id) : choices_.begin();
-        if (known && (at == choices_.end() || !Hidden(*at, type)))
+        if (type == 0 || type > filters_.size())
         {
-            return selected;
+            return false;
         }
         const auto shown = [&](const FileDialogChoice& choice) { return !Hidden(choice, type); };
-        if (const auto earlier = std::find_if(std::make_reverse_iterator(at), choices_.rend(), shown); earlier != choices_.rend())
+        auto at = known ? std::ranges::find(choices_, *selected, &FileDialogChoice::id) : choices_.end();
+        if (at == choices_.end())
         {
-            return earlier->id;
+            at = choices_.begin();
+        }
+        else if (shown(*at))
+        {
+            return true;
+        }
+        else if (const auto earlier = std::find_if(std::make_reverse_iterator(at), choices_.rend(), shown); earlier != choices_.rend())
+        {
+            *selected = earlier->id;
+            return true;
         }
         const auto later = std::find_if(at, choices_.end(), shown);
-        return later != choices_.end() ? later->id : selected;
+        if (later == choices_.end())
+        {
+            return false;
+        }
+        *selected = later->id;
+        return true;
     }
 
     // a sink the dialog keeps after a failed Unadvise reads no caller data
@@ -282,22 +303,21 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     if (SUCCEEDED(hr) && customize)
     {
         hr = customize.get()->GetSelectedControlItem(kChoiceCombo, &chosen);
-        // a selection the sink could not move off a hidden item cant be read
-        if (FAILED(hr) && events)
+        if (events)
         {
-            chosen = *spec.choice;
-            hr = S_OK;
+            const bool known = SUCCEEDED(hr);
+            UINT type = 0;
+            hr = dialog.get()->GetFileTypeIndex(&type);
+            if (SUCCEEDED(hr) && !events.get()->ShownChoice(&chosen, known, type))
+            {
+                hr = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            }
         }
-    }
-    UINT type = 0;
-    if (SUCCEEDED(hr) && events && SUCCEEDED(dialog.get()->GetFileTypeIndex(&type)))
-    {
-        chosen = events.get()->ShownChoice(chosen, true, type);
     }
     if (events)
     {
-        dialog.get()->Unadvise(cookie);
         events.get()->Detach();
+        dialog.get()->Unadvise(cookie);
     }
     UniqueCom<IShellItem> item;
     UniqueCoTask<PWSTR> text;

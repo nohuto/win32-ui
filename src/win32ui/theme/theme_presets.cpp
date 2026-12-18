@@ -62,10 +62,14 @@ bool ApplyField(ThemePreset* preset, std::wstring_view key, std::wstring_view va
 {
     if (EqualsInsensitive(key, L"name"))
     {
-        preset->name = value;
-        // the writer never emits control characters, a nul would cut the name short in the lists
-        return std::ranges::none_of(value, [](wchar_t character) { return character < 0x20 || character == 0x7F; });
+        if (std::ranges::any_of(value, [](wchar_t character) { return character < 0x20 || character == 0x7F; }))
+        {
+            return false;
+        }
+        preset->name = TrimView(value);
+        return true;
     }
+    value = TrimView(value);
     if (EqualsInsensitive(key, L"dark"))
     {
         preset->colors.dark = value == L"1";
@@ -85,8 +89,15 @@ ThemePresetResult ReadText(const std::wstring& path, std::wstring* content)
         {
             return {ThemePresetError::kBadEncoding};
         }
-        // empty file cant be read, a byte order mark alone isnt text
-        return content->empty() ? ThemePresetResult{encoding == TextEncoding::kUtf8 ? ThemePresetError::kReadFailed : ThemePresetError::kBadEncoding} : ThemePresetResult{};
+        if (!content->empty())
+        {
+            return {};
+        }
+        if (encoding == TextEncoding::kUtf8Bom)
+        {
+            return {ThemePresetError::kBadEncoding};
+        }
+        return {ThemePresetError::kReadFailed};
     case ERROR_FILE_TOO_LARGE:
         return {ThemePresetError::kTooLarge};
     case ERROR_INVALID_DATA:
@@ -94,26 +105,6 @@ ThemePresetResult ReadText(const std::wstring& path, std::wstring* content)
     default:
         return {ThemePresetError::kReadFailed, 0, code};
     }
-}
-
-// dont overwrite existing files with content the reader would reject
-ThemePresetResult WriteText(const std::wstring& path, const std::wstring& content)
-{
-    if (content.size() > kMaxFileBytes)
-    {
-        return {ThemePresetError::kTooLarge};
-    }
-    const std::optional<std::string> bytes = WideToUtf8(content);
-    if (!bytes)
-    {
-        return {ThemePresetError::kWriteFailed, 0, ERROR_NO_UNICODE_TRANSLATION};
-    }
-    if (bytes->size() > kMaxFileBytes)
-    {
-        return {ThemePresetError::kTooLarge};
-    }
-    const DWORD code = WriteFileAtomic(path.c_str(), *bytes);
-    return code == ERROR_SUCCESS ? ThemePresetResult{} : ThemePresetResult{ThemePresetError::kWriteFailed, 0, code};
 }
 
 }
@@ -175,7 +166,8 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
     while (!content.empty())
     {
         const size_t end = content.find_first_of(L"\r\n");
-        const std::wstring_view line = TrimView(content.substr(0, end));
+        const std::wstring_view raw = content.substr(0, end);
+        const std::wstring_view line = TrimView(raw);
         if (line == kPresetSection)
         {
             if (ThemePresetResult finished = finish(); finished.error != ThemePresetError::kNone)
@@ -188,9 +180,9 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
         }
         else if (section_line != 0 && !line.empty())
         {
-            const size_t separator = line.find(L'=');
+            const size_t separator = raw.find(L'=');
             if (separator == std::wstring_view::npos ||
-                !ApplyField(&current, TrimView(line.substr(0, separator)), TrimView(line.substr(separator + 1))))
+                !ApplyField(&current, TrimView(raw.substr(0, separator)), raw.substr(separator + 1)))
             {
                 return fail(ThemePresetError::kBadLine, line_number, line);
             }
@@ -216,7 +208,6 @@ std::wstring FormatThemePresets(const std::vector<ThemePreset>& presets)
     std::wstring content;
     for (const ThemePreset& preset : presets)
     {
-        // name is one line and the reader trims it, one that trims to nothing is skipped like an empty one
         std::wstring line = preset.name;
         std::replace_if(line.begin(), line.end(), [](wchar_t character) { return character < 0x20 || character == 0x7F; }, L' ');
         const std::wstring_view name = TrimView(line);
@@ -247,7 +238,28 @@ ThemePresetResult ReadThemePresets(const std::wstring& path, std::vector<ThemePr
 
 ThemePresetResult WriteThemePresets(const std::wstring& path, const std::vector<ThemePreset>& presets)
 {
-    return WriteText(path, FormatThemePresets(presets));
+    const std::wstring content = FormatThemePresets(presets);
+    if (content.size() > kMaxFileBytes)
+    {
+        return {ThemePresetError::kTooLarge};
+    }
+    const std::optional<std::string> bytes = WideToUtf8(content);
+    if (!bytes)
+    {
+        return {ThemePresetError::kWriteFailed, 0, ERROR_NO_UNICODE_TRANSLATION};
+    }
+    if (bytes->size() > kMaxFileBytes)
+    {
+        return {ThemePresetError::kTooLarge};
+    }
+    // different names can coincide after formatting
+    std::vector<ThemePreset> parsed;
+    if (ThemePresetResult result = ParseThemePresets(content, &parsed); result.error != ThemePresetError::kNone)
+    {
+        return result;
+    }
+    const DWORD code = WriteFileAtomic(path.c_str(), *bytes);
+    return code == ERROR_SUCCESS ? ThemePresetResult{} : ThemePresetResult{ThemePresetError::kWriteFailed, 0, code};
 }
 
 std::wstring ThemePresetErrorText(const ThemePresetResult& result)
@@ -298,7 +310,6 @@ ThemePresetLoad LoadThemePresetFile(const std::wstring& path, std::vector<ThemeP
     if (result.error != ThemePresetError::kNone || presets->empty())
     {
         *presets = BuiltInThemePresets();
-        // only a missing or zero byte file is saved with the built-ins, any other problem leaves the file for the user
         const bool missing = result.error == ThemePresetError::kReadFailed &&
                              (result.code == ERROR_SUCCESS || result.code == ERROR_FILE_NOT_FOUND || result.code == ERROR_PATH_NOT_FOUND);
         if (missing)

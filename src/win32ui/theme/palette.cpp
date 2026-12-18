@@ -26,9 +26,9 @@ struct PaletteState
     ThemeMode mode = ThemeMode::kSystem;
     ThemeColors custom = kDark;
     ThemeColors colors = kDark;
+    bool contrast = false;
     bool bar_custom = false;
     bool initialized = false;
-    int app_dark = -1;
     std::array<UniqueBrush, 5> brushes;
     std::array<UniqueBrush, 5> retired;
 };
@@ -45,7 +45,7 @@ bool BuildAtLeast(DWORD build)
     return version.dwMajorVersion > 10 || (version.dwMajorVersion == 10 && version.dwBuildNumber >= build);
 }
 
-void SetAppDark(bool dark)
+void SetAppDark(const PaletteState& state)
 {
     // ordinal 135 is AllowDarkModeForApp on 1809 and SetPreferredAppMode from 1903 on, with ForceDark 2 and ForceLight 3
     static const FARPROC app_mode = UxthemeOrdinal(135);
@@ -53,11 +53,12 @@ void SetAppDark(bool dark)
     static const auto flush_menus = reinterpret_cast<void(WINAPI*)()>(UxthemeOrdinal(136));
     if (app_mode && BuildAtLeast(18362))
     {
-        reinterpret_cast<int(WINAPI*)(int)>(app_mode)(dark ? 2 : 3);
+        const int mode = state.colors.dark ? 2 : 3;
+        reinterpret_cast<int(WINAPI*)(int)>(app_mode)(state.contrast ? 0 : mode);
     }
     else if (app_mode)
     {
-        reinterpret_cast<BOOL(WINAPI*)(BOOL)>(app_mode)(dark ? TRUE : FALSE);
+        reinterpret_cast<BOOL(WINAPI*)(BOOL)>(app_mode)(!state.contrast && state.colors.dark);
     }
     if (refresh_policy)
     {
@@ -81,7 +82,6 @@ bool HighContrast()
     return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) && (contrast.dwFlags & HCF_HIGHCONTRASTON);
 }
 
-// a contrast theme sets every color, the chosen mode stays for when it ends
 ThemeColors ContrastColors()
 {
     ThemeColors colors = {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_GRAYTEXT), GetSysColor(COLOR_HOTLIGHT), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOWTEXT)};
@@ -97,8 +97,10 @@ bool Refresh(PaletteState& state)
                                : state.mode == ThemeMode::kSystem ? BuiltInThemeColors(SystemPrefersDark())
                                                                   : BuiltInThemeColors(state.mode == ThemeMode::kDark);
     const bool bar_custom = !contrast && (colors.dark || state.mode == ThemeMode::kCustom);
-    const bool changed = !state.initialized || colors != state.colors || bar_custom != state.bar_custom;
+    const bool policy_changed = !state.initialized || contrast != state.contrast || colors.dark != state.colors.dark;
+    const bool changed = policy_changed || colors != state.colors || bar_custom != state.bar_custom;
     state.initialized = true;
+    state.contrast = contrast;
     state.bar_custom = bar_custom;
     state.colors = colors;
     if (changed)
@@ -110,10 +112,9 @@ bool Refresh(PaletteState& state)
             state.brushes[index].reset(CreateSolidBrush(fills[index]));
         }
     }
-    if (const int app_dark = colors.dark ? 1 : 0; app_dark != state.app_dark)
+    if (policy_changed)
     {
-        state.app_dark = app_dark;
-        SetAppDark(app_dark != 0);
+        SetAppDark(state);
     }
     return changed;
 }
@@ -133,6 +134,11 @@ PaletteState& Ready()
 FARPROC UxthemeOrdinal(WORD ordinal)
 {
     return BuildAtLeast(17763) ? ImportProc<FARPROC>(L"uxtheme.dll", MAKEINTRESOURCEA(ordinal)) : nullptr;
+}
+
+bool ThemeHighContrast()
+{
+    return Ready().contrast;
 }
 
 bool ThemeStatusBarCustom()

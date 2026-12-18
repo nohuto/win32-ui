@@ -10,6 +10,7 @@ namespace win32ui
 
 // uxtheme dark mode exports use ordinals, available from Windows 10 1809, null before
 FARPROC UxthemeOrdinal(WORD ordinal);
+bool ThemeHighContrast();
 bool ThemeStatusBarCustom();
 
 }

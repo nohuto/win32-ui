@@ -352,7 +352,6 @@ class SuggestSource final : public IEnumString, public IACList
         const DWORD error = answered ? ERROR_SUCCESS : GetLastError();
         TakePending(call->id);
         const std::lock_guard lock(Pending().lock);
-        // a timeout or a provider still running after an early reply gives no suggestions
         const HRESULT hr = call->done ? call->hr : error == ERROR_TIMEOUT ? S_OK
                                                                           : HRESULT_FROM_WIN32(error);
         if (!call->done || FAILED(hr))

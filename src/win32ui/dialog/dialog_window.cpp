@@ -577,26 +577,29 @@ void DialogWindow::CenterOnOwner()
 {
     // layout can resize the window, center after it finishes
     RECT window = {};
-    GetWindowRect(hwnd_, &window);
+    if (!GetWindowRect(hwnd_, &window))
+    {
+        return;
+    }
     LONG width = window.right - window.left;
     LONG height = window.bottom - window.top;
     RECT target = {};
     MONITORINFO monitor = {sizeof(monitor)};
     const bool known = GetMonitorInfoW(OpeningMonitor(hwnd_, &target), &monitor) != FALSE;
+    if (!known && !SystemParametersInfoW(SPI_GETWORKAREA, 0, &monitor.rcWork, 0))
+    {
+        return;
+    }
     const RECT& work = monitor.rcWork;
-    if (known && (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME))
+    if (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME)
     {
         width = std::min(width, work.right - work.left);
         height = std::min(height, work.bottom - work.top);
     }
     LONG left = target.left + (target.right - target.left - width) / 2;
     LONG top = target.top + (target.bottom - target.top - height) / 2;
-    // a fixed window that does not fit keeps its size and its caption on screen
-    if (known)
-    {
-        left = std::clamp(left, work.left, std::max(work.left, work.right - width));
-        top = std::clamp(top, work.top, std::max(work.top, work.bottom - height));
-    }
+    left = std::clamp(left, work.left, std::max(work.left, work.right - width));
+    top = std::clamp(top, work.top, std::max(work.top, work.bottom - height));
     SetWindowPos(hwnd_, nullptr, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 

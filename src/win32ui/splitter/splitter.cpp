@@ -133,7 +133,6 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
         }
         return 0;
     case WM_CAPTURECHANGED:
-        // capture moved to another window, keep the last size
         if (state->dragging)
         {
             state->dragging = false;

@@ -22,7 +22,7 @@ bool OwnerData(HWND list)
 }
 
 // a header reports no length and may point pszText at its own copy instead of filling the buffer
-std::wstring HeaderText(HWND header, int index)
+std::wstring HeaderText(HWND header, int index, std::wstring_view fallback)
 {
     constexpr size_t kMaxTitle = size_t{1} << 20;
     wchar_t first[64];
@@ -37,7 +37,7 @@ std::wstring HeaderText(HWND header, int index)
         item.cchTextMax = static_cast<int>(size);
         if (!Header_GetItem(header, index, &item))
         {
-            return {};
+            return std::wstring(fallback);
         }
         if (item.pszText != buffer)
         {
@@ -280,7 +280,7 @@ bool ColumnModel::Hide(HWND list, int subitem)
         return true;
     }
     SyncOrder(list);
-    // a subclass above can answer a native call by destroying the list, the model stays until the operation returns
+    // a subclass can destroy the list during a native call
     if (!IsWindow(list))
     {
         return false;
@@ -303,8 +303,10 @@ bool ColumnModel::Hide(HWND list, int subitem)
             column.sort = sort;
         }
         // HDM_SETITEMW can rename a shown column past the model
-        column.title = HeaderText(header, position);
+        column.title = HeaderText(header, position, column.title);
     }
+    // pending cells have no native copy
+    auto texts = column.texts;
     if (!OwnerData(list))
     {
         // native list drops the text of a deleted column, kept by item id, callback cells stay out and ask the parent
@@ -320,7 +322,10 @@ bool ColumnModel::Hide(HWND list, int subitem)
                 item.iSubItem = position;
                 item.pszText = buffer.data();
                 item.cchTextMax = static_cast<int>(buffer.size());
-                Direct(list, LVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item));
+                if (!Direct(list, LVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)))
+                {
+                    return false;
+                }
                 if (item.pszText == LPSTR_TEXTCALLBACKW)
                 {
                     break;
@@ -330,12 +335,8 @@ bool ColumnModel::Hide(HWND list, int subitem)
                 const size_t length = own ? (item.pszText ? std::wcslen(item.pszText) : 0) : wcsnlen_s(buffer.data(), buffer.size());
                 if (own || length + 1 < buffer.size())
                 {
-                    std::wstring& saved = column.texts[static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0))];
-                    // a show that failed midway left the cells it could not restore saved
-                    if (length > 0 || saved.empty())
-                    {
-                        saved.assign(item.pszText ? item.pszText : L"", length);
-                    }
+                    const UINT id = static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0));
+                    texts.try_emplace(id, item.pszText ? item.pszText : L"", length);
                     break;
                 }
                 buffer.resize(buffer.size() * 2);
@@ -343,28 +344,59 @@ bool ColumnModel::Hide(HWND list, int subitem)
         }
     }
     const bool deleted = Native(list, LVM_DELETECOLUMN, static_cast<WPARAM>(position), 0) != 0;
-    if (!IsWindow(list))
+    if (!deleted || !IsWindow(list))
     {
         return false;
     }
-    if (!deleted)
-    {
-        column.texts.clear();
-        return false;
-    }
+    column.texts = std::move(texts);
     column.shown = false;
     Rebuild();
     ApplyOrder(list);
     return true;
 }
 
+bool ColumnModel::RestoreTexts(HWND list, int subitem, bool rollback)
+{
+    Column& column = columns_[static_cast<size_t>(subitem)];
+    const int position = Position(subitem);
+    // LVM_MAPIDTOINDEX searches the rows linearly, walking the rows once keeps this O(n)
+    const int rows = column.texts.empty() ? 0 : static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0));
+    size_t restored = 0;
+    for (int row = 0; row < rows && restored < column.texts.size(); ++row)
+    {
+        const auto entry = column.texts.find(static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0)));
+        if (entry == column.texts.end())
+        {
+            continue;
+        }
+        LVITEMW text = {};
+        text.iSubItem = position;
+        text.pszText = entry->second.data();
+        if (!Direct(list, LVM_SETITEMTEXTW, static_cast<WPARAM>(row), reinterpret_cast<LPARAM>(&text)))
+        {
+            if (rollback && Direct(list, LVM_DELETECOLUMN, static_cast<WPARAM>(position), 0))
+            {
+                column.shown = false;
+                Rebuild();
+            }
+            else
+            {
+                for (int done = 0; done < row; ++done)
+                {
+                    column.texts.erase(static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(done), 0)));
+                }
+            }
+            return false;
+        }
+        ++restored;
+    }
+    column.texts.clear();
+    return true;
+}
+
 bool ColumnModel::Show(HWND list, int subitem, int width)
 {
     Column& column = columns_[static_cast<size_t>(subitem)];
-    if (column.shown)
-    {
-        return true;
-    }
     SyncOrder(list);
     if (!IsWindow(list))
     {
@@ -383,32 +415,11 @@ bool ColumnModel::Show(HWND list, int subitem, int width)
     }
     column.shown = true;
     Rebuild();
-    // LVM_MAPIDTOINDEX searches the rows linearly, walking the rows once keeps this O(n)
-    const int rows = column.texts.empty() ? 0 : static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0));
-    size_t restored = 0;
-    for (int row = 0; row < rows && restored < column.texts.size(); ++row)
+    const bool restored = RestoreTexts(list, subitem, true);
+    if (!column.shown)
     {
-        const auto entry = column.texts.find(static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0)));
-        if (entry == column.texts.end())
-        {
-            continue;
-        }
-        LVITEMW text = {};
-        text.iSubItem = position;
-        text.pszText = entry->second.data();
-        if (!Direct(list, LVM_SETITEMTEXTW, static_cast<WPARAM>(row), reinterpret_cast<LPARAM>(&text)))
-        {
-            // the hidden texts are the only copy, they stay in the model and the column goes back to hidden when it can
-            if (Direct(list, LVM_DELETECOLUMN, static_cast<WPARAM>(position), 0))
-            {
-                column.shown = false;
-                Rebuild();
-            }
-            return false;
-        }
-        ++restored;
+        return false;
     }
-    column.texts.clear();
     if (column.sort)
     {
         HWND header = ListView_GetHeader(list);
@@ -422,7 +433,6 @@ bool ColumnModel::Show(HWND list, int subitem, int width)
     }
     if (width < 0)
     {
-        // LVSCW_AUTOSIZE values need the column in place
         Native(list, LVM_SETCOLUMNWIDTH, static_cast<WPARAM>(position), width);
     }
     if (!IsWindow(list))
@@ -430,7 +440,7 @@ bool ColumnModel::Show(HWND list, int subitem, int width)
         return false;
     }
     ApplyOrder(list);
-    return true;
+    return restored;
 }
 
 bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* result)
@@ -450,7 +460,6 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
             *result = TRUE;
             return true;
         }
-        // like the native list, null text is empty text and LPSTR_TEXTCALLBACK leaves the cell to the parent
         const UINT id = static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0));
         if (item->pszText == LPSTR_TEXTCALLBACKW)
         {
@@ -485,7 +494,6 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
         {
             std::memcpy(&fields.lParam, &item->lParam, sizeof(fields.lParam));
         }
-        // a hidden subitem keeps no image
         if (asked & LVIF_IMAGE)
         {
             fields.iImage = I_IMAGECALLBACK;
@@ -532,7 +540,6 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
         const NMHDR* outer = raw_notify_;
         raw_notify_ = &info.hdr;
         SendMessageW(GetParent(list), WM_NOTIFY, info.hdr.idFrom, reinterpret_cast<LPARAM>(&info));
-        // parent can destroy the list
         if (!IsWindow(list))
         {
             *result = 0;
@@ -543,7 +550,6 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
         {
             text = info.item.pszText;
         }
-        // LVIF_DI_SETITEM makes the answer the text of the cell itself, as in a shown column
         const size_t subitem = static_cast<size_t>(item->iSubItem);
         if ((info.item.mask & LVIF_DI_SETITEM) && !OwnerData(list) && subitem < columns_.size() && !columns_[subitem].shown)
         {
@@ -651,6 +657,11 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                 *result = Show(list, index, width);
                 return true;
             }
+            if (!column.texts.empty() && !RestoreTexts(list, index, false))
+            {
+                *result = FALSE;
+                return true;
+            }
             *result = Native(list, message, static_cast<WPARAM>(Position(index)), lparam);
             return true;
         }
@@ -683,6 +694,11 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                 }
                 if (column.shown)
                 {
+                    if (show && !column.texts.empty() && !RestoreTexts(list, index, false))
+                    {
+                        *result = FALSE;
+                        return true;
+                    }
                     LVCOLUMNW native = *item;
                     native.mask &= ~static_cast<UINT>(LVCF_ORDER);
                     if ((native.mask & LVCF_WIDTH) && native.cx == 0)
@@ -773,7 +789,13 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
     case LVM_SETITEMW:
         {
             auto* item = reinterpret_cast<LVITEMW*>(lparam);
-            if (!item || item->iSubItem <= 0 || static_cast<size_t>(item->iSubItem) >= columns_.size() || !AnyHidden())
+            if (!item || item->iSubItem <= 0 || static_cast<size_t>(item->iSubItem) >= columns_.size())
+            {
+                return false;
+            }
+            Column& column = columns_[static_cast<size_t>(item->iSubItem)];
+            const bool edit = message == LVM_SETITEMTEXTW || (message == LVM_SETITEMW && (item->mask & LVIF_TEXT));
+            if (!AnyHidden() && (!edit || column.texts.empty()))
             {
                 return false;
             }
@@ -781,7 +803,7 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             {
                 item->iItem = index;
             }
-            if (!columns_[static_cast<size_t>(item->iSubItem)].shown)
+            if (!column.shown)
             {
                 return HiddenText(list, message, item, result);
             }
@@ -789,6 +811,10 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             item->iSubItem = Position(subitem);
             *result = Native(list, message, wparam, lparam);
             item->iSubItem = subitem;
+            if (*result && edit && !column.texts.empty())
+            {
+                column.texts.erase(static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(item->iItem), 0)));
+            }
             return true;
         }
     case LVM_GETSUBITEMRECT:
@@ -826,7 +852,7 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
         }
         return false;
     case LVM_DELETEITEM:
-        if (AnyHidden() && !OwnerData(list))
+        if (std::ranges::any_of(columns_, [](const Column& column) { return !column.texts.empty(); }) && !OwnerData(list))
         {
             const UINT id = static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, wparam, 0));
             for (Column& column : columns_)

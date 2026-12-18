@@ -69,7 +69,13 @@ void ThemeClass(HWND window, const wchar_t* dark_class = L"DarkMode_Explorer", c
     {
         return;
     }
-    const bool dark = CurrentThemeColors().dark;
+    if (ThemeHighContrast())
+    {
+        AllowDarkForWindow(window, false);
+        SetWindowTheme(window, nullptr, nullptr);
+        return;
+    }
+    const bool dark = ThemeDark();
     AllowDarkForWindow(window, dark);
     SetWindowTheme(window, dark ? dark_class : light_class, nullptr);
 }
@@ -328,7 +334,7 @@ LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lpara
     auto* state = reinterpret_cast<ComboState*>(data);
     // owner drawn items paint themselves, without CBS_HASSTRINGS their text is item data
     const LONG_PTR combo_style = GetWindowLongPtrW(combo, GWL_STYLE);
-    const bool paint = (combo_style & CBS_DROPDOWNLIST) != CBS_SIMPLE && !(combo_style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE));
+    const bool paint = !ThemeHighContrast() && (combo_style & CBS_DROPDOWNLIST) != CBS_SIMPLE && !(combo_style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE));
     switch (message)
     {
     case WM_NCDESTROY:
@@ -448,6 +454,10 @@ void PaintGroupBox(HWND group, HDC hdc)
 
 LRESULT CALLBACK GroupBoxProc(HWND group, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
+    if (message != WM_NCDESTROY && ThemeHighContrast())
+    {
+        return DefSubclassProc(group, message, wparam, lparam);
+    }
     switch (message)
     {
     case WM_NCDESTROY:
@@ -487,13 +497,13 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
         RemoveWindowSubclass(tree, TreeProc, kTreeSubclassId);
         break;
     case WM_ERASEBKGND:
-        if (ThemeDark())
+        if (ThemeDark() && !ThemeHighContrast())
         {
             return 1;
         }
         break;
     case WM_PRINTCLIENT:
-        if (ThemeDark())
+        if (ThemeDark() && !ThemeHighContrast())
         {
             RECT rect = {};
             GetClientRect(tree, &rect);
@@ -511,7 +521,7 @@ void ApplyControl(HWND window)
     wchar_t name[64] = {};
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
     const ThemeColors& colors = CurrentThemeColors();
-    // every window gets the theme for its scroll bars, list headers keep ItemsView for the sort arrow
+    // keep the header sort arrow visible outside contrast mode
     if (_wcsicmp(name, WC_HEADERW) == 0)
     {
         ThemeClass(window, L"DarkMode_ItemsView", L"ItemsView");
@@ -543,8 +553,9 @@ void ApplyControl(HWND window)
     }
     else if (_wcsicmp(name, WC_LISTVIEWW) == 0)
     {
-        ListView_SetBkColor(window, colors.panel);
-        ListView_SetTextBkColor(window, colors.panel);
+        const COLORREF background = ThemeHighContrast() ? colors.background : colors.panel;
+        ListView_SetBkColor(window, background);
+        ListView_SetTextBkColor(window, background);
         ListView_SetTextColor(window, colors.text);
         ThemeClass(ListView_GetToolTips(window));
         if (HWND header = ListView_GetHeader(window))
@@ -555,9 +566,10 @@ void ApplyControl(HWND window)
     }
     else if (_wcsicmp(name, WC_TREEVIEWW) == 0)
     {
-        TreeView_SetBkColor(window, colors.panel);
-        TreeView_SetTextColor(window, colors.text);
-        TreeView_SetLineColor(window, colors.border);
+        const bool contrast = ThemeHighContrast();
+        TreeView_SetBkColor(window, contrast ? CLR_NONE : colors.panel);
+        TreeView_SetTextColor(window, contrast ? CLR_NONE : colors.text);
+        TreeView_SetLineColor(window, contrast ? CLR_DEFAULT : colors.border);
         EnsureSubclass(window, TreeProc, kTreeSubclassId);
     }
     else if (_wcsicmp(name, WC_BUTTONW) == 0 && (GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX)
@@ -622,7 +634,7 @@ void ApplyThemeToWindow(HWND window)
     }
     if ((GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION)
     {
-        const bool dark = ThemeDark();
+        const bool dark = !ThemeHighContrast() && ThemeDark();
         AllowDarkForWindow(window, dark);
         SetCaptionDark(window, dark);
         SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -697,6 +709,11 @@ void ReapplyFonts(HWND root, HFONT font)
 
 HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)
 {
+    if (ThemeHighContrast())
+    {
+        HWND window = message == WM_CTLCOLORDLG ? control : GetParent(control);
+        return reinterpret_cast<HBRUSH>(DefWindowProcW(window, message, reinterpret_cast<WPARAM>(hdc), reinterpret_cast<LPARAM>(control)));
+    }
     const ThemeColors& colors = CurrentThemeColors();
     switch (message)
     {
@@ -712,7 +729,6 @@ HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)
         {
             if (ClassIs(control, WC_EDITW))
             {
-                // read only or disabled edits
                 const bool enabled = IsWindowEnabled(control) != FALSE;
                 SetTextColor(hdc, enabled ? colors.text : colors.muted_text);
                 SetBkColor(hdc, enabled ? colors.field : colors.background);
@@ -743,7 +759,7 @@ HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)
 
 bool ThemeCustomDraw(NMHDR* header, LRESULT* result)
 {
-    if (!header || !result || header->code != NM_CUSTOMDRAW)
+    if (!header || !result || header->code != NM_CUSTOMDRAW || ThemeHighContrast())
     {
         return false;
     }

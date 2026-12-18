@@ -71,7 +71,16 @@ bool LoadIcons(HWND toolbar, ToolbarState* state)
     const int button = size + Scale(kButtonMarginDip, dpi);
     SendMessageW(toolbar, TB_SETBUTTONSIZE, 0, MAKELPARAM(button, button));
     SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
+    if (StateOf(toolbar) != state)
+    {
+        return false;
+    }
     SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended);
+    const auto installed = reinterpret_cast<HIMAGELIST>(SendMessageW(toolbar, TB_GETIMAGELIST, 0, 0));
+    if (installed != images.get() || StateOf(toolbar) != state)
+    {
+        return false;
+    }
     state->images = std::move(images);
     return true;
 }
@@ -131,15 +140,27 @@ LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ThemeColors& color
 LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const ThemeColors& colors, NMTBCUSTOMDRAW* draw)
 {
     const int index = static_cast<int>(SendMessageW(toolbar, TB_COMMANDTOINDEX, draw->nmcd.dwItemSpec, 0));
+    if (index < 0)
+    {
+        return CDRF_DODEFAULT;
+    }
     RECT arrow = {};
+    if (!SendMessageW(toolbar, TB_GETITEMDROPDOWNRECT, index, reinterpret_cast<LPARAM>(&arrow)))
+    {
+        return CDRF_DODEFAULT;
+    }
     RECT item = {};
-    if (index < 0 || !SendMessageW(toolbar, TB_GETITEMDROPDOWNRECT, index, reinterpret_cast<LPARAM>(&arrow)) || !SendMessageW(toolbar, TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(&item)))
+    if (!SendMessageW(toolbar, TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(&item)))
     {
         return CDRF_DODEFAULT;
     }
     const LRESULT button_state = SendMessageW(toolbar, TB_GETSTATE, draw->nmcd.dwItemSpec, 0);
     const bool disabled = !(button_state & TBSTATE_ENABLED);
     const int saved = SaveDC(draw->nmcd.hdc);
+    if (!saved)
+    {
+        return CDRF_DODEFAULT;
+    }
     IntersectClipRect(draw->nmcd.hdc, arrow.left, arrow.top, arrow.right, arrow.bottom);
     FillRect(draw->nmcd.hdc, &arrow, CachedBrush(colors.background));
     // full button box under the arrow clip so the corners match
@@ -156,7 +177,11 @@ LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const ThemeCo
     const int rows = width / 2 + 1;
     const int x = (arrow.left + arrow.right - width) / 2;
     const int y = (arrow.top + arrow.bottom - rows) / 2;
-    const COLORREF muted = RGB((GetRValue(colors.muted_text) + GetRValue(colors.background)) / 2, (GetGValue(colors.muted_text) + GetGValue(colors.background)) / 2, (GetBValue(colors.muted_text) + GetBValue(colors.background)) / 2);
+    const COLORREF muted = RGB(
+        (GetRValue(colors.muted_text) + GetRValue(colors.background)) / 2,
+        (GetGValue(colors.muted_text) + GetGValue(colors.background)) / 2,
+        (GetBValue(colors.muted_text) + GetBValue(colors.background)) / 2
+    );
     HBRUSH glyph = CachedBrush(disabled ? muted : colors.text);
     for (int row = 0; row < rows; ++row)
     {
@@ -288,7 +313,10 @@ void RefreshToolbar(HWND toolbar)
     }
     {
         const RedrawScope redraw(toolbar, 0);
-        LoadIcons(toolbar, state);
+        if (!LoadIcons(toolbar, state) && StateOf(toolbar) != state)
+        {
+            return;
+        }
         SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     }
     ApplyFrame(state->hooks, toolbar);

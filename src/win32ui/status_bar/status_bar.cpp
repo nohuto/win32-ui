@@ -52,7 +52,7 @@ StatusState* StateOf(HWND bar)
     return bar && GetWindowSubclass(bar, StatusProc, kStatusSubclassId, &data) ? reinterpret_cast<StatusState*>(data) : nullptr;
 }
 
-// classic progress bars add sunken edges on every theme change without a visual style
+// a theme change can restore the sunken edge on a classic progress bar
 LRESULT CALLBACK ProgressProc(HWND progress, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_THEMECHANGED)
@@ -275,21 +275,22 @@ void Paint(HWND bar, HDC hdc, const ThemeColors& colors)
     }
     if (GripShown(bar))
     {
-        const UINT dpi = WindowDpi(bar);
-        const HTHEME theme = OpenThemeData(bar, VSCLASS_STATUS);
-        SIZE grip = {SystemMetricForDpi(SM_CXVSCROLL, dpi), SystemMetricForDpi(SM_CYHSCROLL, dpi)};
-        if (theme)
+        bool painted = false;
+        if (const HTHEME theme = OpenThemeData(bar, VSCLASS_STATUS))
         {
-            GetThemePartSize(theme, hdc, SP_GRIPPER, 0, &client, TS_DRAW, &grip);
-        }
-        RECT grip_rect = {client.right - grip.cx, client.bottom - grip.cy, client.right, client.bottom};
-        if (!theme || FAILED(DrawThemeBackground(theme, hdc, SP_GRIPPER, 0, &grip_rect, nullptr)))
-        {
-            DrawFrameControl(hdc, &grip_rect, DFC_SCROLL, DFCS_SCROLLSIZEGRIP);
-        }
-        if (theme)
-        {
+            SIZE grip = {};
+            if (SUCCEEDED(GetThemePartSize(theme, hdc, SP_GRIPPER, 0, &client, TS_DRAW, &grip)))
+            {
+                const RECT rect = {client.right - grip.cx, client.bottom - grip.cy, client.right, client.bottom};
+                painted = SUCCEEDED(DrawThemeBackground(theme, hdc, SP_GRIPPER, 0, &rect, nullptr));
+            }
             CloseThemeData(theme);
+        }
+        if (!painted)
+        {
+            const UINT dpi = WindowDpi(bar);
+            RECT rect = {client.right - SystemMetricForDpi(SM_CXVSCROLL, dpi), client.bottom - SystemMetricForDpi(SM_CYHSCROLL, dpi), client.right, client.bottom};
+            DrawFrameControl(hdc, &rect, DFC_SCROLL, DFCS_SCROLLSIZEGRIP);
         }
     }
     MoveToEx(hdc, client.left, client.top, nullptr);
@@ -443,14 +444,15 @@ void ShowStatusMessage(HWND bar, std::wstring_view text, UINT ms)
 {
     if (StatusState* state = StateOf(bar))
     {
-        KillTimer(bar, state->message_timer);
-        state->message = text;
-        // a new timer id per message, so an expiry already queued for the previous message is ignored
-        ++state->message_timer;
-        if (!text.empty() && ms != 0)
+        // a queued expiry must not clear the next message
+        const UINT_PTR timer = state->message_timer + 1;
+        if (!text.empty() && ms != 0 && !SetTimer(bar, timer, ms, nullptr))
         {
-            SetTimer(bar, state->message_timer, ms, nullptr);
+            return;
         }
+        KillTimer(bar, state->message_timer);
+        state->message_timer = timer;
+        state->message = text;
     }
 }
 

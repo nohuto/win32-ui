@@ -85,7 +85,6 @@ class PresetEditor final : public DialogWindow
         {
             SetDlgItemTextW(hwnd(), id, text);
         }
-        // the template is fitted before the texts are set
         FitDialogText(hwnd());
 
         preset_list_ = GetDlgItem(hwnd(), kPresetListId);
@@ -126,7 +125,7 @@ class PresetEditor final : public DialogWindow
             if (const ThemePreset* preset = Selected())
             {
                 ThemePreset copy = *preset;
-                copy.name = Unique(preset->name + Text(L" Copy"));
+                copy.name = Unique(Trimmed(preset->name + Text(L" Copy")));
                 Add(std::move(copy));
             }
             return true;

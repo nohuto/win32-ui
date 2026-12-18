@@ -75,7 +75,7 @@ TabState* StateOf(HWND strip)
     return strip && GetWindowSubclass(strip, TabProc, kTabSubclassId, &data) ? reinterpret_cast<TabState*>(data) : nullptr;
 }
 
-// view into buffer, valid until the next call with it
+// the control may return its own text instead of filling the buffer
 std::wstring_view TabText(HWND strip, int index, std::wstring* buffer)
 {
     if (buffer->size() < 256)
@@ -137,6 +137,14 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
             return;
         }
         TabCtrl_SetImageList(strip, images.get());
+        if (StateOf(strip) != state)
+        {
+            return;
+        }
+        if (TabCtrl_GetImageList(strip) != images.get() || StateOf(strip) != state)
+        {
+            return;
+        }
         state->close_room = std::move(images);
         state->close_room_width = width;
     }
@@ -168,11 +176,11 @@ std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
         return {};
     }
     const RECT text = LabelRect(strip, state, index, item);
-    std::wstring buffer;
-    const std::wstring_view label = TabText(strip, index, &buffer);
+    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(strip, WM_GETFONT, 0, 0));
+    std::wstring label;
+    label.assign(TabText(strip, index, &label));
     SIZE size = {};
     HDC dc = GetDC(strip);
-    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(strip, WM_GETFONT, 0, 0));
     const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
     GetTextExtentPoint32W(dc, label.data(), static_cast<int>(label.size()), &size);
     if (old)
@@ -184,7 +192,7 @@ std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
     RECT client = {};
     GetClientRect(strip, &client);
     const LONG visible = std::min(text.right, client.right) - std::max(text.left, client.left);
-    return size.cx > visible ? std::wstring(label) : std::wstring();
+    return size.cx > visible ? std::move(label) : std::wstring();
 }
 
 void SyncTips(HWND strip, TabState* state)
@@ -234,8 +242,8 @@ std::vector<int> ClosableTabs(HWND strip, const TabState* state)
 class TabAccessible final : public IAccessible
 {
   public:
-    TabAccessible(HWND strip, IAccessible* standard, std::shared_ptr<TabState*> link)
-        : strip_(strip), standard_(standard), link_(std::move(link))
+    TabAccessible(HWND strip, UniqueCom<IAccessible> standard, std::shared_ptr<TabState*> link)
+        : strip_(strip), standard_(std::move(standard)), link_(std::move(link))
     {
     }
 
@@ -477,7 +485,6 @@ class TabAccessible final : public IAccessible
         ScreenToClient(strip_, &point);
         RECT client = {};
         GetClientRect(strip_, &client);
-        // close buttons outside the strip cannot be hit
         const std::vector<int> closes = PtInRect(&client, point) ? ClosableTabs(strip_, *link_) : std::vector<int>();
         for (size_t position = 0; position < closes.size(); ++position)
         {
@@ -634,7 +641,6 @@ void Paint(HWND strip, const TabState* state, HDC hdc)
             DrawItem(hdc, strip, state, colors, index, item, index == current, &label_buffer);
         }
     }
-    // only keyboard input focuses the strip
     RECT focused = {};
     if (GetFocus() == strip && !(SendMessageW(strip, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS) && TabCtrl_GetItemRect(strip, TabCtrl_GetCurFocus(strip), &focused))
     {
@@ -700,7 +706,7 @@ void SelectFocused(HWND strip)
         TabCtrl_SetCurFocus(strip, current);
         return;
     }
-    // parent callback changed tabs, index may now name another tab or none
+    // a selection callback can invalidate the focus index
     if (!IsWindow(strip) || TabCtrl_GetItemCount(strip) != count)
     {
         return;
@@ -739,7 +745,12 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         if (const auto* header = reinterpret_cast<NMHDR*>(lparam); header->hwndFrom == state->tip && header->code == TTN_GETDISPINFOW)
         {
             const int index = static_cast<int>(header->idFrom);
-            state->tip_text = ClippedLabel(strip, state, index);
+            std::wstring label = ClippedLabel(strip, state, index);
+            if (StateOf(strip) != state)
+            {
+                return 0;
+            }
+            state->tip_text = std::move(label);
             reinterpret_cast<NMTTDISPINFOW*>(lparam)->lpszText = state->tip_text.data();
             return 0;
         }
@@ -747,14 +758,14 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     case WM_GETOBJECT:
         if (static_cast<LONG>(lparam) == OBJID_CLIENT && state->hooks && state->hooks->close)
         {
-            IAccessible* standard = nullptr;
-            if (SUCCEEDED(CreateStdAccessibleObject(strip, OBJID_CLIENT, IID_IAccessible, reinterpret_cast<void**>(&standard))))
+            UniqueCom<IAccessible> standard;
+            if (SUCCEEDED(CreateStdAccessibleObject(strip, OBJID_CLIENT, IID_PPV_ARGS(standard.put()))))
             {
                 if (!state->accessible_link)
                 {
                     state->accessible_link = std::make_shared<TabState*>(state);
                 }
-                auto* accessible = new TabAccessible(strip, standard, state->accessible_link);
+                auto* accessible = new TabAccessible(strip, std::move(standard), state->accessible_link);
                 const LRESULT result = LresultFromObject(IID_IAccessible, wparam, accessible);
                 accessible->Release();
                 return result;
@@ -889,7 +900,7 @@ HWND CreateTabStrip(HWND parent, int id, const wchar_t* name, const TabStripHook
     state.release();
     SetAccessibleName(strip, name ? name : L"");
     RefreshTabStrip(strip);
-    return strip;
+    return StateOf(strip) ? strip : nullptr;
 }
 
 void RefreshTabStrip(HWND strip)
@@ -907,6 +918,10 @@ void RefreshTabStrip(HWND strip)
     const UINT dpi = WindowDpi(strip);
     TabCtrl_SetPadding(strip, Scale(kPadXDip, dpi), Scale(kPadYDip, dpi));
     ReserveCloseRoom(strip, state, dpi);
+    if (StateOf(strip) != state)
+    {
+        return;
+    }
     SendMessageW(strip, TCM_SETMINTABWIDTH, 0, Scale(kTabMinWidthDip, dpi));
     ApplyFrame(state->hooks, strip);
     ApplyFrame(state->hooks, FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));

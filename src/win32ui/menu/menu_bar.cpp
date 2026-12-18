@@ -6,6 +6,7 @@
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/theme/palette.h"
+#include "win32ui/theme/palette_internal.h"
 #include "win32ui/window_metrics.h"
 
 #include <oleacc.h>
@@ -36,6 +37,7 @@ struct MenuBar::Item
     std::wstring text;
     int width = 0;
     int height = 0;
+    bool duplicate = false;
 };
 
 MenuBar::MenuBar() = default;
@@ -80,49 +82,76 @@ void MenuBar::ApplyTheme()
     {
         return;
     }
-    // Windows sizes menu rows at window DPI even with a layout DPI override
-    const UINT dpi = DpiForWindow(window_);
-    const LOGFONTW menu_font = MenuFontLogFont(dpi);
-    font_.reset(CreateFontIndirectW(&menu_font));
-    const HFONT font = font_.get();
+    const int count = GetMenuItemCount(menu_);
+    if (count < 0)
+    {
+        return;
+    }
+    const bool contrast = ThemeHighContrast();
     MENUINFO info = {sizeof(info)};
     info.fMask = MIM_BACKGROUND;
-    info.hbrBack = ThemeBrush(ThemeFill::kBackground);
+    info.hbrBack = contrast ? nullptr : ThemeBrush(ThemeFill::kBackground);
     SetMenuInfo(menu_, &info);
 
-    // reserved up front, recording a replaced or kept item does not allocate
-    const int count = std::max(GetMenuItemCount(menu_), 0);
-    std::vector<ULONG_PTR> originals;
-    std::vector<ULONG_PTR> kept;
-    std::vector<std::unique_ptr<Item>> items;
+    std::vector<ULONG_PTR> live;
     try
     {
-        originals.reserve(static_cast<size_t>(count));
-        kept.reserve(static_cast<size_t>(count));
-        items.reserve(static_cast<size_t>(count) + items_.size());
+        live.reserve(static_cast<size_t>(count) * 2);
+        items_.reserve(items_.size() + static_cast<size_t>(count));
     }
     catch (const std::bad_alloc&)
     {
         return;
     }
-    // the old record of every item has to be known before any changes
     for (int index = 0; index < count; ++index)
     {
+        const UINT position = static_cast<UINT>(live.size());
         MENUITEMINFOW item = {sizeof(item)};
-        item.fMask = MIIM_DATA;
-        if (!GetMenuItemInfoW(menu_, static_cast<UINT>(index), TRUE, &item))
+        item.fMask = MIIM_DATA | MIIM_FTYPE;
+        if (!GetMenuItemInfoW(menu_, position, TRUE, &item))
         {
             return;
         }
-        originals.push_back(item.dwItemData);
+        const Item* data = Find(item.dwItemData);
+        if (data && data->duplicate)
+        {
+            if (!RemoveMenu(menu_, position, MF_BYPOSITION))
+            {
+                return;
+            }
+            continue;
+        }
+        if (contrast && data)
+        {
+            item.fType &= ~MFT_OWNERDRAW;
+            item.dwItemData = 0;
+            if (!SetMenuItemInfoW(menu_, position, TRUE, &item))
+            {
+                return;
+            }
+        }
+        live.push_back(item.dwItemData);
     }
+    if (contrast)
+    {
+        items_.clear();
+        font_.reset();
+        DrawMenuBar(window_);
+        return;
+    }
+    // Windows sizes menu rows at window DPI even with a layout DPI override
+    const UINT dpi = DpiForWindow(window_);
+    const LOGFONTW menu_font = MenuFontLogFont(dpi);
+    font_.reset(CreateFontIndirectW(&menu_font));
+    const HFONT font = font_.get();
     HDC dc = GetDC(window_);
     HGDIOBJ old_font = font ? SelectObject(dc, font) : nullptr;
     TEXTMETRICW metrics = {};
     GetTextMetricsW(dc, &metrics);
     const int line_height = metrics.tmHeight + metrics.tmExternalLeading;
+    const size_t originals = live.size();
     UINT position = 0;
-    for (const ULONG_PTR original : originals)
+    for (size_t index = 0; index < originals; ++index, ++position)
     {
         MENUITEMINFOW item = {sizeof(item)};
         item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_SUBMENU | MIIM_ID | MIIM_STATE | MIIM_DATA;
@@ -143,8 +172,6 @@ void MenuBar::ApplyTheme()
         }
         if (!data || !GetMenuItemInfoW(menu_, position, TRUE, &item))
         {
-            kept.push_back(original);
-            ++position;
             continue;
         }
         data->text.resize(item.cch);
@@ -157,41 +184,33 @@ void MenuBar::ApplyTheme()
         data->height = std::max(line_height + Scale(4, dpi), SystemMetricForDpi(SM_CYMENU, dpi) - 1);
         item.fType |= MFT_OWNERDRAW;
         item.dwItemData = reinterpret_cast<ULONG_PTR>(data.get());
-        // Windows caches bar item measurements for the item lifetime, the new item goes in front of the old one before that is removed
+        // bar item measurements stay cached for the item lifetime
+        items_.push_back(std::move(data));
         if (!InsertMenuItemW(menu_, position, TRUE, &item))
         {
-            kept.push_back(original);
-            ++position;
-            continue;
+            items_.pop_back();
         }
-        if (RemoveMenu(menu_, position + 1, MF_BYPOSITION))
+        else if (RemoveMenu(menu_, position + 1, MF_BYPOSITION))
         {
-            items.push_back(std::move(data));
+            live[index] = item.dwItemData;
+        }
+        else if (RemoveMenu(menu_, position, MF_BYPOSITION))
+        {
+            items_.pop_back();
         }
         else
         {
-            kept.push_back(original);
-            if (!RemoveMenu(menu_, position, MF_BYPOSITION))
-            {
-                items.push_back(std::move(data));
-                ++position;
-            }
+            items_.back()->duplicate = true;
+            live.push_back(item.dwItemData);
+            ++position;
         }
-        ++position;
     }
     if (old_font)
     {
         SelectObject(dc, old_font);
     }
     ReleaseDC(window_, dc);
-    for (std::unique_ptr<Item>& old : items_)
-    {
-        if (std::ranges::find(kept, reinterpret_cast<ULONG_PTR>(old.get())) != kept.end())
-        {
-            items.push_back(std::move(old));
-        }
-    }
-    items_ = std::move(items);
+    std::erase_if(items_, [&](const auto& item) { return std::ranges::find(live, reinterpret_cast<ULONG_PTR>(item.get())) == live.end(); });
     DrawMenuBar(window_);
 }
 
@@ -217,10 +236,13 @@ bool MenuBar::Draw(const DRAWITEMSTRUCT* info) const
     const ThemeColors& colors = CurrentThemeColors();
     const bool selected = (info->itemState & (ODS_SELECTED | ODS_HOTLIGHT)) != 0;
     const bool disabled = (info->itemState & (ODS_DISABLED | ODS_GRAYED)) != 0;
+    const bool highlight = selected && ThemeHighContrast();
+    const COLORREF hover = highlight ? colors.selection : colors.hover;
+    const COLORREF text = disabled ? colors.muted_text : colors.text;
     RECT rect = info->rcItem;
-    FillRect(info->hDC, &rect, selected ? CachedBrush(colors.hover) : ThemeBrush(ThemeFill::kBackground));
+    FillRect(info->hDC, &rect, selected ? CachedBrush(hover) : ThemeBrush(ThemeFill::kBackground));
     SetBkMode(info->hDC, TRANSPARENT);
-    SetTextColor(info->hDC, disabled ? colors.muted_text : colors.text);
+    SetTextColor(info->hDC, highlight ? colors.selection_text : text);
     HGDIOBJ old = font_ ? SelectObject(info->hDC, font_.get()) : nullptr;
     UINT format = DT_SINGLELINE | DT_VCENTER | DT_CENTER;
     if ((info->itemState & ODS_NOACCEL) && !AccessKeysAlwaysShown())
@@ -237,7 +259,7 @@ bool MenuBar::Draw(const DRAWITEMSTRUCT* info) const
 
 void MenuBar::PaintSeparator() const
 {
-    if (!menu_)
+    if (!menu_ || ThemeHighContrast())
     {
         return;
     }

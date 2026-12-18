@@ -115,7 +115,6 @@ UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(i
         {
             DestroyIcon(icon);
         }
-        // a short list would shift the icons of later cells
         if (!added)
         {
             return {};

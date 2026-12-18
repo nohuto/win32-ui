@@ -40,10 +40,7 @@ bool IsDevicePath(std::wstring_view path) noexcept
 bool IsDeviceName(std::wstring_view name) noexcept
 {
     std::wstring_view stem = name.substr(0, name.find(L'.'));
-    while (!stem.empty() && stem.back() == L' ')
-    {
-        stem.remove_suffix(1);
-    }
+    stem = stem.substr(0, stem.find_last_not_of(L' ') + 1);
     if (stem.size() == 3)
     {
         return EqualsInsensitive(stem, L"CON") || EqualsInsensitive(stem, L"PRN") || EqualsInsensitive(stem, L"AUX") || EqualsInsensitive(stem, L"NUL");

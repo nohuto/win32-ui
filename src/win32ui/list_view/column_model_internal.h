@@ -8,6 +8,7 @@
 #include <commctrl.h>
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -30,7 +31,6 @@ class ColumnModel
     int Subitem(int position) const;
     std::wstring Title(int subitem) const;
     void RecordSort(int subitem, int bits);
-    // below every subclass, SendMessage from another thread
     LRESULT Direct(HWND list, UINT message, WPARAM wparam, LPARAM lparam) const;
     bool Local() const;
 
@@ -59,6 +59,7 @@ class ColumnModel
     void ApplyOrder(HWND list);
     bool Hide(HWND list, int subitem);
     bool Show(HWND list, int subitem, int width);
+    bool RestoreTexts(HWND list, int subitem, bool rollback);
     bool HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* result);
 
     std::vector<Column> columns_;
@@ -71,6 +72,6 @@ class ColumnModel
     DWORD thread_ = 0;
 };
 
-std::wstring HeaderText(HWND header, int index);
+std::wstring HeaderText(HWND header, int index, std::wstring_view fallback = {});
 
 }

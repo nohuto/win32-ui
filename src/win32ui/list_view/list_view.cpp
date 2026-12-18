@@ -324,21 +324,16 @@ void ReleaseHeaderTheme(ListState* state)
     }
 }
 
-COLORREF SurfaceColor(HWND list, const ThemeColors& colors)
+COLORREF SurfaceColor(HWND list, COLORREF fallback)
 {
     const COLORREF background = ListView_GetBkColor(list);
-    return background == CLR_NONE || background == CLR_DEFAULT ? colors.panel : background;
-}
-
-HBRUSH SurfaceBrush(HWND list, const ThemeColors& colors)
-{
-    return CachedBrush(SurfaceColor(list, colors));
+    return background == CLR_NONE || background == CLR_DEFAULT ? fallback : background;
 }
 
 void PaintHeader(HWND header, HDC hdc, ListState* state)
 {
     const ThemeColors colors = CurrentThemeColors();
-    HBRUSH surface = SurfaceBrush(GetParent(header), colors);
+    HBRUSH surface = CachedBrush(SurfaceColor(GetParent(header), colors.panel));
     const UINT dpi = WindowDpi(header);
     RECT client = {};
     GetClientRect(header, &client);
@@ -533,7 +528,6 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
     ColumnsChanged(list, state);
 }
 
-// callers keep the buffer across cells, it grows only for a longer cell
 void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vector<wchar_t>* buffer, std::wstring* text)
 {
     if (state && state->hooks && state->hooks->cell_text)
@@ -549,17 +543,30 @@ void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vect
         }
     }
     const int position = state && state->model.Local() ? state->model.Position(subitem) : -1;
-    // returned length only counts text that fits
+    const bool owner_data = (GetWindowLongPtrW(list, GWL_STYLE) & LVS_OWNERDATA) != 0;
+    const UINT message = owner_data ? LVM_GETITEMW : LVM_GETITEMTEXTW;
+    const WPARAM wparam = owner_data ? 0 : static_cast<WPARAM>(row);
     buffer->resize(std::max<size_t>(buffer->size(), 256));
     LVITEMW item = {};
+    item.mask = LVIF_TEXT;
+    item.iItem = row;
     item.iSubItem = position >= 0 ? position : subitem;
     for (;;)
     {
         item.pszText = buffer->data();
         item.cchTextMax = static_cast<int>(buffer->size());
         const LPARAM pointer = reinterpret_cast<LPARAM>(&item);
-        const LRESULT sent = position >= 0 ? state->model.Direct(list, LVM_GETITEMTEXTW, static_cast<WPARAM>(row), pointer) : SendMessageW(list, LVM_GETITEMTEXTW, static_cast<WPARAM>(row), pointer);
-        const size_t length = static_cast<size_t>(std::max<LRESULT>(0, sent));
+        const LRESULT sent = position >= 0 ? state->model.Direct(list, message, wparam, pointer) : SendMessageW(list, message, wparam, pointer);
+        size_t length = static_cast<size_t>(std::max<LRESULT>(0, sent));
+        if (owner_data && sent)
+        {
+            if (item.pszText != buffer->data())
+            {
+                text->assign(item.pszText && item.pszText != LPSTR_TEXTCALLBACKW ? item.pszText : L"");
+                return;
+            }
+            length = wcsnlen(buffer->data(), buffer->size());
+        }
         if (length + 1 < buffer->size() || buffer->size() >= kMaxCellText)
         {
             text->assign(buffer->data(), std::min(length, buffer->size()));
@@ -707,8 +714,12 @@ void LoadGridIcon(HWND list, ListState* state)
     {
         return;
     }
-    SendMessageW(state->grid_button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
-    state->grid_images = std::move(images);
+    HWND button = state->grid_button;
+    SendMessageW(button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
+    if (SendMessageW(button, TB_GETIMAGELIST, 0, 0) == reinterpret_cast<LRESULT>(images.get()))
+    {
+        state->grid_images = std::move(images);
+    }
 }
 
 void LayoutGridButton(HWND list, const ListState* state)
@@ -778,7 +789,7 @@ LRESULT PaintGridButton(HWND list, const ListState* state, NMTBCUSTOMDRAW* draw)
     switch (draw->nmcd.dwDrawStage)
     {
     case CDDS_PREPAINT:
-        FillRect(draw->nmcd.hdc, &draw->nmcd.rc, SurfaceBrush(list, colors));
+        FillRect(draw->nmcd.hdc, &draw->nmcd.rc, CachedBrush(SurfaceColor(list, colors.panel)));
         return CDRF_NOTIFYITEMDRAW;
     case CDDS_ITEMPREPAINT:
         {
@@ -879,7 +890,6 @@ void PaintGridOnce(HWND list, const ListState* state, HDC hdc)
     PaintGrid(list, state, hdc, area, area.top, 0);
 }
 
-// group view rows draw their own lines
 void PaintGridTail(HWND list, const ListState* state, HDC hdc)
 {
     RECT area = {};
@@ -1605,7 +1615,7 @@ bool DrawDialogListView(NMHDR* header, LRESULT* result)
         if (!(draw->nmcd.uItemState & CDIS_SELECTED))
         {
             draw->clrText = colors.text;
-            draw->clrTextBk = SurfaceColor(header->hwndFrom, colors);
+            draw->clrTextBk = SurfaceColor(header->hwndFrom, colors.panel);
         }
     }
     *result = DrawListGrid(header->hwndFrom, draw, rows);
