@@ -33,6 +33,7 @@ struct ToolbarState
     std::vector<int> commands;
     UniqueImageList images;
     bool installing = false;
+    bool rerun = false;
     DWORD_PTR hover_item = static_cast<DWORD_PTR>(-1);
     std::wstring tip;
 };
@@ -55,17 +56,21 @@ HWND ToolbarOfTip(HWND tip)
 
 bool LoadIcons(HWND toolbar, ToolbarState* state)
 {
-    // a nested refresh during the readback would install a list this call then adopts and frees
+    // a nested refresh during the readback would install a list this call then adopts and frees, so it reruns after the install
     if (state->installing)
     {
+        state->rerun = true;
         return false;
     }
     const UINT dpi = WindowDpi(toolbar);
     const int size = Scale(kIconDip, dpi);
-    UniqueImageList images = CreateIconStrip(size, static_cast<int>(state->commands.size()), [&](int index) {
-        return state->hooks && state->hooks->icon ? state->hooks->icon(state->hooks->context, state->commands[index], dpi) : nullptr;
+    // the icon hook can close the toolbar and free its state
+    const ToolbarHooks* hooks = state->hooks;
+    const std::vector<int> commands = state->commands;
+    UniqueImageList images = CreateIconStrip(size, static_cast<int>(commands.size()), [&](int index) {
+        return hooks && hooks->icon ? hooks->icon(hooks->context, commands[index], dpi) : nullptr;
     });
-    if (!images)
+    if (!images || StateOf(toolbar) != state)
     {
         return false;
     }
@@ -89,12 +94,16 @@ bool LoadIcons(HWND toolbar, ToolbarState* state)
         return false;
     }
     state->installing = false;
-    if (installed != images.get())
+    const bool adopted = installed == images.get();
+    if (adopted)
     {
-        return false;
+        state->images = std::move(images);
     }
-    state->images = std::move(images);
-    return true;
+    if (std::exchange(state->rerun, false))
+    {
+        return LoadIcons(toolbar, state);
+    }
+    return adopted;
 }
 
 void DrawButtonBox(HDC hdc, const RECT& rect, COLORREF fill, COLORREF border)
@@ -373,19 +382,26 @@ bool ToolbarNotify(NMHDR* header, LRESULT* result)
         }
         auto* info = reinterpret_cast<NMTTDISPINFOW*>(header);
         const int command = static_cast<int>(info->hdr.idFrom);
-        state->tip = state->hooks && state->hooks->tip ? state->hooks->tip(state->hooks->context, command) : std::wstring();
-        if (state->tip.empty())
+        // the hooks and text reads can close the toolbar and free its state
+        const ToolbarHooks* hooks = state->hooks;
+        std::wstring tip = hooks && hooks->tip ? hooks->tip(hooks->context, command) : std::wstring();
+        if (tip.empty())
         {
             const int length = static_cast<int>(SendMessageW(toolbar, TB_GETBUTTONTEXTW, command, 0));
-            state->tip.resize(static_cast<size_t>(std::max(length, 0)) + 1);
-            SendMessageW(toolbar, TB_GETBUTTONTEXTW, command, reinterpret_cast<LPARAM>(state->tip.data()));
-            state->tip.resize(static_cast<size_t>(std::max(length, 0)));
+            tip.resize(static_cast<size_t>(std::max(length, 0)) + 1);
+            SendMessageW(toolbar, TB_GETBUTTONTEXTW, command, reinterpret_cast<LPARAM>(tip.data()));
+            tip.resize(static_cast<size_t>(std::max(length, 0)));
         }
-        const wchar_t* shortcut = state->hooks && state->hooks->shortcut ? state->hooks->shortcut(command) : nullptr;
+        const wchar_t* shortcut = hooks && hooks->shortcut ? hooks->shortcut(command) : nullptr;
         if (shortcut && *shortcut)
         {
-            state->tip.append(L" (").append(shortcut).append(L")");
+            tip.append(L" (").append(shortcut).append(L")");
         }
+        if (StateOf(toolbar) != state)
+        {
+            return false;
+        }
+        state->tip = std::move(tip);
         info->lpszText = state->tip.data();
         *result = 0;
         return true;

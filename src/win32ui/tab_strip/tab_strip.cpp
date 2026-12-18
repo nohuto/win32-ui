@@ -54,6 +54,7 @@ struct TabState
     UniqueImageList close_room;
     int close_room_width = 0;
     bool installing = false;
+    bool rerun = false;
     HWND tip = nullptr;
     int tip_tools = 0;
     std::wstring tip_text;
@@ -129,8 +130,12 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
 {
     // tab control adds the image width plus the horizontal padding
     const int width = std::max(1, Scale(kCloseDip + 2 * kCloseGapDip, dpi) - 2 * Scale(kPadXDip, dpi));
-    // a nested refresh during the readback would install a list this call then adopts and frees
-    if (!state->installing && (!state->close_room || state->close_room_width != width))
+    // a nested refresh during the readback would install a list this call then adopts and frees, so it reruns after the install
+    if (state->installing)
+    {
+        state->rerun = true;
+    }
+    else if (!state->close_room || state->close_room_width != width)
     {
         UniqueImageList images(ImageList_Create(width, 1, ILC_COLOR32, 1, 0));
         if (!images || !ImageList_SetImageCount(images.get(), 1))
@@ -181,7 +186,7 @@ std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
     // a font callback can rename, resize or close the strip, so geometry follows it
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(strip, WM_GETFONT, 0, 0));
     RECT item = {};
-    if (StateOf(strip) != state || !TabCtrl_GetItemRect(strip, index, &item))
+    if (!TabCtrl_GetItemRect(strip, index, &item) || StateOf(strip) != state)
     {
         return {};
     }
@@ -923,15 +928,21 @@ void RefreshTabStrip(HWND strip)
     state->hot = -1;
     state->close_hot = -1;
     const UINT dpi = WindowDpi(strip);
-    TabCtrl_SetPadding(strip, Scale(kPadXDip, dpi), Scale(kPadYDip, dpi));
     ReserveCloseRoom(strip, state, dpi);
     if (StateOf(strip) != state)
     {
         return;
     }
+    // whole refresh from the call that finished the install, the sends below would apply the older dpi
+    if (!state->installing && std::exchange(state->rerun, false))
+    {
+        RefreshTabStrip(strip);
+        return;
+    }
     // sends below can close the strip and free its state
     const TabStripHooks* hooks = state->hooks;
     HWND tip = state->tip;
+    TabCtrl_SetPadding(strip, Scale(kPadXDip, dpi), Scale(kPadYDip, dpi));
     SendMessageW(strip, TCM_SETMINTABWIDTH, 0, Scale(kTabMinWidthDip, dpi));
     ApplyFrame(hooks, strip);
     ApplyFrame(hooks, FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));

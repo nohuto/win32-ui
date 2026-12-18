@@ -56,13 +56,14 @@ class UniqueResource
     {
         return std::exchange(value_, Traits::Invalid());
     }
+    // detached first, a closer can reenter this owner
     void reset(value_type value = Traits::Invalid()) noexcept
     {
-        if (Traits::Valid(value_))
+        const value_type old = std::exchange(value_, value);
+        if (Traits::Valid(old))
         {
-            Traits::Close(value_);
+            Traits::Close(old);
         }
-        value_ = value;
     }
     explicit operator bool() const noexcept
     {

@@ -132,6 +132,11 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
             if (released)
             {
                 ReleaseCapture();
+                // a capture change handler can destroy the bar
+                if (GetWindowLongPtrW(splitter, 0) != reinterpret_cast<LONG_PTR>(state))
+                {
+                    return 0;
+                }
             }
             state->hooks->resize(state->hooks->context, splitter, size, true);
         }

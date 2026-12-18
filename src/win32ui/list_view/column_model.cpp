@@ -125,6 +125,10 @@ void ColumnModel::Load(HWND list)
         LVCOLUMNW item = {};
         item.mask = LVCF_FMT | LVCF_WIDTH;
         const bool read = Native(list, LVM_GETCOLUMNW, static_cast<WPARAM>(position), reinterpret_cast<LPARAM>(&item)) != 0;
+        if (!IsWindow(list))
+        {
+            return;
+        }
         Column& column = columns_[static_cast<size_t>(position)];
         column.title = HeaderText(header, position);
         if (!IsWindow(list))
@@ -842,35 +846,23 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             hit->iSubItem = Subitem(hit->iSubItem);
             return true;
         }
-    case LVM_DELETEALLITEMS:
-    case LVM_DELETEITEM:
-        {
-            if (std::ranges::none_of(columns_, [](const Column& column) { return !column.texts.empty(); }))
-            {
-                return false;
-            }
-            const UINT id = message == LVM_DELETEITEM ? static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, wparam, 0)) : 0;
-            // a rejected delete keeps the row, and the saved cells are its only copy
-            *result = Native(list, message, wparam, lparam);
-            if (!*result)
-            {
-                return true;
-            }
-            for (Column& column : columns_)
-            {
-                if (message == LVM_DELETEALLITEMS)
-                {
-                    column.texts.clear();
-                }
-                else
-                {
-                    column.texts.erase(id);
-                }
-            }
-            return true;
-        }
     default:
         return false;
+    }
+}
+
+void ColumnModel::ForgetCells(UINT message, UINT id)
+{
+    for (Column& column : columns_)
+    {
+        if (message == LVM_DELETEALLITEMS)
+        {
+            column.texts.clear();
+        }
+        else
+        {
+            column.texts.erase(id);
+        }
     }
 }
 

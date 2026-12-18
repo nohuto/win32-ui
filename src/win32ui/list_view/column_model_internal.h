@@ -24,6 +24,7 @@ class ColumnModel
     static int* NotifySubitem(NMHDR* header);
     bool IsRawNotify(const NMHDR* header) const;
     void Reconcile(HWND list, int first_width);
+    void ForgetCells(UINT message, UINT id);
 
     int Count() const;
     bool AnyHidden() const;
