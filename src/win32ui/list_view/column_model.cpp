@@ -123,17 +123,17 @@ void ColumnModel::Load(HWND list)
         LVCOLUMNW item = {};
         item.mask = LVCF_FMT | LVCF_WIDTH;
         const bool read = Native(list, LVM_GETCOLUMNW, static_cast<WPARAM>(position), reinterpret_cast<LPARAM>(&item)) != 0;
+        Column& column = columns_[static_cast<size_t>(position)];
+        column.title = HeaderText(header, position);
         if (!IsWindow(list))
         {
             return;
         }
-        Column& column = columns_[static_cast<size_t>(position)];
         if (read)
         {
             column.format = item.fmt;
             column.width = item.cx;
         }
-        column.title = HeaderText(header, position);
     }
     order_.resize(static_cast<size_t>(count));
     const bool ordered = Native(list, LVM_GETCOLUMNORDERARRAY, static_cast<WPARAM>(count), reinterpret_cast<LPARAM>(order_.data())) != 0;
@@ -305,8 +305,7 @@ bool ColumnModel::Hide(HWND list, int subitem)
         // HDM_SETITEMW can rename a shown column past the model
         column.title = HeaderText(header, position, column.title);
     }
-    // pending cells have no native copy
-    auto texts = column.texts;
+    decltype(column.texts) texts;
     if (!OwnerData(list))
     {
         // native list drops the text of a deleted column, kept by item id, callback cells stay out and ask the parent
@@ -348,7 +347,8 @@ bool ColumnModel::Hide(HWND list, int subitem)
     {
         return false;
     }
-    column.texts = std::move(texts);
+    // pending cells have no native copy, merge keeps them over the snapshot
+    column.texts.merge(texts);
     column.shown = false;
     Rebuild();
     ApplyOrder(list);
@@ -361,10 +361,11 @@ bool ColumnModel::RestoreTexts(HWND list, int subitem, bool rollback)
     const int position = Position(subitem);
     // LVM_MAPIDTOINDEX searches the rows linearly, walking the rows once keeps this O(n)
     const int rows = column.texts.empty() ? 0 : static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0));
-    size_t restored = 0;
-    for (int row = 0; row < rows && restored < column.texts.size(); ++row)
+    std::vector<UINT> written;
+    for (int row = 0; row < rows && written.size() < column.texts.size(); ++row)
     {
-        const auto entry = column.texts.find(static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0)));
+        const UINT id = static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(row), 0));
+        const auto entry = column.texts.find(id);
         if (entry == column.texts.end())
         {
             continue;
@@ -381,14 +382,14 @@ bool ColumnModel::RestoreTexts(HWND list, int subitem, bool rollback)
             }
             else
             {
-                for (int done = 0; done < row; ++done)
+                for (const UINT done : written)
                 {
-                    column.texts.erase(static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, static_cast<WPARAM>(done), 0)));
+                    column.texts.erase(done);
                 }
             }
             return false;
         }
-        ++restored;
+        written.push_back(id);
     }
     column.texts.clear();
     return true;
@@ -676,6 +677,13 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             Column& column = columns_[static_cast<size_t>(index)];
             if (message == LVM_SETCOLUMNW)
             {
+                const bool hide = (item->mask & LVCF_WIDTH) && item->cx == 0 && index != 0;
+                const bool show = (item->mask & LVCF_WIDTH) && item->cx != 0;
+                if (column.shown && show && !column.texts.empty() && !RestoreTexts(list, index, false))
+                {
+                    *result = FALSE;
+                    return true;
+                }
                 if ((item->mask & LVCF_TEXT) && item->pszText)
                 {
                     column.title = item->pszText;
@@ -684,8 +692,6 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                 {
                     column.format = item->fmt;
                 }
-                const bool hide = (item->mask & LVCF_WIDTH) && item->cx == 0 && index != 0;
-                const bool show = (item->mask & LVCF_WIDTH) && item->cx != 0;
                 if (item->mask & LVCF_ORDER)
                 {
                     SyncOrder(list);
@@ -694,11 +700,6 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                 }
                 if (column.shown)
                 {
-                    if (show && !column.texts.empty() && !RestoreTexts(list, index, false))
-                    {
-                        *result = FALSE;
-                        return true;
-                    }
                     LVCOLUMNW native = *item;
                     native.mask &= ~static_cast<UINT>(LVCF_ORDER);
                     if ((native.mask & LVCF_WIDTH) && native.cx == 0)
@@ -846,21 +847,32 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             return true;
         }
     case LVM_DELETEALLITEMS:
-        for (Column& column : columns_)
-        {
-            column.texts.clear();
-        }
-        return false;
     case LVM_DELETEITEM:
-        if (std::ranges::any_of(columns_, [](const Column& column) { return !column.texts.empty(); }) && !OwnerData(list))
         {
-            const UINT id = static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, wparam, 0));
+            if (std::ranges::none_of(columns_, [](const Column& column) { return !column.texts.empty(); }))
+            {
+                return false;
+            }
+            const UINT id = message == LVM_DELETEITEM ? static_cast<UINT>(Direct(list, LVM_MAPINDEXTOID, wparam, 0)) : 0;
+            // a rejected delete keeps the row, and the saved cells are its only copy
+            *result = Native(list, message, wparam, lparam);
+            if (!*result)
+            {
+                return true;
+            }
             for (Column& column : columns_)
             {
-                column.texts.erase(id);
+                if (message == LVM_DELETEALLITEMS)
+                {
+                    column.texts.clear();
+                }
+                else
+                {
+                    column.texts.erase(id);
+                }
             }
+            return true;
         }
-        return false;
     default:
         return false;
     }

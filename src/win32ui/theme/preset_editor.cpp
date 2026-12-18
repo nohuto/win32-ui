@@ -222,7 +222,6 @@ class PresetEditor final : public DialogWindow
         return selected_ >= 0 && static_cast<size_t>(selected_) < presets_.size() ? &presets_[static_cast<size_t>(selected_)] : nullptr;
     }
 
-    // custom theme needs a preset, the last one stays
     bool CanDelete()
     {
         return Selected() && presets_.size() > 1;

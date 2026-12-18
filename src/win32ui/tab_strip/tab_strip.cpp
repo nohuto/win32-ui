@@ -54,6 +54,7 @@ struct TabState
     // blank item image that widens only tabs with an x
     UniqueImageList close_room;
     int close_room_width = 0;
+    bool installing = false;
     HWND tip = nullptr;
     int tip_tools = 0;
     std::wstring tip_text;
@@ -129,19 +130,27 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
 {
     // tab control adds the image width plus the horizontal padding
     const int width = std::max(1, Scale(kCloseDip + 2 * kCloseGapDip, dpi) - 2 * Scale(kPadXDip, dpi));
-    if (!state->close_room || state->close_room_width != width)
+    // a nested refresh during the readback would install a list this call then adopts and frees
+    if (!state->installing && (!state->close_room || state->close_room_width != width))
     {
         UniqueImageList images(ImageList_Create(width, 1, ILC_COLOR32, 1, 0));
         if (!images || !ImageList_SetImageCount(images.get(), 1))
         {
             return;
         }
+        state->installing = true;
         TabCtrl_SetImageList(strip, images.get());
         if (StateOf(strip) != state)
         {
             return;
         }
-        if (TabCtrl_GetImageList(strip) != images.get() || StateOf(strip) != state)
+        const HIMAGELIST installed = TabCtrl_GetImageList(strip);
+        if (StateOf(strip) != state)
+        {
+            return;
+        }
+        state->installing = false;
+        if (installed != images.get())
         {
             return;
         }
@@ -149,7 +158,7 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
         state->close_room_width = width;
     }
     const int count = TabCtrl_GetItemCount(strip);
-    for (int index = 0; index < count; ++index)
+    for (int index = 0; index < count && StateOf(strip) == state; ++index)
     {
         TCITEMW item = {};
         item.mask = TCIF_IMAGE;
@@ -170,13 +179,14 @@ RECT LabelRect(HWND strip, const TabState* state, int index, const RECT& item)
 
 std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
 {
+    // a font callback can rename, resize or close the strip, so geometry follows it
+    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(strip, WM_GETFONT, 0, 0));
     RECT item = {};
-    if (!TabCtrl_GetItemRect(strip, index, &item))
+    if (StateOf(strip) != state || !TabCtrl_GetItemRect(strip, index, &item))
     {
         return {};
     }
     const RECT text = LabelRect(strip, state, index, item);
-    const HFONT font = reinterpret_cast<HFONT>(SendMessageW(strip, WM_GETFONT, 0, 0));
     std::wstring label;
     label.assign(TabText(strip, index, &label));
     SIZE size = {};
@@ -188,7 +198,6 @@ std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
         SelectObject(dc, old);
     }
     ReleaseDC(strip, dc);
-    // clip labels at the strip edge for oversized or partly scrolled tabs
     RECT client = {};
     GetClientRect(strip, &client);
     const LONG visible = std::min(text.right, client.right) - std::max(text.left, client.left);
@@ -722,7 +731,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     const POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
     if (message == CloseMessage())
     {
-        // tab changes can shift a posted close index, ignore stale presses and disabled strips
+        // inserts and deletes can shift a posted close index, ignore those presses and disabled strips
         if (const int index = static_cast<int>(wparam); lparam == state->tab_changes && IsWindowEnabled(strip) && index < TabCtrl_GetItemCount(strip) && CanClose(state, index))
         {
             ForgetTabs(strip, state);
@@ -795,7 +804,6 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
             hit.pt = point;
             const int index = TabCtrl_HitTest(strip, &hit);
             RECT close = {};
-            // close button preserves selection
             if (CloseRect(strip, state, index, &close) && PtInRect(&close, point))
             {
                 state->close_down = index;
@@ -922,13 +930,16 @@ void RefreshTabStrip(HWND strip)
     {
         return;
     }
+    // sends below can close the strip and free its state
+    const TabStripHooks* hooks = state->hooks;
+    HWND tip = state->tip;
     SendMessageW(strip, TCM_SETMINTABWIDTH, 0, Scale(kTabMinWidthDip, dpi));
-    ApplyFrame(state->hooks, strip);
-    ApplyFrame(state->hooks, FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));
-    if (state->tip)
+    ApplyFrame(hooks, strip);
+    ApplyFrame(hooks, FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));
+    if (tip)
     {
-        ApplyFrame(state->hooks, state->tip);
-        SendMessageW(state->tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, dpi));
+        ApplyFrame(hooks, tip);
+        SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, dpi));
     }
     InvalidateRect(strip, nullptr, FALSE);
 }

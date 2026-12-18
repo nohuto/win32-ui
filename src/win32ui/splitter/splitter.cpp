@@ -33,7 +33,6 @@ struct SplitterState
     bool columns = false;
     bool resizes_after = false;
     bool dragging = false;
-    // drag start screen coordinate and pane size, plus last size sent
     int start = 0;
     int start_size = 0;
     int size = 0;
@@ -151,7 +150,6 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
             const bool forward = state->columns ? wparam == VK_RIGHT : wparam == VK_DOWN;
             if ((back || forward) && !state->dragging && state->hooks && state->hooks->size && state->hooks->resize)
             {
-                // forward step grows the preceding pane
                 const int step = Scale(kKeyStepDip, WindowDpi(splitter)) * (forward ? 1 : -1);
                 const int size = state->hooks->size(state->hooks->context, splitter) + (state->resizes_after ? -step : step);
                 state->hooks->resize(state->hooks->context, splitter, size, true);

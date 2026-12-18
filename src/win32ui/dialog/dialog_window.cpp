@@ -893,7 +893,6 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             const UINT previous = fonts_.dpi();
             FontSet next;
             next.Create(HIWORD(wparam));
-            // keep existing fonts and layout if GDI allocation fails
             const UINT target = next.ui() ? next.dpi() : previous;
             // scale controls before changing fonts, combo boxes remeasure height with the new font
             ScaleControls(previous, target);

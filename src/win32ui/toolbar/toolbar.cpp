@@ -32,6 +32,7 @@ struct ToolbarState
     const ToolbarHooks* hooks = nullptr;
     std::vector<int> commands;
     UniqueImageList images;
+    bool installing = false;
     DWORD_PTR hover_item = static_cast<DWORD_PTR>(-1);
     std::wstring tip;
 };
@@ -54,6 +55,11 @@ HWND ToolbarOfTip(HWND tip)
 
 bool LoadIcons(HWND toolbar, ToolbarState* state)
 {
+    // a nested refresh during the readback would install a list this call then adopts and frees
+    if (state->installing)
+    {
+        return false;
+    }
     const UINT dpi = WindowDpi(toolbar);
     const int size = Scale(kIconDip, dpi);
     UniqueImageList images = CreateIconStrip(size, static_cast<int>(state->commands.size()), [&](int index) {
@@ -63,6 +69,7 @@ bool LoadIcons(HWND toolbar, ToolbarState* state)
     {
         return false;
     }
+    state->installing = true;
     // dropdown arrows make these messages add 6 px after DPI changes, temporarily remove them
     const LRESULT extended = SendMessageW(toolbar, TB_GETEXTENDEDSTYLE, 0, 0);
     SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended & ~TBSTYLE_EX_DRAWDDARROWS);
@@ -77,7 +84,12 @@ bool LoadIcons(HWND toolbar, ToolbarState* state)
     }
     SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended);
     const auto installed = reinterpret_cast<HIMAGELIST>(SendMessageW(toolbar, TB_GETIMAGELIST, 0, 0));
-    if (installed != images.get() || StateOf(toolbar) != state)
+    if (StateOf(toolbar) != state)
+    {
+        return false;
+    }
+    state->installing = false;
+    if (installed != images.get())
     {
         return false;
     }
@@ -161,7 +173,11 @@ LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const ThemeCo
     {
         return CDRF_DODEFAULT;
     }
-    IntersectClipRect(draw->nmcd.hdc, arrow.left, arrow.top, arrow.right, arrow.bottom);
+    if (IntersectClipRect(draw->nmcd.hdc, arrow.left, arrow.top, arrow.right, arrow.bottom) == ERROR)
+    {
+        RestoreDC(draw->nmcd.hdc, saved);
+        return CDRF_DODEFAULT;
+    }
     FillRect(draw->nmcd.hdc, &arrow, CachedBrush(colors.background));
     // full button box under the arrow clip so the corners match
     if (state->hover_item == draw->nmcd.dwItemSpec)
@@ -299,8 +315,8 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
     SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     // toolbar does not retain window text
     SetAccessibleName(toolbar, name ? name : L"");
-    ApplyFrame(state->hooks, toolbar);
-    ApplyFrame(state->hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
+    ApplyFrame(hooks, toolbar);
+    ApplyFrame(hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     return toolbar;
 }
 
@@ -311,16 +327,19 @@ void RefreshToolbar(HWND toolbar)
     {
         return;
     }
+    // sends below can close the toolbar and free its state
+    const ToolbarHooks* hooks = state->hooks;
     {
         const RedrawScope redraw(toolbar, 0);
-        if (!LoadIcons(toolbar, state) && StateOf(toolbar) != state)
-        {
-            return;
-        }
+        LoadIcons(toolbar, state);
         SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     }
-    ApplyFrame(state->hooks, toolbar);
-    ApplyFrame(state->hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
+    if (StateOf(toolbar) != state)
+    {
+        return;
+    }
+    ApplyFrame(hooks, toolbar);
+    ApplyFrame(hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     InvalidateRect(toolbar, nullptr, TRUE);
 }
 

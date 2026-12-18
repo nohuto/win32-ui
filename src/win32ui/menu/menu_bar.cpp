@@ -82,16 +82,21 @@ void MenuBar::ApplyTheme()
     {
         return;
     }
+    const bool contrast = ThemeHighContrast();
+    // own brush, the menu keeps using the old one until a set succeeds
+    UniqueBrush background(contrast ? nullptr : CreateSolidBrush(CurrentThemeColors().background));
+    MENUINFO info = {sizeof(info)};
+    info.fMask = MIM_BACKGROUND;
+    info.hbrBack = background.get();
+    if (SetMenuInfo(menu_, &info))
+    {
+        background_ = std::move(background);
+    }
     const int count = GetMenuItemCount(menu_);
     if (count < 0)
     {
         return;
     }
-    const bool contrast = ThemeHighContrast();
-    MENUINFO info = {sizeof(info)};
-    info.fMask = MIM_BACKGROUND;
-    info.hbrBack = contrast ? nullptr : ThemeBrush(ThemeFill::kBackground);
-    SetMenuInfo(menu_, &info);
 
     std::vector<ULONG_PTR> live;
     try
@@ -184,7 +189,6 @@ void MenuBar::ApplyTheme()
         data->height = std::max(line_height + Scale(4, dpi), SystemMetricForDpi(SM_CYMENU, dpi) - 1);
         item.fType |= MFT_OWNERDRAW;
         item.dwItemData = reinterpret_cast<ULONG_PTR>(data.get());
-        // bar item measurements stay cached for the item lifetime
         items_.push_back(std::move(data));
         if (!InsertMenuItemW(menu_, position, TRUE, &item))
         {

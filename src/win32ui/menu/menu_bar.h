@@ -36,6 +36,7 @@ class MenuBar
     HWND window_ = nullptr;
     HMENU menu_ = nullptr;
     UniqueFont font_;
+    UniqueBrush background_;
     std::vector<std::unique_ptr<Item>> items_;
 };
 

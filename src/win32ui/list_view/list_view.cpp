@@ -15,6 +15,7 @@
 #include "win32ui/system/strings.h"
 #include "win32ui/text/text.h"
 #include "win32ui/theme/palette.h"
+#include "win32ui/theme/palette_internal.h"
 #include "win32ui/typed_text_internal.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
@@ -83,6 +84,7 @@ struct ListState
     TypedText typed;
     HWND grid_button = nullptr;
     UniqueImageList grid_images;
+    bool grid_loading = false;
     std::vector<int> grid_edges;
     bool grid_rows = false;
     HWND tip = nullptr;
@@ -106,14 +108,13 @@ int g_grid_icons[2] = {};
 
 struct CopyRequest
 {
-    ULONG_PTR id = 0;
+    HWND list = nullptr;
     std::wstring text;
     bool done = false;
 };
 
-// the sender owns each request, a list thread writes only into one still registered
+// the sender owns each request, only the addressed list writes into it, once and while it is registered
 std::mutex g_copy_lock;
-ULONG_PTR g_copy_last = 0;
 std::vector<CopyRequest*> g_copy_requests;
 void (*g_grid_changed)(void* context, bool shown) = nullptr;
 void* g_grid_changed_context = nullptr;
@@ -271,12 +272,13 @@ std::wstring ColumnTitle(HWND list, int subitem)
     return state && position < 0 ? state->model.Title(subitem) : HeaderText(ListView_GetHeader(list), position);
 }
 
-void FollowDpi(HWND list, ListState* state)
+// width sends pass subclasses that can close the list, false then
+bool FollowDpi(HWND list, ListState* state)
 {
     const UINT dpi = WindowDpi(list);
     if (dpi == state->dpi)
     {
-        return;
+        return true;
     }
     const UINT old_dpi = std::exchange(state->dpi, dpi);
     const int count = old_dpi ? ColumnCount(list) : 0;
@@ -285,6 +287,10 @@ void FollowDpi(HWND list, ListState* state)
     for (int column = 0; column < count; ++column)
     {
         const int width = ListView_GetColumnWidth(list, column);
+        if (!Alive(list, state))
+        {
+            return false;
+        }
         if (width <= 0)
         {
             continue;
@@ -295,24 +301,38 @@ void FollowDpi(HWND list, ListState* state)
             tracked = {width, old_dpi, 0};
         }
         ListView_SetColumnWidth(list, column, std::clamp(MulDiv(tracked.origin, static_cast<int>(dpi), static_cast<int>(tracked.origin_dpi)), 1, kMaxColumnWidth));
-        tracked.set = ListView_GetColumnWidth(list, column);
+        const int set = ListView_GetColumnWidth(list, column);
+        if (!Alive(list, state))
+        {
+            return false;
+        }
+        tracked.set = set;
     }
+    return true;
 }
 
-void RememberWidths(HWND list, ListState* state)
+bool RememberWidths(HWND list, ListState* state)
 {
-    FollowDpi(list, state);
+    if (!FollowDpi(list, state))
+    {
+        return false;
+    }
     const int count = ColumnCount(list);
     state->shown_dip.resize(static_cast<size_t>(std::max(count, 0)), kDefaultWidthDip);
     const UINT dpi = WindowDpi(list);
     for (int column = 0; column < count; ++column)
     {
         const int width = ListView_GetColumnWidth(list, column);
+        if (!Alive(list, state))
+        {
+            return false;
+        }
         if (width > 0)
         {
             state->shown_dip[static_cast<size_t>(column)] = Unscale(width, dpi);
         }
     }
+    return true;
 }
 
 void ReleaseHeaderTheme(ListState* state)
@@ -454,11 +474,10 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
 {
     HWND header = ListView_GetHeader(list);
     const int count = ColumnCount(list);
-    if (count <= 0)
+    if (count <= 0 || !RememberWidths(list, state))
     {
         return;
     }
-    RememberWidths(list, state);
     POINT client = screen;
     ScreenToClient(header, &client);
     HDHITTESTINFO hit = {};
@@ -524,8 +543,10 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
     {
         return;
     }
-    RememberWidths(list, state);
-    ColumnsChanged(list, state);
+    if (RememberWidths(list, state))
+    {
+        ColumnsChanged(list, state);
+    }
 }
 
 void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vector<wchar_t>* buffer, std::wstring* text)
@@ -543,9 +564,10 @@ void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vect
         }
     }
     const int position = state && state->model.Local() ? state->model.Position(subitem) : -1;
-    const bool owner_data = (GetWindowLongPtrW(list, GWL_STYLE) & LVS_OWNERDATA) != 0;
-    const UINT message = owner_data ? LVM_GETITEMW : LVM_GETITEMTEXTW;
-    const WPARAM wparam = owner_data ? 0 : static_cast<WPARAM>(row);
+    // across threads the provider can reuse a returned pointer before this thread reads it, LVM_GETITEMTEXTW copies on the owner thread
+    const bool local_owner_data = (GetWindowLongPtrW(list, GWL_STYLE) & LVS_OWNERDATA) != 0 && GetWindowThreadProcessId(list, nullptr) == GetCurrentThreadId();
+    const UINT message = local_owner_data ? LVM_GETITEMW : LVM_GETITEMTEXTW;
+    const WPARAM wparam = local_owner_data ? 0 : static_cast<WPARAM>(row);
     buffer->resize(std::max<size_t>(buffer->size(), 256));
     LVITEMW item = {};
     item.mask = LVIF_TEXT;
@@ -557,12 +579,18 @@ void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vect
         item.cchTextMax = static_cast<int>(buffer->size());
         const LPARAM pointer = reinterpret_cast<LPARAM>(&item);
         const LRESULT sent = position >= 0 ? state->model.Direct(list, message, wparam, pointer) : SendMessageW(list, message, wparam, pointer);
+        if (!Alive(list, state))
+        {
+            text->clear();
+            return;
+        }
         size_t length = static_cast<size_t>(std::max<LRESULT>(0, sent));
-        if (owner_data && sent)
+        if (local_owner_data && sent)
         {
             if (item.pszText != buffer->data())
             {
-                text->assign(item.pszText && item.pszText != LPSTR_TEXTCALLBACKW ? item.pszText : L"");
+                const wchar_t* own = item.pszText && item.pszText != LPSTR_TEXTCALLBACKW ? item.pszText : L"";
+                text->assign(own, wcsnlen(own, kMaxCellText - 1));
                 return;
             }
             length = wcsnlen(buffer->data(), buffer->size());
@@ -705,21 +733,35 @@ void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)
     }
 }
 
-void LoadGridIcon(HWND list, ListState* state)
+// false once the list is gone
+bool LoadGridIcon(HWND list, ListState* state)
 {
+    // a nested load during the readback would install a list this call then adopts and frees
+    if (state->grid_loading)
+    {
+        return true;
+    }
     const UINT dpi = WindowDpi(list);
     const int id = g_grid_icons[ThemeLightGlyphs() ? 1 : 0];
     UniqueImageList images = CreateIconStrip(Scale(kGridGlyphSize, dpi), 1, [&](int) { return id ? LoadIconResource(id, dpi) : nullptr; });
     if (!images)
     {
-        return;
+        return true;
     }
     HWND button = state->grid_button;
+    state->grid_loading = true;
     SendMessageW(button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
-    if (SendMessageW(button, TB_GETIMAGELIST, 0, 0) == reinterpret_cast<LRESULT>(images.get()))
+    const bool installed = SendMessageW(button, TB_GETIMAGELIST, 0, 0) == reinterpret_cast<LRESULT>(images.get());
+    if (!Alive(list, state))
+    {
+        return false;
+    }
+    state->grid_loading = false;
+    if (installed)
     {
         state->grid_images = std::move(images);
     }
+    return true;
 }
 
 void LayoutGridButton(HWND list, const ListState* state)
@@ -872,7 +914,6 @@ bool ItemBounds(HWND list, const ListState* state, int row, RECT* rect)
     return state->model.Direct(list, LVM_GETITEMRECT, static_cast<WPARAM>(row), reinterpret_cast<LPARAM>(rect)) != FALSE;
 }
 
-// rows are evenly spaced
 void PaintGridOnce(HWND list, const ListState* state, HDC hdc)
 {
     RECT area = {};
@@ -990,6 +1031,10 @@ LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lpa
     // copies, WM_NCDESTROY erases the entry before the call below
     const WNDPROC next = entry->next;
     ListState* state = entry->state;
+    if ((message == WM_ERASEBKGND || message == WM_PAINT || message == WM_PRINTCLIENT) && ThemeHighContrast())
+    {
+        return CallWindowProcW(next, header, message, wparam, lparam);
+    }
     switch (message)
     {
     case WM_ERASEBKGND:
@@ -1090,7 +1135,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     }
     if (message == g_copy_message && message != 0)
     {
-        const auto find = [wparam] { return std::ranges::find_if(g_copy_requests, [wparam](const CopyRequest* request) { return request->id == wparam; }); };
+        const auto find = [list, wparam] { return std::ranges::find_if(g_copy_requests, [list, wparam](const CopyRequest* request) { return reinterpret_cast<WPARAM>(request) == wparam && request->list == list && !request->done; }); };
         {
             const std::lock_guard lock(g_copy_lock);
             if (find() == g_copy_requests.end())
@@ -1115,6 +1160,10 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         return message == LVM_INSERTCOLUMNW ? -1 : FALSE;
     }
     ++state->pins;
+    if (state->tip && (message == LVM_SETITEMCOUNT || message == LVM_DELETEALLITEMS || message == LVM_DELETEITEM))
+    {
+        SendMessageW(state->tip, TTM_POP, 0, 0);
+    }
     LRESULT translated = 0;
     const bool handled = state->model.Translate(list, message, wparam, lparam, &translated);
     if (!Unpin(list, state))
@@ -1143,8 +1192,10 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             return 0;
         }
         HookParent(list, state);
-        RememberWidths(list, state);
-        ColumnsChanged(list, state);
+        if (RememberWidths(list, state))
+        {
+            ColumnsChanged(list, state);
+        }
         return 0;
     }
     if (message == WM_PAINT)
@@ -1236,14 +1287,6 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             }
             break;
         }
-    case LVM_SETITEMCOUNT:
-    case LVM_DELETEALLITEMS:
-    case LVM_DELETEITEM:
-        if (state->tip)
-        {
-            SendMessageW(state->tip, TTM_POP, 0, 0);
-        }
-        break;
     case WM_MOUSEMOVE:
         if (state->tip)
         {
@@ -1430,7 +1473,10 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
         }
     }
     HideFocusRectangle(list);
-    RememberWidths(list, state);
+    if (!Alive(list, state) || !RememberWidths(list, state))
+    {
+        return false;
+    }
     if (!state->tip)
     {
         AddCellTip(list, state);
@@ -1471,7 +1517,10 @@ void RefreshListView(HWND list)
     if (state)
     {
         HookParent(list, state);
-        RememberWidths(list, state);
+        if (!RememberWidths(list, state))
+        {
+            return;
+        }
     }
     if (HWND header = list ? ListView_GetHeader(list) : nullptr)
     {
@@ -1480,7 +1529,10 @@ void RefreshListView(HWND list)
     if (state && state->grid_button)
     {
         ApplyFrame(state->hooks, state->grid_button);
-        LoadGridIcon(list, state);
+        if (!LoadGridIcon(list, state))
+        {
+            return;
+        }
         LayoutGridButton(list, state);
         InvalidateRect(state->grid_button, nullptr, TRUE);
     }
@@ -1521,7 +1573,10 @@ void ShowListGridButton(HWND list)
     state->grid_button = button;
     // list would paint over the overlapping sibling
     SetWindowLongPtrW(list, GWL_STYLE, GetWindowLongPtrW(list, GWL_STYLE) | WS_CLIPSIBLINGS);
-    LoadGridIcon(list, state);
+    if (!LoadGridIcon(list, state))
+    {
+        return;
+    }
     ApplyFrame(state->hooks, button);
     LayoutGridButton(list, state);
 }
@@ -1609,7 +1664,7 @@ bool DrawDialogListView(NMHDR* header, LRESULT* result)
     {
         rows = CDRF_NOTIFYITEMDRAW;
     }
-    else if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+    else if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT && !ThemeHighContrast())
     {
         draw->nmcd.uItemState &= ~(CDIS_FOCUS | CDIS_HOT);
         if (!(draw->nmcd.uItemState & CDIS_SELECTED))
@@ -1712,9 +1767,9 @@ std::vector<ListColumn> ListColumns(HWND list)
     const int count = ColumnCount(list);
     std::vector<ListColumn> columns = state ? state->columns : std::vector<ListColumn>();
     columns.resize(static_cast<size_t>(std::max(count, 0)));
-    if (state)
+    if (state && !RememberWidths(list, state))
     {
-        RememberWidths(list, state);
+        return {};
     }
     const UINT dpi = WindowDpi(list);
     for (int index = 0; index < count; ++index)
@@ -1779,12 +1834,12 @@ std::wstring SelectedRowsText(HWND list)
     {
         // hooks and the column model belong to the list thread
         CopyRequest request;
+        request.list = list;
         {
             const std::lock_guard lock(g_copy_lock);
-            request.id = ++g_copy_last;
             g_copy_requests.push_back(&request);
         }
-        SendMessageW(list, g_copy_message, request.id, 0);
+        SendMessageW(list, g_copy_message, reinterpret_cast<WPARAM>(&request), 0);
         const std::lock_guard lock(g_copy_lock);
         std::erase(g_copy_requests, &request);
         if (request.done)
@@ -1806,7 +1861,8 @@ std::wstring SelectedRowsText(HWND list)
         HookParent(list, state);
     }
     const auto next = [&](int row) {
-        return static_cast<int>(state ? state->model.Direct(list, LVM_GETNEXTITEM, static_cast<WPARAM>(row), MAKELPARAM(LVNI_SELECTED, 0)) : ListView_GetNextItem(list, row, LVNI_SELECTED));
+        row = static_cast<int>(state ? state->model.Direct(list, LVM_GETNEXTITEM, static_cast<WPARAM>(row), MAKELPARAM(LVNI_SELECTED, 0)) : ListView_GetNextItem(list, row, LVNI_SELECTED));
+        return Alive(list, state) ? row : -1;
     };
     std::vector<wchar_t> buffer;
     std::wstring text;
@@ -1834,7 +1890,12 @@ std::vector<int> SelectedListItems(HWND list)
 {
     std::vector<int> rows;
     const ListState* state = list && GetWindowThreadProcessId(list, nullptr) == GetCurrentThreadId() ? StateOf(list) : nullptr;
+    // a read can close the list and free its state
     const auto send = [&](UINT message, WPARAM wparam, LPARAM lparam) {
+        if (!Alive(list, state))
+        {
+            return 0;
+        }
         return static_cast<int>(state ? state->model.Direct(list, message, wparam, lparam) : SendMessageW(list, message, wparam, lparam));
     };
     const int count = list ? send(LVM_GETITEMCOUNT, 0, 0) : 0;
@@ -1846,8 +1907,7 @@ std::vector<int> SelectedListItems(HWND list)
     for (int row = -1; static_cast<int>(rows.size()) < count;)
     {
         const int next = send(LVM_GETNEXTITEM, static_cast<WPARAM>(row), MAKELPARAM(LVNI_SELECTED, 0));
-        // a send to a closed list returns 0
-        if (next <= row || !IsWindow(list))
+        if (next <= row || !Alive(list, state))
         {
             break;
         }

@@ -128,37 +128,13 @@ class ChoiceEvents final : public IFileDialogEvents
     }
     HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog* dialog) override
     {
-        if (choices_.empty())
-        {
-            return S_OK;
-        }
-        UniqueCom<IFileDialogCustomize> customize;
-        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(customize.put()))))
-        {
-            return S_OK;
-        }
-        UINT type = 0;
-        if (FAILED(dialog->GetFileTypeIndex(&type)))
-        {
-            return S_OK;
-        }
-        // hiding the selected item can make its id unreadable
-        DWORD selected = 0;
-        const bool known = SUCCEEDED(customize.get()->GetSelectedControlItem(kChoiceCombo, &selected));
-        for (const FileDialogChoice& choice : choices_)
-        {
-            customize.get()->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
-        }
-        DWORD shown = selected;
-        if (ShownChoice(&shown, known, type) && (!known || shown != selected))
-        {
-            customize.get()->SetSelectedControlItem(kChoiceCombo, shown);
-        }
+        Correct(dialog);
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog*) override
+    // writes in OnTypeChange can fail and leave a hidden choice shown, the user then confirms the corrected one
+    HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog* dialog) override
     {
-        return E_NOTIMPL;
+        return Correct(dialog) ? S_FALSE : S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog*, IShellItem*) override
     {
@@ -220,6 +196,39 @@ class ChoiceEvents final : public IFileDialogEvents
 
   private:
     ~ChoiceEvents() = default;
+
+    // true when the selection had to move to a shown choice
+    bool Correct(IFileDialog* dialog)
+    {
+        if (choices_.empty())
+        {
+            return false;
+        }
+        UniqueCom<IFileDialogCustomize> customize;
+        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(customize.put()))))
+        {
+            return false;
+        }
+        UINT type = 0;
+        if (FAILED(dialog->GetFileTypeIndex(&type)))
+        {
+            return false;
+        }
+        // hiding the selected item can make its id unreadable
+        DWORD selected = 0;
+        const bool known = SUCCEEDED(customize.get()->GetSelectedControlItem(kChoiceCombo, &selected));
+        for (const FileDialogChoice& choice : choices_)
+        {
+            customize.get()->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
+        }
+        DWORD shown = selected;
+        if (!ShownChoice(&shown, known, type) || (known && shown == selected))
+        {
+            return false;
+        }
+        customize.get()->SetSelectedControlItem(kChoiceCombo, shown);
+        return true;
+    }
 
     bool Hidden(const FileDialogChoice& choice, UINT type) const
     {
