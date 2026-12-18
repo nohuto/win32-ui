@@ -123,19 +123,17 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
         }
         return 0;
     case WM_LBUTTONUP:
-        if (state->dragging)
-        {
-            const int size = SizeAt(state, Along(splitter, state, lparam));
-            state->dragging = false;
-            ReleaseCapture();
-            state->hooks->resize(state->hooks->context, splitter, size, true);
-        }
-        return 0;
     case WM_CAPTURECHANGED:
         if (state->dragging)
         {
+            const bool released = message == WM_LBUTTONUP;
+            const int size = released ? SizeAt(state, Along(splitter, state, lparam)) : state->size;
             state->dragging = false;
-            state->hooks->resize(state->hooks->context, splitter, state->size, true);
+            if (released)
+            {
+                ReleaseCapture();
+            }
+            state->hooks->resize(state->hooks->context, splitter, size, true);
         }
         return 0;
     case WM_SETFOCUS:
@@ -167,17 +165,12 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
     return DefWindowProcW(splitter, message, wparam, lparam);
 }
 
-bool RegisterSplitterClass(HINSTANCE instance)
-{
-    return RegisterWindowClass(instance, kSplitterClass, SplitterProc, 0, CS_HREDRAW | CS_VREDRAW, static_cast<int>(sizeof(SplitterState*))) == ERROR_SUCCESS;
-}
-
 }
 
 HWND CreateSplitter(HWND parent, int id, const wchar_t* name, const SplitterHooks* hooks, bool columns, bool resizes_after)
 {
     const auto instance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-    if (!RegisterSplitterClass(instance))
+    if (RegisterWindowClass(instance, kSplitterClass, SplitterProc, 0, CS_HREDRAW | CS_VREDRAW, static_cast<int>(sizeof(SplitterState*))) != ERROR_SUCCESS)
     {
         return nullptr;
     }

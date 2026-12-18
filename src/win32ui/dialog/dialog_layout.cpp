@@ -299,7 +299,7 @@ bool GrowDialogWidth(HWND dialog, int client_width)
         return false;
     }
     const LONG before = client.right;
-    // the max track size can keep the width, then no WM_SIZE runs the layout
+    // maximum tracking width can prevent a resize and its layout pass
     SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left + client_width - client.right, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     return GetClientRect(dialog, &client) && client.right > before;
 }
@@ -447,14 +447,12 @@ void FitDialogText(HWND dialog)
         return false;
     };
     auto shift = [&](Control& control, LONG dx) {
-        control.rect.left += dx;
-        control.rect.right += dx;
+        OffsetRect(&control.rect, dx, 0);
         for (Control& child : controls)
         {
             if (control.group && inside(child, control))
             {
-                child.rect.left += dx;
-                child.rect.right += dx;
+                OffsetRect(&child.rect, dx, 0);
             }
         }
     };

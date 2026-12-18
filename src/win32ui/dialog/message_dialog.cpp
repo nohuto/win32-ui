@@ -209,13 +209,10 @@ class MessageDialog final : public DialogWindow
             CopyTextOrShowError(hwnd(), details_);
             return true;
         }
-        for (const auto& button : spec_.buttons)
+        if (std::ranges::find(spec_.buttons, id, &MessageButton::id) != spec_.buttons.end())
         {
-            if (button.id == id)
-            {
-                End(id);
-                return true;
-            }
+            End(id);
+            return true;
         }
         if (id == IDCANCEL)
         {
@@ -391,7 +388,7 @@ void SplitMessageText(std::wstring_view text, std::wstring* message, std::wstrin
 
 bool CopyTextToClipboard(HWND owner, std::wstring_view text)
 {
-    // clipboard is emptied only once the copy exists, a failed allocation keeps what was there
+    // allocate before emptying the clipboard to preserve its contents on allocation failure
     const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
     void* locked = memory ? GlobalLock(memory) : nullptr;
     if (!locked)
@@ -407,17 +404,12 @@ bool CopyTextToClipboard(HWND owner, std::wstring_view text)
     std::memcpy(locked, text.data(), text.size() * sizeof(wchar_t));
     static_cast<wchar_t*>(locked)[text.size()] = L'\0';
     GlobalUnlock(memory);
-    bool ok = false;
-    DWORD error = ERROR_SUCCESS;
-    if (OpenClipboard(owner))
+    const bool opened = OpenClipboard(owner) != FALSE;
+    const bool ok = opened && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+    const DWORD error = GetLastError();
+    if (opened)
     {
-        ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
-        error = GetLastError();
         CloseClipboard();
-    }
-    else
-    {
-        error = GetLastError();
     }
     if (!ok)
     {

@@ -70,7 +70,7 @@ bool LoadIcons(HWND toolbar, ToolbarState* state)
         return false;
     }
     state->installing = true;
-    // dropdown arrows make these messages add 6 px after DPI changes, temporarily remove them
+    // sizing with dropdown arrows adds six pixels after dpi changes
     const LRESULT extended = SendMessageW(toolbar, TB_GETEXTENDEDSTYLE, 0, 0);
     SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, extended & ~TBSTYLE_EX_DRAWDDARROWS);
     SendMessageW(toolbar, TB_SETPADDING, 0, MAKELPARAM(Scale(kPaddingXDip, dpi), Scale(kPaddingYDip, dpi)));
@@ -269,7 +269,7 @@ LRESULT CALLBACK ToolbarProc(HWND toolbar, UINT message, WPARAM wparam, LPARAM l
 
 HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks* hooks, const std::vector<ToolbarButton>& buttons)
 {
-    HWND toolbar = CreateWindowExW(0, TOOLBARCLASSNAMEW, name, WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | CCS_NODIVIDER | CCS_NOPARENTALIGN, 0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
+    HWND toolbar = CreateControl(parent, TOOLBARCLASSNAMEW, name, TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | CCS_NODIVIDER | CCS_NOPARENTALIGN, id);
     if (!toolbar)
     {
         return nullptr;

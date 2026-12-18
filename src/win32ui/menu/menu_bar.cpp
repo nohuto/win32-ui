@@ -21,7 +21,7 @@ namespace win32ui
 namespace
 {
 
-// owner drawn bar items get ODS_NOACCEL even when the user wants access keys always underlined
+// owner drawn menu flags can hide access keys despite the user preference
 bool AccessKeysAlwaysShown()
 {
     BOOL cues = FALSE;
@@ -46,14 +46,8 @@ MenuBar::~MenuBar() = default;
 
 const MenuBar::Item* MenuBar::Find(ULONG_PTR data) const
 {
-    for (const auto& item : items_)
-    {
-        if (reinterpret_cast<ULONG_PTR>(item.get()) == data)
-        {
-            return item.get();
-        }
-    }
-    return nullptr;
+    const auto item = std::ranges::find_if(items_, [data](const auto& entry) { return reinterpret_cast<ULONG_PTR>(entry.get()) == data; });
+    return item == items_.end() ? nullptr : item->get();
 }
 
 void MenuBar::Attach(HWND window, HMENU bar)
@@ -144,7 +138,7 @@ void MenuBar::ApplyTheme()
         DrawMenuBar(window_);
         return;
     }
-    // Windows sizes menu rows at window DPI even with a layout DPI override
+    // native menu rows use window dpi even with a layout override
     const UINT dpi = DpiForWindow(window_);
     const LOGFONTW menu_font = MenuFontLogFont(dpi);
     font_.reset(CreateFontIndirectW(&menu_font));

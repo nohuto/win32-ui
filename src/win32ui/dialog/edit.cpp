@@ -68,7 +68,7 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
     {
         return 0;
     }
-    // EM_REPLACESEL would also change a read-only edit
+    // replacing the selection can bypass the read only style
     if (message == WM_PASTE && !(GetWindowLongPtrW(edit, GWL_STYLE) & ES_READONLY))
     {
         std::wstring text;
@@ -78,7 +78,7 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
             HANDLE handle = GetClipboardData(CF_UNICODETEXT);
             if (const auto* data = handle ? static_cast<const wchar_t*>(GlobalLock(handle)) : nullptr)
             {
-                // the allocation need not hold a NUL
+                // clipboard data may lack a terminator
                 try
                 {
                     text.assign(data, wcsnlen(data, GlobalSize(handle) / sizeof(wchar_t)));
@@ -91,7 +91,6 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
             }
             CloseClipboard();
         }
-        // the stock paste of a multiline edit would keep the line breaks
         if (!copied)
         {
             return 0;
@@ -100,13 +99,7 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
         {
             return DefSubclassProc(edit, message, wparam, lparam);
         }
-        for (wchar_t& character : text)
-        {
-            if (character == L'\r' || character == L'\n')
-            {
-                character = L' ';
-            }
-        }
+        std::ranges::replace_if(text, [](wchar_t character) { return character == L'\r' || character == L'\n'; }, L' ');
         SendMessageW(edit, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(text.c_str()));
         return 0;
     }
@@ -119,7 +112,7 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
 
 LRESULT CALLBACK SelectOnFocusProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
-    // click that focuses the edit places the caret after WM_SETFOCUS, so it selects again
+    // a click places the caret after the edit gains focus
     if (message == WM_SETFOCUS || (message == WM_LBUTTONDOWN && GetFocus() != edit))
     {
         const LRESULT result = DefSubclassProc(edit, message, wparam, lparam);
@@ -185,8 +178,7 @@ void SetEditPadding(HWND edit, int horizontal_dip, int min_vertical_dip)
     SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(horizontal, horizontal));
     RECT rect = {};
     GetClientRect(edit, &rect);
-    rect.left += horizontal;
-    rect.right -= horizontal;
+    InflateRect(&rect, -horizontal, 0);
     int pad = Scale(min_vertical_dip, dpi);
     const TEXTMETRICW metrics = FontMetrics(nullptr, edit);
     if (metrics.tmHeight > 0)
@@ -199,8 +191,7 @@ void SetEditPadding(HWND edit, int horizontal_dip, int min_vertical_dip)
     }
     else
     {
-        rect.top += pad;
-        rect.bottom -= pad;
+        InflateRect(&rect, 0, -pad);
     }
     SendMessageW(edit, EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
 }

@@ -18,12 +18,11 @@ namespace win32ui
 
 bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const DialogTheme* theme, int icon);
 
-// ui thread only, cancel lets CancelOpenDialogs close other UI and must not pump messages
+// ui thread only, cancellation must not pump messages
 class ModalScope
 {
   public:
-    ModalScope();
-    ModalScope(void (*cancel)(void* context), void* context);
+    ModalScope(void (*cancel)(void* context) = nullptr, void* context = nullptr);
     ~ModalScope();
     ModalScope(const ModalScope&) = delete;
     ModalScope& operator=(const ModalScope&) = delete;
@@ -35,9 +34,9 @@ class DialogWindow
 {
   public:
     virtual ~DialogWindow() = default;
-    // returns -1 when the window cant be created, the pump fails or End(-1) ends it, GetLastError has the reason
+    // negative one can mean creation failure, message pump failure or an explicit dialog result
     INT_PTR RunModal(HWND owner, const wchar_t* template_name);
-    // owner must pass messages through IsDialogMessage, End destroys modeless window
+    // the owner must route keyboard messages for modeless dialogs
     bool OpenModeless(HWND owner, const wchar_t* template_name);
     void End(INT_PTR result);
     HWND window() const noexcept
@@ -55,7 +54,7 @@ class DialogWindow
     {
         return nullptr;
     }
-    // called after WM_NCDESTROY, object may delete itself here
+    // the object may delete itself here
     virtual void OnDestroyed()
     {
     }

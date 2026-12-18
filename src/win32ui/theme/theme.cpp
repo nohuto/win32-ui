@@ -55,29 +55,12 @@ void AllowDarkForWindow(HWND window, bool dark)
 
 void SetCaptionDark(HWND window, bool dark)
 {
-    // dark caption attribute DWMWA_USE_IMMERSIVE_DARK_MODE is 20 from 20H1 on and 19 before
+    // earlier windows builds use attribute 19 for dark captions
     const BOOL value = dark ? TRUE : FALSE;
     if (FAILED(DwmSetWindowAttribute(window, 20, &value, sizeof(value))))
     {
         DwmSetWindowAttribute(window, 19, &value, sizeof(value));
     }
-}
-
-void ThemeClass(HWND window, const wchar_t* dark_class = L"DarkMode_Explorer", const wchar_t* light_class = L"Explorer")
-{
-    if (!window)
-    {
-        return;
-    }
-    if (ThemeHighContrast())
-    {
-        AllowDarkForWindow(window, false);
-        SetWindowTheme(window, nullptr, nullptr);
-        return;
-    }
-    const bool dark = ThemeDark();
-    AllowDarkForWindow(window, dark);
-    SetWindowTheme(window, dark ? dark_class : light_class, nullptr);
 }
 
 LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
@@ -113,25 +96,17 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     const LRESULT check = SendMessageW(draw->hdr.hwndFrom, BM_GETCHECK, 0, 0);
     const bool checked = check == BST_CHECKED;
     const bool mixed = check == BST_INDETERMINATE;
-    int state = 0;
+    int normal = checked ? RBS_CHECKEDNORMAL : RBS_UNCHECKEDNORMAL;
     if (is_checkbox)
     {
-        state = disabled  ? (checked ? CBS_CHECKEDDISABLED : mixed ? CBS_MIXEDDISABLED
-                                                                   : CBS_UNCHECKEDDISABLED)
-                : pressed ? (checked ? CBS_CHECKEDPRESSED : mixed ? CBS_MIXEDPRESSED
-                                                                  : CBS_UNCHECKEDPRESSED)
-                : hot     ? (checked ? CBS_CHECKEDHOT : mixed ? CBS_MIXEDHOT
-                                                              : CBS_UNCHECKEDHOT)
-                          : (checked ? CBS_CHECKEDNORMAL : mixed ? CBS_MIXEDNORMAL
-                                                                 : CBS_UNCHECKEDNORMAL);
+        normal = checked ? CBS_CHECKEDNORMAL : mixed ? CBS_MIXEDNORMAL
+                                                     : CBS_UNCHECKEDNORMAL;
     }
-    else
-    {
-        state = disabled  ? (checked ? RBS_CHECKEDDISABLED : RBS_UNCHECKEDDISABLED)
-                : pressed ? (checked ? RBS_CHECKEDPRESSED : RBS_UNCHECKEDPRESSED)
-                : hot     ? (checked ? RBS_CHECKEDHOT : RBS_UNCHECKEDHOT)
-                          : (checked ? RBS_CHECKEDNORMAL : RBS_UNCHECKEDNORMAL);
-    }
+    const int interaction = disabled  ? CBS_UNCHECKEDDISABLED
+                            : pressed ? CBS_UNCHECKEDPRESSED
+                            : hot     ? CBS_UNCHECKEDHOT
+                                      : CBS_UNCHECKEDNORMAL;
+    const int state = normal + (interaction - CBS_UNCHECKEDNORMAL);
 
     HTHEME button_theme = OpenThemeData(draw->hdr.hwndFrom, L"Button");
     SIZE box_size = {};
@@ -180,7 +155,7 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     const UINT format = (multiline ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS) | (show_cues ? 0 : DT_HIDEPREFIX);
     if (multiline)
     {
-        // wrapped lines are centered here, DT_VCENTER needs DT_SINGLELINE
+        // native vertical centering requires a single line
         RECT measured = text_rect;
         DrawTextW(hdc, text.c_str(), -1, &measured, format | DT_CALCRECT);
         text_rect.top += std::max(0, static_cast<int>((text_rect.bottom - text_rect.top) - (measured.bottom - measured.top)) / 2);
@@ -332,7 +307,7 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
 LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
 {
     auto* state = reinterpret_cast<ComboState*>(data);
-    // owner drawn items paint themselves, without CBS_HASSTRINGS their text is item data
+    // owner drawn items can store data in place of text
     const LONG_PTR combo_style = GetWindowLongPtrW(combo, GWL_STYLE);
     const bool paint = !ThemeHighContrast() && (combo_style & CBS_DROPDOWNLIST) != CBS_SIMPLE && !(combo_style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE));
     switch (message)
@@ -425,7 +400,7 @@ void PaintGroupBox(HWND group, HDC hdc)
         text_rect.right = text_rect.left + text_size.cx + 4;
         text_rect.bottom = text_rect.top + text_size.cy;
     }
-    // a WM_PRINTCLIENT caller can pass its own clip region
+    // callers printing the client can supply their own clip region
     const int saved = text.empty() ? 0 : SaveDC(hdc);
     if (saved)
     {
@@ -524,11 +499,11 @@ void ApplyControl(HWND window)
     // keep the header sort arrow visible outside contrast mode
     if (_wcsicmp(name, WC_HEADERW) == 0)
     {
-        ThemeClass(window, L"DarkMode_ItemsView", L"ItemsView");
+        SetThemeClass(window, L"DarkMode_ItemsView", L"ItemsView");
     }
     else
     {
-        ThemeClass(window);
+        SetThemeClass(window);
     }
     if (_wcsicmp(name, WC_COMBOBOXW) == 0)
     {
@@ -543,9 +518,9 @@ void ApplyControl(HWND window)
         COMBOBOXINFO info = {sizeof(info)};
         if (GetComboBoxInfo(window, &info))
         {
-            ThemeClass(info.hwndList, L"CFD");
+            SetThemeClass(info.hwndList, L"CFD");
         }
-        ThemeClass(window, L"CFD");
+        SetThemeClass(window, L"CFD");
     }
     else if (_wcsicmp(name, WC_EDITW) == 0)
     {
@@ -557,10 +532,10 @@ void ApplyControl(HWND window)
         ListView_SetBkColor(window, background);
         ListView_SetTextBkColor(window, background);
         ListView_SetTextColor(window, colors.text);
-        ThemeClass(ListView_GetToolTips(window));
+        SetThemeClass(ListView_GetToolTips(window));
         if (HWND header = ListView_GetHeader(window))
         {
-            ThemeClass(header, L"DarkMode_ItemsView", L"ItemsView");
+            SetThemeClass(header, L"DarkMode_ItemsView", L"ItemsView");
             InvalidateRect(header, nullptr, TRUE);
         }
     }
@@ -578,7 +553,7 @@ void ApplyControl(HWND window)
     }
     else if (_wcsicmp(name, TOOLBARCLASSNAMEW) == 0)
     {
-        ThemeClass(reinterpret_cast<HWND>(SendMessageW(window, TB_GETTOOLTIPS, 0, 0)));
+        SetThemeClass(reinterpret_cast<HWND>(SendMessageW(window, TB_GETTOOLTIPS, 0, 0)));
     }
     InvalidateRect(window, nullptr, TRUE);
 }
@@ -650,14 +625,26 @@ void ApplyThemeToWindow(HWND window)
     );
 }
 
-void SetThemeClass(HWND window, const wchar_t* dark_class)
+void SetThemeClass(HWND window, const wchar_t* dark_class, const wchar_t* light_class)
 {
-    ThemeClass(window, dark_class, L"Explorer");
+    if (!window)
+    {
+        return;
+    }
+    if (ThemeHighContrast())
+    {
+        AllowDarkForWindow(window, false);
+        SetWindowTheme(window, nullptr, nullptr);
+        return;
+    }
+    const bool dark = ThemeDark();
+    AllowDarkForWindow(window, dark);
+    SetWindowTheme(window, dark ? dark_class : light_class, nullptr);
 }
 
 void ReapplyTheme(HWND top_level)
 {
-    // SetWindowTheme sends WM_THEMECHANGED, reapplying from that message would recurse
+    // setting a theme sends a synchronous theme change notification
     static bool reapplying = false;
     if (!top_level || !IsWindow(top_level) || reapplying)
     {
@@ -679,7 +666,7 @@ void ReapplyTheme(HWND top_level)
         [](HWND window, LPARAM parameter) -> BOOL {
             if (GetAncestor(window, GA_ROOTOWNER) == reinterpret_cast<HWND>(parameter) && ClassIs(window, TOOLTIPS_CLASSW))
             {
-                ThemeClass(window);
+                SetThemeClass(window);
             }
             return TRUE;
         },

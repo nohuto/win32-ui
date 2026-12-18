@@ -33,36 +33,18 @@ void AppendJsonString(std::wstring* out, std::wstring_view text)
         }
         out->append(text.substr(start, index - start));
         start = index + 1;
-        switch (character)
+        constexpr std::wstring_view characters = L"\"\\\b\f\n\r\t";
+        constexpr std::wstring_view escapes = L"\"\\bfnrt";
+        const size_t escape = characters.find(character);
+        if (escape != std::wstring_view::npos)
         {
-        case L'"':
-            out->append(L"\\\"");
-            break;
-        case L'\\':
-            out->append(L"\\\\");
-            break;
-        case L'\b':
-            out->append(L"\\b");
-            break;
-        case L'\f':
-            out->append(L"\\f");
-            break;
-        case L'\n':
-            out->append(L"\\n");
-            break;
-        case L'\r':
-            out->append(L"\\r");
-            break;
-        case L'\t':
-            out->append(L"\\t");
-            break;
-        default:
-            {
-                wchar_t buffer[8] = {};
-                swprintf_s(buffer, L"\\u%04X", static_cast<unsigned>(character));
-                out->append(buffer);
-                break;
-            }
+            out->append({L'\\', escapes[escape]});
+        }
+        else
+        {
+            wchar_t buffer[8] = {};
+            swprintf_s(buffer, L"\\u%04X", static_cast<unsigned>(character));
+            out->append(buffer);
         }
     }
     out->append(text.substr(start));

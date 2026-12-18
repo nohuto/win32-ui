@@ -37,7 +37,7 @@ class TextPromptDialog final : public DialogWindow
 {
   public:
     TextPromptDialog(const TextPrompt& prompt, std::wstring text)
-        : title_(prompt.title), label_(prompt.label), multiline_(prompt.multiline), browse_(prompt.browse), context_(prompt.context), text_(std::move(text))
+        : prompt_(prompt), title_(prompt.title), label_(prompt.label), text_(std::move(text))
     {
     }
 
@@ -55,16 +55,16 @@ class TextPromptDialog final : public DialogWindow
     void OnCreate() override
     {
         SetWindowTextW(hwnd(), title_.c_str());
-        if (multiline_)
+        if (prompt_.multiline)
         {
             SetWindowLongPtrW(hwnd(), GWL_STYLE, GetWindowLongPtrW(hwnd(), GWL_STYLE) | WS_THICKFRAME);
         }
-        RECT frame = {0, 0, Px(multiline_ ? kMultilineWidthDip : kOneLineWidthDip), Px(multiline_ ? kMultilineHeightDip : metrics::kControlHeight)};
+        RECT frame = {0, 0, Px(prompt_.multiline ? kMultilineWidthDip : kOneLineWidthDip), Px(prompt_.multiline ? kMultilineHeightDip : metrics::kControlHeight)};
         AdjustWindowRectForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_EXSTYLE)), dpi());
         SetWindowPos(hwnd(), nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
         label_box_ = CreateControl(hwnd(), WC_STATICW, label_.c_str(), SS_NOPREFIX, kLabelId);
-        const DWORD style = WS_TABSTOP | (multiline_ ? ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL : ES_AUTOHSCROLL);
+        const DWORD style = WS_TABSTOP | (prompt_.multiline ? ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL : ES_AUTOHSCROLL);
         edit_ = CreateControl(hwnd(), WC_EDITW, L"", style, kEditId);
         if (!edit_)
         {
@@ -73,11 +73,11 @@ class TextPromptDialog final : public DialogWindow
         }
         SendMessageW(edit_, EM_SETLIMITTEXT, 0, 0);
         SetAccessibleName(edit_, label_);
-        if (!multiline_)
+        if (!prompt_.multiline)
         {
             KeepSingleLine(edit_);
         }
-        if (browse_)
+        if (prompt_.browse)
         {
             browse_button_ = CreateControl(hwnd(), WC_BUTTONW, Text(L"Browse..."), WS_TABSTOP | BS_PUSHBUTTON, kBrowseId);
         }
@@ -107,7 +107,7 @@ class TextPromptDialog final : public DialogWindow
         Place(label_box_, margin, y, text_width, label_height);
         y += label_height + Px(kLabelGapDip);
         const int one_line_buttons = y + TextPx(metrics::kControlHeight) + gap;
-        const int buttons_top = multiline_ ? std::max(one_line_buttons, height - bottom_margin - button_height) : one_line_buttons;
+        const int buttons_top = prompt_.multiline ? std::max(one_line_buttons, height - bottom_margin - button_height) : one_line_buttons;
         Place(edit_, margin, y, text_width, buttons_top - gap - y);
         if (!initialized_ && edit_)
         {
@@ -121,7 +121,7 @@ class TextPromptDialog final : public DialogWindow
         }
         PlaceButtonRow({ok_, cancel_}, right, buttons_top, button_min, button_height, Px(metrics::kButtonGap));
         Place(browse_button_, margin, buttons_top, browse_width, button_height);
-        if (!multiline_)
+        if (!prompt_.multiline)
         {
             FitDialogHeight(hwnd(), buttons_top + button_height + bottom_margin);
         }
@@ -139,7 +139,7 @@ class TextPromptDialog final : public DialogWindow
             End(IDOK);
             return true;
         }
-        if (id == kBrowseId && browse_)
+        if (id == kBrowseId && prompt_.browse)
         {
             AppendBrowsed();
             return true;
@@ -151,7 +151,7 @@ class TextPromptDialog final : public DialogWindow
     void AppendBrowsed()
     {
         std::wstring line;
-        if (!browse_(context_, hwnd(), &line) || line.empty())
+        if (!prompt_.browse(prompt_.context, hwnd(), &line) || line.empty())
         {
             return;
         }
@@ -166,12 +166,10 @@ class TextPromptDialog final : public DialogWindow
         SetFocus(edit_);
     }
 
+    const TextPrompt& prompt_;
     std::wstring title_;
     std::wstring label_;
-    bool multiline_ = false;
     bool initialized_ = false;
-    bool (*browse_)(void* context, HWND owner, std::wstring* line) = nullptr;
-    void* context_ = nullptr;
     std::wstring text_;
     HWND label_box_ = nullptr;
     HWND edit_ = nullptr;

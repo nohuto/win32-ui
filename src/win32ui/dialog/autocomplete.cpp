@@ -45,13 +45,12 @@ struct SuggestCall
 {
     LPARAM id = 0;
     std::shared_ptr<const AutoCompleteSuggest> suggest;
-    // in the Expand text or empty for the edit text without the appended part, out the query used
+    // an empty expansion requests the edit text without the suggested suffix
     std::wstring query;
     std::optional<std::wstring> last;
-    // the outcome, published under the pending lock once the provider returned, a sender that returned earlier never reads it
+    // the sender can time out before the provider returns
     bool done = false;
     HRESULT hr = S_OK;
-    bool changed = false;
     std::vector<std::wstring> result;
 };
 
@@ -92,7 +91,6 @@ UINT SuggestMessage()
 void RunSuggestCall(HWND edit, SuggestCall& call)
 {
     std::wstring query;
-    bool changed = false;
     std::vector<std::wstring> result;
     HRESULT hr = S_OK;
     try
@@ -110,8 +108,7 @@ void RunSuggestCall(HWND edit, SuggestCall& call)
                 query.resize(start);
             }
         }
-        changed = query != call.last;
-        if (changed)
+        if (query != call.last)
         {
             result = (*call.suggest)(query);
         }
@@ -126,7 +123,6 @@ void RunSuggestCall(HWND edit, SuggestCall& call)
     }
     const std::lock_guard lock(Pending().lock);
     call.query = std::move(query);
-    call.changed = changed;
     call.result = std::move(result);
     call.hr = hr;
     call.done = true;
@@ -150,7 +146,7 @@ LRESULT CALLBACK EditProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam,
     return DefSubclassProc(edit, message, wparam, lparam);
 }
 
-// IAutoComplete enumerates on its own thread, the provider runs on the edit thread
+// autocomplete enumerates on its own thread, the provider runs on the edit thread
 class SuggestSource final : public IEnumString, public IACList
 {
   public:
@@ -215,7 +211,7 @@ class SuggestSource final : public IEnumString, public IACList
         for (; fetched < celt && index_ + fetched < suggestions_.size(); ++fetched)
         {
             const std::wstring& item = suggestions_[index_ + fetched];
-            // caller frees returned strings with CoTaskMemFree
+            // the caller frees strings with the com task allocator
             auto* buffer = static_cast<wchar_t*>(CoTaskMemAlloc((item.size() + 1) * sizeof(wchar_t)));
             if (!buffer)
             {
@@ -358,7 +354,7 @@ class SuggestSource final : public IEnumString, public IACList
         {
             Clear();
         }
-        else if (call->changed)
+        else if (call->query != call->last)
         {
             last_ = std::move(call->query);
             suggestions_ = std::move(call->result);

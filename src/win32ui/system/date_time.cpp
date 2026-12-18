@@ -22,7 +22,7 @@ namespace
 using ZoneConvertFn = BOOL(WINAPI*)(const DYNAMIC_TIME_ZONE_INFORMATION*, const SYSTEMTIME*, LPSYSTEMTIME);
 using YearRulesFn = BOOL(WINAPI*)(USHORT, PDYNAMIC_TIME_ZONE_INFORMATION, LPTIME_ZONE_INFORMATION);
 
-// LOCALE_SSHORTTIME, Windows 7 and later
+// vista lacks the short time pattern
 constexpr LCTYPE kShortTime = 0x00000079;
 
 std::wstring LocaleText(LCTYPE type)
@@ -32,7 +32,6 @@ std::wstring LocaleText(LCTYPE type)
     return length > 0 ? std::wstring(text, static_cast<size_t>(length - 1)) : std::wstring();
 }
 
-// Vista has no short time pattern and gets the one with seconds
 std::wstring TimePattern(bool with_seconds)
 {
     std::wstring pattern = with_seconds ? std::wstring() : LocaleText(kShortTime);
@@ -63,22 +62,21 @@ std::optional<std::wstring> Formatted(const Format& format)
     return text;
 }
 
-// zones changed their DST dates over the years, without dynamic DST the fixed rules apply to all
+// fixed rules ignore changes to daylight saving dates across years
 bool DynamicZone(DYNAMIC_TIME_ZONE_INFORMATION* zone) noexcept
 {
     return GetDynamicTimeZoneInformation(zone) != TIME_ZONE_ID_INVALID && !zone->DynamicDaylightTimeDisabled;
 }
 
-// each UTC year caches the ticks of its offset changes, a conversion in another year reads the registry
+// cache offset changes by year to avoid repeated registry reads
 constexpr ULONGLONG kTicksPerMs = 10'000;
 constexpr ULONGLONG kTicksPerDay = 86'400'000 * kTicksPerMs;
-// near New Year the rules of the other year can apply, those days convert one by one
+// adjacent years can have different rules near the boundary
 constexpr ULONGLONG kYearMargin = 2 * kTicksPerDay;
-// only years whose changes lie a month apart, weekly samples then see each one
 constexpr ULONGLONG kSampleStep = 7 * kTicksPerDay;
 constexpr size_t kMaxChanges = 8;
 constexpr size_t kCachedYears = 32;
-// a series of dates reads the zone once a second, a single date reads it again, it may have changed
+// refresh the zone between bursts of conversions
 constexpr LONGLONG kSeriesGapPerSecond = 500;
 
 struct YearOffsets
@@ -130,13 +128,13 @@ bool ProbeOffset(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG tick, LONG
 
 bool YearRules(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD year, TIME_ZONE_INFORMATION* rules) noexcept
 {
-    // Vista SP1 and later, the headers declare it from Windows 7 on
+    // vista service pack one exports this despite the version guard in the headers
     static const auto year_rules = ImportProc<YearRulesFn>(L"kernel32.dll", "GetTimeZoneInformationForYear");
     DYNAMIC_TIME_ZONE_INFORMATION copy = zone;
     return year_rules && year_rules(year, &copy, rules);
 }
 
-// valid rules can put both DST changes into one week, weekly samples would miss them
+// weekly samples can miss two daylight saving changes within one week
 bool ChangesFarApart(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD year) noexcept
 {
     TIME_ZONE_INFORMATION rules = {};
@@ -161,7 +159,6 @@ void FillYear(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD utc_year, YearOffs
         return;
     }
     size_t count = 1;
-    year->at[0] = year->begin;
     year->offset[0] = current;
     const ULONGLONG last = year->end - kTicksPerMs;
     for (ULONGLONG sample = year->begin; sample < last;)
@@ -246,7 +243,7 @@ const YearOffsets* YearOf(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG t
 
 bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& utc, const SYSTEMTIME& system, SYSTEMTIME* local) noexcept
 {
-    // SYSTEMTIME holds whole ms
+    // match the millisecond precision of the native conversion
     const ULONGLONG tick = FileTimeTicks(utc) / kTicksPerMs * kTicksPerMs;
     OffsetCache& cache = g_offsets;
     std::unique_lock lock(cache.lock);
@@ -269,23 +266,19 @@ bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& ut
     }
     const DYNAMIC_TIME_ZONE_INFORMATION& rules = zone ? *zone : cache.current;
     const YearOffsets* year = YearOf(rules, tick, system.wYear);
-    LONGLONG offset = 0;
-    const bool cached = year && year->count;
-    for (size_t index = cached ? year->count : 0; index-- > 0;)
-    {
-        if (tick >= year->at[index])
-        {
-            offset = year->offset[index];
-            break;
-        }
-    }
-    if (!cached)
+    if (!year || !year->count)
     {
         // copy, the current zone can change once the lock is gone
         const DYNAMIC_TIME_ZONE_INFORMATION copy = rules;
         lock.unlock();
         return ZoneTimeToLocal(copy, system, local);
     }
+    size_t index = year->count - 1;
+    while (index > 0 && tick < year->at[index])
+    {
+        --index;
+    }
+    const LONGLONG offset = year->offset[index];
     lock.unlock();
     const ULONGLONG converted = tick + static_cast<ULONGLONG>(offset);
     const FILETIME local_file = FileTimeFromTicks(converted);
@@ -323,7 +316,7 @@ bool ZoneTimeToLocal(const DYNAMIC_TIME_ZONE_INFORMATION& zone, const SYSTEMTIME
     {
         return to_local(&zone, &utc, local);
     }
-    // Vista SP1, the Windows 7 export differs only near New Year in zones that changed their rules there
+    // year specific rules on vista can differ near the year boundary
     TIME_ZONE_INFORMATION rules = {};
     return YearRules(zone, utc.wYear, &rules) && SystemTimeToTzSpecificLocalTime(&rules, &utc, local);
 }

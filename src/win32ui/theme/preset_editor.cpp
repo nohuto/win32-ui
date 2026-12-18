@@ -47,11 +47,7 @@ class PresetEditor final : public DialogWindow
 {
   public:
     PresetEditor(const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks)
-        : presets_(presets), active_name_(active_name), hooks_(hooks), templates_(BuiltInThemePresets()),
-          list_hooks_(DialogListHooks([](void*, HWND list, int, POINT screen) {
-              auto* editor = static_cast<PresetEditor*>(DialogWindow::FromWindow(GetParent(list)));
-              return editor && editor->ShowMenu(list, screen);
-          }))
+        : presets_(presets), active_name_(active_name), hooks_(hooks), templates_(BuiltInThemePresets())
     {
     }
 
@@ -91,10 +87,13 @@ class PresetEditor final : public DialogWindow
         color_list_ = GetDlgItem(hwnd(), kPresetColorsId);
         dark_check_ = GetDlgItem(hwnd(), kPresetDarkId);
         template_combo_ = GetDlgItem(hwnd(), kPresetTemplateId);
-        // preset names use one headerless column, so no grid button appears
-        AttachDialogListView(preset_list_, &list_hooks_);
+        static const ListViewHooks list_hooks = DialogListHooks([](void*, HWND list, int, POINT screen) {
+            auto* editor = static_cast<PresetEditor*>(DialogWindow::FromWindow(GetParent(list)));
+            return editor && editor->ShowMenu(list, screen);
+        });
+        AttachDialogListView(preset_list_, &list_hooks);
         SetListColumns(preset_list_, {{L"", 120, 120}});
-        AttachDialogListView(color_list_, &list_hooks_);
+        AttachDialogListView(color_list_, &list_hooks);
         SetListColumns(color_list_, {{Text(L"Color"), 150, 150}, {Text(L"Hex"), 90, 90}});
         ShowListGridButton(color_list_);
         std::vector<std::wstring> names;
@@ -165,10 +164,8 @@ class PresetEditor final : public DialogWindow
                 return true;
             }
         case kPresetApplyId:
-            Apply(true);
-            return true;
         case IDOK:
-            if (Apply(false))
+            if (Apply(id == kPresetApplyId) && id == IDOK)
             {
                 End(IDOK);
             }
@@ -483,7 +480,7 @@ class PresetEditor final : public DialogWindow
         {
             return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, Text(kColorFields[static_cast<size_t>(left)].label), -1, Text(kColorFields[static_cast<size_t>(right)].label), -1, nullptr, nullptr, 0) - CSTR_EQUAL;
         }
-        // sorted by the shown hex, red first, COLORREF keeps blue in the high byte
+        // displayed hex starts with red, native colors store blue in the high byte
         const auto shown = [preset](LPARAM field) {
             const COLORREF color = preset->colors.*kColorFields[static_cast<size_t>(field)].member;
             return (static_cast<DWORD>(GetRValue(color)) << 16) | (static_cast<DWORD>(GetGValue(color)) << 8) | GetBValue(color);
@@ -497,7 +494,6 @@ class PresetEditor final : public DialogWindow
     std::wstring active_name_;
     const PresetEditorHooks* hooks_;
     const std::vector<ThemePreset>& templates_;
-    ListViewHooks list_hooks_;
     HWND preset_list_ = nullptr;
     HWND color_list_ = nullptr;
     HWND dark_check_ = nullptr;

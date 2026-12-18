@@ -26,9 +26,9 @@ namespace
 
 using FindStringOrdinalFn = int(WINAPI*)(DWORD, LPCWSTR, int, LPCWSTR, int, BOOL);
 
-// CompareStringOrdinal and FindStringOrdinal take int lengths
+// ordinal comparisons take signed lengths
 constexpr size_t kMaxPiece = INT_MAX;
-// decimal digits besides ASCII that the CRT wcstoul takes, see corecrt_internal_strtox.h
+// match the decimal digit sets accepted by wcstoul
 constexpr wchar_t kDigitZeros[] = {0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0C66, 0x0CE6, 0x0D66, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x17E0, 0x1810, 0xFF10};
 
 int DigitValue(wchar_t character) noexcept
@@ -176,7 +176,6 @@ size_t FindInsensitive(std::wstring_view text, std::wstring_view needle) noexcep
     {
         return std::wstring_view::npos;
     }
-    // Windows 7 and later
     static const auto find = ImportProc<FindStringOrdinalFn>(L"kernel32.dll", "FindStringOrdinal");
     if (!find || text.size() > kMaxPiece)
     {
@@ -234,7 +233,7 @@ std::optional<uint64_t> ParseUnsigned(std::wstring_view text, int base, bool hex
         base = 10;
     }
     text = TrimView(text);
-    // like the CRT, any zero digit starts a prefix
+    // any zero digit can start a prefix in the crt
     const bool prefix = text.size() > 2 && DigitValue(text[0]) == 0;
     if ((base == 16 || hex_prefix) && prefix && (text[1] == L'x' || text[1] == L'X'))
     {
@@ -271,20 +270,8 @@ bool ParseBool(std::wstring_view text) noexcept
 
 std::wstring FormatHex(uint64_t value, int min_digits)
 {
-    wchar_t digits[16] = {};
-    int count = 0;
-    do
-    {
-        digits[count++] = L"0123456789ABCDEF"[value & 0xF];
-        value >>= 4;
-    } while (value != 0);
-    const int width = std::max(count, std::clamp(min_digits, 0, 16));
-    std::wstring text(L"0x");
-    text.append(static_cast<size_t>(width - count), L'0');
-    while (count > 0)
-    {
-        text.push_back(digits[--count]);
-    }
+    wchar_t text[19];
+    swprintf_s(text, L"0x%0*llX", std::clamp(min_digits, 0, 16), static_cast<unsigned long long>(value));
     return text;
 }
 
@@ -467,7 +454,7 @@ bool DecodeBase64Body(std::wstring_view text, size_t padding, std::vector<unsign
 bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* bytes, std::wstring* error)
 {
     bytes->clear();
-    // before the URL form copies it
+    // check the size before copying url input
     if (text.size() > MAXDWORD)
     {
         *error = Text(L"Input is too large to decode.");

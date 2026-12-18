@@ -26,6 +26,24 @@ int IconSize(int dip, UINT dpi)
     return Scale(dip, dpi ? dpi : DpiForWindow(nullptr));
 }
 
+bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
+{
+    if (icon)
+    {
+        return ImageList_AddIcon(list, icon) >= 0;
+    }
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    const UniqueGdiObject<HBITMAP> blank(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
+    return blank && ImageList_Add(list, blank.get(), nullptr) >= 0;
+}
+
 }
 
 HICON LoadIconResource(int resource_id, UINT dpi)
@@ -75,28 +93,6 @@ HICON LoadIconFromFile(PCWSTR path, UINT dpi)
         icon = static_cast<HICON>(LoadImageW(nullptr, path, IMAGE_ICON, scaled, scaled, LR_LOADFROMFILE | LR_DEFAULTCOLOR));
     }
     return icon;
-}
-
-bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
-{
-    if (!list)
-    {
-        return false;
-    }
-    if (icon)
-    {
-        return ImageList_AddIcon(list, icon) >= 0;
-    }
-    BITMAPINFO info = {};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = size;
-    info.bmiHeader.biHeight = -size;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    const UniqueGdiObject<HBITMAP> blank(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
-    return blank && ImageList_Add(list, blank.get(), nullptr) >= 0;
 }
 
 UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(int index)>& load)

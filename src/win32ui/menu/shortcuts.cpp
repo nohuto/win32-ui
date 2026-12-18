@@ -3,6 +3,7 @@
 
 #include "win32ui/menu/shortcuts.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace win32ui
@@ -10,14 +11,8 @@ namespace win32ui
 
 const wchar_t* ShortcutText(std::span<const Shortcut> shortcuts, int command)
 {
-    for (const Shortcut& shortcut : shortcuts)
-    {
-        if (shortcut.command == command && shortcut.text)
-        {
-            return shortcut.text;
-        }
-    }
-    return nullptr;
+    const auto match = std::ranges::find_if(shortcuts, [command](const Shortcut& shortcut) { return shortcut.command == command && shortcut.text; });
+    return match == shortcuts.end() ? nullptr : match->text;
 }
 
 ShortcutTable::~ShortcutTable()
@@ -38,7 +33,7 @@ DWORD ShortcutTable::Create(std::span<const Shortcut> shortcuts)
         {
             continue;
         }
-        // at most 32767 entries for CreateAcceleratorTableW
+        // native accelerator tables hold at most 32767 entries
         if (shortcut.command != static_cast<WORD>(shortcut.command) || table.size() == 32767)
         {
             return ERROR_INVALID_PARAMETER;

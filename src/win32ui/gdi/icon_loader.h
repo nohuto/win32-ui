@@ -18,8 +18,7 @@ inline constexpr int kIconDip = 16;
 
 HICON LoadIconResource(int resource_id, UINT dpi);
 HICON LoadIconFromFile(PCWSTR path, UINT dpi);
-bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size);
-// destroys each loaded icon, null when a cell fails
+// the loader must return owned icons because each is destroyed after insertion
 UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(int index)>& load);
 
 }

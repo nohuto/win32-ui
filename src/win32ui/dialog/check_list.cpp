@@ -63,7 +63,7 @@ class CheckListDialog final : public DialogWindow
         HWND previous = HWND_TOP;
         for (size_t index = 0; index < spec_.labels.size(); ++index)
         {
-            HWND check = CreateWindowExW(0, L"BUTTON", spec_.labels[index].c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0, hwnd(), nullptr, nullptr, nullptr);
+            HWND check = CreateControl(hwnd(), L"BUTTON", spec_.labels[index].c_str(), WS_TABSTOP | BS_AUTOCHECKBOX, 0);
             if (!check)
             {
                 End(-1);
@@ -74,11 +74,11 @@ class CheckListDialog final : public DialogWindow
             previous = check;
             const bool checked = std::find(checked_.begin(), checked_.end(), index) != checked_.end();
             Button_SetCheck(check, checked ? BST_CHECKED : BST_UNCHECKED);
-            // set font for measurement, dialog reapplies it after OnCreate
+            // measurement needs the dialog font before creation finishes
             SendMessageW(check, WM_SETFONT, reinterpret_cast<WPARAM>(fonts().ui()), FALSE);
             checks_.push_back(check);
         }
-        // made for every list, a DPI change can make the rows outgrow the work area
+        // a dpi change can make the rows outgrow the work area
         scroll_ = CreateControl(hwnd(), WC_SCROLLBARW, L"", SBS_VERT, 0);
         if (!scroll_)
         {

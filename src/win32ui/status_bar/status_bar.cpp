@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <numeric>
 
 namespace win32ui
 {
@@ -206,12 +207,7 @@ void LayoutParts(HWND bar, StatusState* state)
         }
         const size_t fill = static_cast<size_t>(std::ranges::find(state->parts, true, &StatusPart::fill) - state->parts.begin());
         std::vector<int> edges(widths.size());
-        int edge = 0;
-        for (size_t index = 0; index < std::min(fill, widths.size()); ++index)
-        {
-            edge += widths[index];
-            edges[index] = edge;
-        }
+        std::partial_sum(widths.begin(), widths.begin() + std::min(fill, widths.size()), edges.begin());
         if (fill < widths.size())
         {
             int end = std::max(0, static_cast<int>(client.right) - (GripShown(bar) ? SystemMetricForDpi(SM_CXVSCROLL, dpi) : 0));
@@ -220,11 +216,9 @@ void LayoutParts(HWND bar, StatusState* state)
                 edges[index] = end;
                 end -= widths[index];
             }
-            edges[fill] = end;
-            for (size_t index = fill; index < widths.size(); ++index)
-            {
-                edges[index] = std::max(edges[index], index > 0 ? edges[index - 1] : 0);
-            }
+            edges[fill] = std::max(end, fill ? edges[fill - 1] : 0);
+            const auto first = edges.begin() + fill;
+            std::partial_sum(first, edges.end(), first, [](int left, int right) { return std::max(left, right); });
         }
         edges.back() = -1;
         SendMessageW(bar, SB_SETPARTS, edges.size(), reinterpret_cast<LPARAM>(edges.data()));
@@ -390,7 +384,7 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
 
 HWND CreateStatusBar(HWND parent, int id, const wchar_t* name, const StatusBarHooks* hooks)
 {
-    HWND bar = CreateWindowExW(0, STATUSCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
+    HWND bar = CreateControl(parent, STATUSCLASSNAMEW, L"", SBARS_SIZEGRIP, id);
     if (bar && !AttachStatusBar(bar, name, hooks))
     {
         DestroyWindow(bar);

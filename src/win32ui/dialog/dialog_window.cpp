@@ -27,9 +27,8 @@ namespace win32ui
 namespace
 {
 
-// windows 8.1 constant, build targets vista
+// the vista target hides the dpi change constants
 constexpr UINT kDpiChangedMessage = 0x02E0;
-// value of DDC_DISABLE_ALL for SetDialogDpiChangeBehavior, windows 10 1703, template dialogs scale here
 constexpr DWORD kDialogDpiDisableAll = 0x0001;
 // object pointer follows the dialog manager window bytes
 constexpr int kObjectOffset = (DLGWINDOWEXTRA + 7) & ~7;
@@ -84,7 +83,7 @@ void ApplyTheme(HWND dialog)
     }
 }
 
-// return presses the default button in multiline edits without ES_WANTRETURN, Ctrl+Return breaks the line
+// control return still inserts a line break in multiline edits
 bool PressDefaultOnReturn(HWND dialog, const MSG& message)
 {
     if (message.message != WM_KEYDOWN || message.wParam != VK_RETURN || GetKeyState(VK_CONTROL) < 0 || !IsChild(dialog, message.hwnd))
@@ -103,7 +102,7 @@ bool PressDefaultOnReturn(HWND dialog, const MSG& message)
     }
     const WORD id = LOWORD(default_id);
     const HWND button = GetDlgItem(dialog, id);
-    // an id without a control still gets the command, like IsDialogMessage
+    // the dialog manager also sends default commands without a matching control
     if (!button || IsWindowEnabled(button))
     {
         SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
@@ -119,7 +118,7 @@ std::vector<BYTE> LoadDialogTemplate(const wchar_t* name)
     const auto* data = loaded ? static_cast<const BYTE*>(LockResource(loaded)) : nullptr;
     const size_t size = data ? SizeofResource(instance, resource) : 0;
     const auto word = [&](size_t offset) { return offset + 2 <= size ? *reinterpret_cast<const WORD*>(data + offset) : WORD{0}; };
-    // expects DLGTEMPLATEEX version 1 with signature 0xFFFF, 26 byte header, style at 12, item count at 16, a missing resource keeps its lookup error
+    // extended templates have a 26 byte header with style at byte 12 and item count at byte 16
     if (size < 26 || word(0) != 1 || word(2) != 0xFFFF)
     {
         if (data)
@@ -222,7 +221,7 @@ class ProcDialog final : public DialogWindow
         {
             return false;
         }
-        // these messages return directly, others use DWLP_MSGRESULT
+        // these messages bypass the dialog result slot
         const bool direct = message == WM_CHARTOITEM || message == WM_COMPAREITEM || message == WM_QUERYDRAGICON || message == WM_VKEYTOITEM ||
                             (message >= WM_CTLCOLORMSGBOX && message <= WM_CTLCOLORSTATIC);
         *result = direct ? handled : GetWindowLongPtrW(dialog, DWLP_MSGRESULT);
@@ -256,7 +255,7 @@ bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const Di
     {
         return true;
     }
-    // own RegisterClassExW, windows are told apart by its atom and a taken name must fail
+    // the class atom identifies our dialogs, a name collision must fail
     WNDCLASSEXW window_class = {sizeof(window_class)};
     window_class.lpfnWndProc = &DialogWindow::WindowProc;
     window_class.style = CS_HREDRAW | CS_VREDRAW;
@@ -272,7 +271,7 @@ bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const Di
     const ATOM atom = RegisterClassExW(&window_class);
     if (!atom)
     {
-        // small icon isnt shared, class would have owned it
+        // only the small icon is owned
         if (window_class.hIconSm)
         {
             DestroyIcon(window_class.hIconSm);
@@ -285,11 +284,6 @@ bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const Di
     g_class_instance = instance;
     g_theme = theme;
     return true;
-}
-
-ModalScope::ModalScope()
-    : ModalScope(nullptr, nullptr)
-{
 }
 
 ModalScope::ModalScope(void (*cancel)(void* context), void* context)
@@ -375,7 +369,7 @@ void ReapplyThemeToDialogs()
             continue;
         }
         ApplyTheme(dialog);
-        // grid buttons and list/status tooltips arent children of dialog controls
+        // grid buttons and tooltips can live outside the control tree
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
             RefreshLibraryControl(child);
@@ -479,7 +473,7 @@ bool DialogWindow::CreateTemplateWindow(HWND root_owner, const wchar_t* template
     done_ = false;
     result_ = IDCANCEL;
     fonts_.Create(WindowDpi(root_owner));
-    // the first message binds the object, the dialog manager sends WM_INITDIALOG only with a procedure, so an empty one
+    // the first message binds the object, initialization requires a dialog procedure
     g_creating = this;
     const HWND created = CreateDialogIndirectParamW(g_class_instance, reinterpret_cast<const DLGTEMPLATE*>(dialog.data()), root_owner, [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
     g_creating = nullptr;
@@ -499,7 +493,7 @@ void DialogWindow::InitTemplate()
     {
         dpi_behavior(hwnd_, kDialogDpiDisableAll, kDialogDpiDisableAll);
     }
-    // dialog manager uses monitor DPI
+    // the dialog manager uses monitor dpi even with a layout override
     if (WindowDpi(hwnd_) != fonts_.dpi())
     {
         fonts_.Create(WindowDpi(hwnd_));
@@ -511,7 +505,7 @@ void DialogWindow::InitTemplate()
     {
         g_theme->prepare(hwnd_);
     }
-    // all template controls are still visible, so controls shown later fit their text too
+    // fit template controls before the dialog can hide them
     FitDialogText(hwnd_);
     std::vector<HWND> from_template;
     EnumChildWindows(
@@ -645,7 +639,7 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
     {
         EnableWindow(root_owner, FALSE);
     }
-    // End from OnCreate or the first layout closes the dialog unseen
+    // creation or layout can close the dialog before it appears
     if (!done_)
     {
         ShowWindow(hwnd_, SW_SHOW);
@@ -764,7 +758,7 @@ void DialogWindow::ApplyFonts(HFONT previous)
 
 void DialogWindow::Relayout()
 {
-    // windows 10 sends WM_DPICHANGED before WM_INITDIALOG, layouts need the controls from OnCreate
+    // dpi changes can arrive before initialization creates the controls
     if (!created_)
     {
         return;
@@ -797,7 +791,7 @@ LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam
         const LRESULT result = DefDlgProcW(hwnd, message, wparam, lparam);
         SetWindowLongPtrW(hwnd, kObjectOffset, 0);
         self->hwnd_ = nullptr;
-        // a modal pump waiting in GetMessageW sees the destroy only with a posted message, posts to the window go with it
+        // wake the modal pump with a thread message, window messages die with the window
         if (!self->modeless_)
         {
             PostMessageW(nullptr, WM_NULL, 0, 0);
@@ -841,15 +835,9 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             bool handled = false;
             auto* header = reinterpret_cast<NMHDR*>(lparam);
             LRESULT result = OnNotify(header, &handled);
-            if (handled)
-            {
-                return result;
-            }
-            if (g_theme && g_theme->custom_draw && g_theme->custom_draw(header, &result))
-            {
-                return result;
-            }
-            if (DrawDialogListView(header, &result))
+            if (handled ||
+                (g_theme && g_theme->custom_draw && g_theme->custom_draw(header, &result)) ||
+                DrawDialogListView(header, &result))
             {
                 return result;
             }

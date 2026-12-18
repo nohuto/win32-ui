@@ -51,7 +51,6 @@ struct TabState
     std::array<int, 5> fit_inputs = {};
     int fit_height = 0;
     int row_height = 0;
-    // blank item image that widens only tabs with an x
     UniqueImageList close_room;
     int close_room_width = 0;
     bool installing = false;
@@ -892,7 +891,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
 
 HWND CreateTabStrip(HWND parent, int id, const wchar_t* name, const TabStripHooks* hooks)
 {
-    HWND strip = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TCS_BUTTONS | TCS_MULTILINE | TCS_RAGGEDRIGHT | TCS_FOCUSNEVER, 0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
+    HWND strip = CreateControl(parent, WC_TABCONTROLW, L"", WS_CLIPSIBLINGS | TCS_BUTTONS | TCS_MULTILINE | TCS_RAGGEDRIGHT | TCS_FOCUSNEVER, id);
     if (!strip)
     {
         return nullptr;
@@ -990,7 +989,7 @@ int FitTabStrip(HWND strip, int width, int max_height)
     {
         SetMultiline(strip, false);
         state->fit_height = row_height;
-        // reselect to scroll the single row to the active tab, TCM_SETCURSEL sends no notification
+        // reselecting scrolls to the active tab without sending a notification
         if (const int current = TabCtrl_GetCurSel(strip); current > 0)
         {
             TabCtrl_SetCurSel(strip, 0);

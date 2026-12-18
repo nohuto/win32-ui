@@ -7,6 +7,8 @@
 #include <climits>
 #include <cstring>
 #include <cwchar>
+#include <numeric>
+#include <ranges>
 
 namespace win32ui
 {
@@ -21,7 +23,7 @@ bool OwnerData(HWND list)
 
 }
 
-// a header reports no length and may point pszText at its own copy instead of filling the buffer
+// headers report no length and can return their own text buffer
 std::wstring HeaderText(HWND header, int index, std::wstring_view fallback)
 {
     constexpr size_t kMaxTitle = size_t{1} << 20;
@@ -143,10 +145,7 @@ void ColumnModel::Load(HWND list)
     }
     if (!ordered)
     {
-        for (int index = 0; index < count; ++index)
-        {
-            order_[static_cast<size_t>(index)] = index;
-        }
+        std::iota(order_.begin(), order_.end(), 0);
     }
     Rebuild();
     for (int subitem = count - 1; subitem > 0; --subitem)
@@ -302,13 +301,13 @@ bool ColumnModel::Hide(HWND list, int subitem)
         {
             column.sort = sort;
         }
-        // HDM_SETITEMW can rename a shown column past the model
+        // direct header edits can bypass the model
         column.title = HeaderText(header, position, column.title);
     }
     decltype(column.texts) texts;
     if (!OwnerData(list))
     {
-        // native list drops the text of a deleted column, kept by item id, callback cells stay out and ask the parent
+        // deleting a column loses stored text, callback cells still get text on demand
         const int rows = static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0));
         std::vector<wchar_t> buffer(1024);
         for (int row = 0; row < rows; ++row)
@@ -359,7 +358,7 @@ bool ColumnModel::RestoreTexts(HWND list, int subitem, bool rollback)
 {
     Column& column = columns_[static_cast<size_t>(subitem)];
     const int position = Position(subitem);
-    // LVM_MAPIDTOINDEX searches the rows linearly, walking the rows once keeps this O(n)
+    // native id lookup scans the rows, repeating it here would take quadratic time
     const int rows = column.texts.empty() ? 0 : static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0));
     std::vector<UINT> written;
     for (int row = 0; row < rows && written.size() < column.texts.size(); ++row)
@@ -771,13 +770,10 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             std::vector<int> wanted(order, order + index);
             std::vector<int> sorted = wanted;
             std::sort(sorted.begin(), sorted.end());
-            for (int expected = 0; expected < index; ++expected)
+            if (!std::ranges::equal(sorted, std::views::iota(0, index)))
             {
-                if (sorted[static_cast<size_t>(expected)] != expected)
-                {
-                    *result = FALSE;
-                    return true;
-                }
+                *result = FALSE;
+                return true;
             }
             order_ = std::move(wanted);
             ApplyOrder(list);

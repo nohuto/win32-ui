@@ -30,6 +30,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace win32ui
@@ -42,7 +43,7 @@ constexpr UINT_PTR kListSubclassId = 1;
 constexpr UINT_PTR kParentSubclassId = 0x4C56;
 constexpr int kHeaderTextPadding = 8;
 constexpr int kDefaultWidthDip = 100;
-// LVM_SETCOLUMNWIDTH carries the width as a signed 16 bit half of lparam
+// the native column width travels in a signed 16 bit field
 constexpr int kMaxColumnWidth = SHRT_MAX;
 constexpr int kMenuFitColumn = 1;
 constexpr int kMenuFitAll = 2;
@@ -70,7 +71,7 @@ struct ListState
     std::vector<ListColumn> columns;
     std::vector<int> shown_dip;
     UINT dpi = 0;
-    // origin width per column and the width the last DPI change set, scaling from the origin keeps round trips free of rounding drift
+    // scale from the original width to avoid rounding drift on dpi round trips
     struct DpiWidth
     {
         int origin = 0;
@@ -98,7 +99,7 @@ struct ListState
     int paint_scroll = 0;
 };
 
-// shared by the lists of every UI thread, g_lists only under the lock
+// lists on all ui threads share this registry
 std::atomic_bool g_grid_lines{false};
 std::mutex g_lists_lock;
 std::vector<HWND> g_lists;
@@ -108,9 +109,8 @@ int g_grid_icons[2] = {};
 
 struct CopyRequest
 {
-    HWND list = nullptr;
-    std::wstring text;
-    bool done = false;
+    HWND list;
+    std::optional<std::wstring> text;
 };
 
 // the sender owns each request, only the addressed list writes into it, once and while it is registered
@@ -125,7 +125,7 @@ struct AttachedList
     ListState* state;
 };
 
-// lists of this thread, GetWindowSubclass would cost a GetProp on every custom draw
+// avoid a window property lookup on every custom draw
 thread_local std::vector<AttachedList> t_attached;
 
 struct SubclassedHeader
@@ -135,7 +135,7 @@ struct SubclassedHeader
     ListState* state;
 };
 
-// headers get rect queries per column on every paint, a plain window procedure skips the GetProp of a subclass
+// a direct window procedure avoids a property lookup per column on every paint
 thread_local std::vector<SubclassedHeader> t_headers;
 
 LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data);
@@ -144,24 +144,16 @@ void HookParent(HWND list, const ListState* state);
 
 SubclassedHeader* HeaderEntry(HWND header)
 {
-    for (SubclassedHeader& entry : t_headers)
-    {
-        if (entry.header == header)
-        {
-            return &entry;
-        }
-    }
-    return nullptr;
+    const auto entry = std::ranges::find(t_headers, header, &SubclassedHeader::header);
+    return entry == t_headers.end() ? nullptr : &*entry;
 }
 
 ListState* StateOf(HWND list)
 {
-    for (const AttachedList& entry : t_attached)
+    const auto entry = std::ranges::find(t_attached, list, &AttachedList::list);
+    if (entry != t_attached.end())
     {
-        if (entry.list == list)
-        {
-            return entry.state;
-        }
+        return entry->state;
     }
     DWORD_PTR data = 0;
     return list && GetWindowThreadProcessId(list, nullptr) != GetCurrentThreadId() && GetWindowSubclass(list, ListProc, kListSubclassId, &data) ? reinterpret_cast<ListState*>(data) : nullptr;
@@ -190,7 +182,7 @@ bool Unpin(HWND list, ListState* state)
 class PaintBatch
 {
   public:
-    // subitem -1 for changes to any column
+    // negative one covers changes to any column
     PaintBatch(HWND list, int subitem)
         : list_(list), state_(StateOf(list))
     {
@@ -268,11 +260,11 @@ std::wstring ColumnTitle(HWND list, int subitem)
 {
     const ListState* state = StateOf(list);
     const int position = state ? state->model.Position(subitem) : subitem;
-    // HDM_SETITEMW can rename a shown column past the model
+    // direct header edits can bypass the model
     return state && position < 0 ? state->model.Title(subitem) : HeaderText(ListView_GetHeader(list), position);
 }
 
-// width sends pass subclasses that can close the list, false then
+// a subclass can close the list during a width query
 bool FollowDpi(HWND list, ListState* state)
 {
     const UINT dpi = WindowDpi(list);
@@ -411,17 +403,10 @@ void PaintHeader(HWND header, HDC hdc, ListState* state)
         FillRect(hdc, &divider, CachedBrush(colors.border));
 
         RECT text_rect = rect;
-        text_rect.left += Scale(kHeaderTextPadding, dpi);
-        text_rect.right -= Scale(kHeaderTextPadding, dpi);
-        UINT format = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
-        if (item.fmt & HDF_RIGHT)
-        {
-            format |= DT_RIGHT;
-        }
-        else if (item.fmt & HDF_CENTER)
-        {
-            format |= DT_CENTER;
-        }
+        InflateRect(&text_rect, -Scale(kHeaderTextPadding, dpi), 0);
+        const UINT alignment = (item.fmt & HDF_RIGHT) ? DT_RIGHT : (item.fmt & HDF_CENTER) ? DT_CENTER
+                                                                                           : DT_LEFT;
+        const UINT format = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | alignment;
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, colors.text);
         DrawTextW(hdc, title.c_str(), static_cast<int>(title.size()), &text_rect, format);
@@ -564,7 +549,7 @@ void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vect
         }
     }
     const int position = state && state->model.Local() ? state->model.Position(subitem) : -1;
-    // across threads the provider can reuse a returned pointer before this thread reads it, LVM_GETITEMTEXTW copies on the owner thread
+    // copy on the owner thread before the provider can reuse its buffer
     const bool local_owner_data = (GetWindowLongPtrW(list, GWL_STYLE) & LVS_OWNERDATA) != 0 && GetWindowThreadProcessId(list, nullptr) == GetCurrentThreadId();
     const UINT message = local_owner_data ? LVM_GETITEMW : LVM_GETITEMTEXTW;
     const WPARAM wparam = local_owner_data ? 0 : static_cast<WPARAM>(row);
@@ -648,7 +633,7 @@ void SelectOnly(HWND list, int row, bool ensure_visible)
 {
     ListView_SetItemState(list, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
     ListView_SetItemState(list, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-    // list keeps its anchor otherwise, Shift+arrows would extend from the row clicked before
+    // otherwise shift and arrow keys extend selection from the last clicked row
     ListView_SetSelectionMark(list, row);
     if (ensure_visible)
     {
@@ -733,7 +718,6 @@ void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)
     }
 }
 
-// false once the list is gone
 bool LoadGridIcon(HWND list, ListState* state)
 {
     // a nested load during the readback would install a list this call then adopts and frees
@@ -956,7 +940,7 @@ void AddCellTip(HWND list, ListState* state)
     {
         return;
     }
-    // ListProc relays the mouse, TTF_SUBCLASS would add a subclass layer to every message of the list
+    // relaying mouse input avoids another subclass on every list message
     TOOLINFOW info = {};
     info.cbSize = sizeof(info);
     info.uFlags = TTF_IDISHWND;
@@ -1028,7 +1012,7 @@ LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lpa
     {
         return DefWindowProcW(header, message, wparam, lparam);
     }
-    // copies, WM_NCDESTROY erases the entry before the call below
+    // destruction erases the entry before the forwarded call
     const WNDPROC next = entry->next;
     ListState* state = entry->state;
     if ((message == WM_ERASEBKGND || message == WM_PAINT || message == WM_PRINTCLIENT) && ThemeHighContrast())
@@ -1086,7 +1070,7 @@ LRESULT ScrollKeepingGrid(HWND list, UINT message, WPARAM wparam, LPARAM lparam)
     return result;
 }
 
-// list notifications carry native positions, the parent hears subitem numbers
+// translate native positions to logical subitems for notifications
 LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_NOTIFY && lparam)
@@ -1135,26 +1119,27 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     }
     if (message == g_copy_message && message != 0)
     {
-        const auto find = [list, wparam] { return std::ranges::find_if(g_copy_requests, [list, wparam](const CopyRequest* request) { return reinterpret_cast<WPARAM>(request) == wparam && request->list == list && !request->done; }); };
+        const auto pending = [list, wparam](const CopyRequest* request) {
+            return reinterpret_cast<WPARAM>(request) == wparam && request->list == list && !request->text;
+        };
         {
             const std::lock_guard lock(g_copy_lock);
-            if (find() == g_copy_requests.end())
+            if (std::ranges::none_of(g_copy_requests, pending))
             {
                 return FALSE;
             }
         }
         std::wstring text = SelectedRowsText(list);
         const std::lock_guard lock(g_copy_lock);
-        const auto request = find();
+        const auto request = std::ranges::find_if(g_copy_requests, pending);
         if (request == g_copy_requests.end())
         {
             return FALSE;
         }
         (*request)->text = std::move(text);
-        (*request)->done = true;
         return TRUE;
     }
-    // a column operation keeps column references across its native calls, a nested column change from a subclass or parent would move them
+    // nested column changes could invalidate references held across native calls
     if (state->pins > 0 && (message == LVM_INSERTCOLUMNW || message == LVM_DELETECOLUMN || message == LVM_SETCOLUMNWIDTH || message == LVM_SETCOLUMNW || message == LVM_SETCOLUMNORDERARRAY))
     {
         return message == LVM_INSERTCOLUMNW ? -1 : FALSE;
@@ -1179,14 +1164,9 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     {
         state->resize_posted = false;
         ++state->pins;
-        if (static_cast<size_t>(state->model.Count()) == state->shown_dip.size() && !state->shown_dip.empty())
-        {
-            state->model.Reconcile(list, Scale(state->shown_dip[0], WindowDpi(list)));
-        }
-        else
-        {
-            state->model.Reconcile(list, Scale(kDefaultWidthDip, WindowDpi(list)));
-        }
+        const bool saved = !state->shown_dip.empty() && state->shown_dip.size() == static_cast<size_t>(state->model.Count());
+        const int width_dip = saved ? state->shown_dip.front() : kDefaultWidthDip;
+        state->model.Reconcile(list, Scale(width_dip, WindowDpi(list)));
         if (!Unpin(list, state))
         {
             return 0;
@@ -1276,7 +1256,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
                     }
                 }
             }
-            // header applies width after HDN_ENDTRACK
+            // the header applies the width after the end of drag notification
             if ((header->code == HDN_ENDTRACKW || header->code == HDN_DIVIDERDBLCLICKW) && !state->resize_posted)
             {
                 state->resize_posted = PostMessageW(list, ColumnsResizedMessage(), 0, 0) != FALSE;
@@ -1325,7 +1305,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             return result;
         }
         break;
-    // the 0x0600 target leaves WM_DPICHANGED_BEFOREPARENT out of the SDK headers
+    // the vista target hides the dpi notification sent before the parent resizes
     case 0x02E2:
         RememberWidths(list, state);
         break;
@@ -1336,7 +1316,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     case WM_UPDATEUISTATE:
         {
             const LRESULT result = DefSubclassProc(list, message, wparam, lparam);
-            // an own UIS_SET comes back here, asking again while Windows shows the cues would never end
+            // requests to hide focus cues come back here and can recurse
             if (LOWORD(wparam) != UIS_SET)
             {
                 HideFocusRectangle(list);
@@ -1350,14 +1330,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         }
         if (state->dialog_keys && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0 && (wparam == 'C' || wparam == 'A'))
         {
-            if (wparam == 'C')
-            {
-                CopySelection(list);
-            }
-            else
-            {
-                SelectAllListItems(list);
-            }
+            RunListRowCommand(list, wparam == 'C' ? kMenuCopy : kMenuSelectAll);
             return 0;
         }
         if (g_grid_lines)
@@ -1366,12 +1339,12 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         }
         break;
     case WM_CHAR:
-        // consume Ctrl+C and Ctrl+A control characters so the list doesnt search for them
+        // keep shortcut characters out of incremental search
         if (state->dialog_keys && (wparam == 0x03 || wparam == 0x01))
         {
             return 0;
         }
-        // replace native search, owner data lists would send LVN_ODFINDITEM to the parent
+        // native search delegates matching for owner data lists
         if (TypeToSelect(list, state, static_cast<wchar_t>(wparam)))
         {
             return 0;
@@ -1432,7 +1405,7 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
     }
     const DWORD mask = LVS_EX_INFOTIP | LVS_EX_LABELTIP | LVS_EX_GRIDLINES | LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_BORDERSELECT | LVS_EX_TRACKSELECT |
                        LVS_EX_ONECLICKACTIVATE | LVS_EX_TWOCLICKACTIVATE | LVS_EX_UNDERLINEHOT;
-    // cell tooltip replaces native label tips, shared grid setting controls grid drawing
+    // native label tips and grid lines would duplicate custom drawing
     extra_styles &= ~static_cast<DWORD>(LVS_EX_LABELTIP | LVS_EX_INFOTIP | LVS_EX_GRIDLINES);
     ListView_SetExtendedListViewStyleEx(list, mask | extra_styles, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | extra_styles);
     if (hooks && hooks->frame)
@@ -1551,7 +1524,7 @@ void ShowListGridButton(HWND list)
     {
         return;
     }
-    // TB_ADDSTRING takes a list of strings that ends with an empty one
+    // an empty string terminates the toolbar string list
     std::wstring label = Text(L"Grid Lines");
     HWND button = CreateWindowExW(0, TOOLBARCLASSNAMEW, label.c_str(), WS_CHILD | WS_CLIPSIBLINGS | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE, 0, 0, 0, 0, GetParent(list), nullptr, nullptr, nullptr);
     if (!button)
@@ -1833,8 +1806,7 @@ std::wstring SelectedRowsText(HWND list)
     if (!local && g_copy_message)
     {
         // hooks and the column model belong to the list thread
-        CopyRequest request;
-        request.list = list;
+        CopyRequest request{list};
         {
             const std::lock_guard lock(g_copy_lock);
             g_copy_requests.push_back(&request);
@@ -1842,9 +1814,9 @@ std::wstring SelectedRowsText(HWND list)
         SendMessageW(list, g_copy_message, reinterpret_cast<WPARAM>(&request), 0);
         const std::lock_guard lock(g_copy_lock);
         std::erase(g_copy_requests, &request);
-        if (request.done)
+        if (request.text)
         {
-            return std::move(request.text);
+            return std::move(*request.text);
         }
     }
     // the state of another thread can be freed between messages
@@ -2024,7 +1996,7 @@ void ApplyListSelection(HWND list, const ListSelection& selection)
         }
         all = std::find(seen.begin(), seen.end(), false) == seen.end();
     }
-    // no WM_SETREDRAW, it saves nothing here and a scope would undo a redraw off of the caller
+    // a redraw scope could enable painting that the caller disabled
     ListView_SetItemState(list, -1, all ? LVIS_SELECTED : 0, LVIS_SELECTED | LVIS_FOCUSED);
     for (size_t index = 0; !all && index < selection.rows.size(); ++index)
     {
@@ -2109,7 +2081,7 @@ int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen)
         hit.pt = *screen;
         ScreenToClient(list, &hit.pt);
         const int row = ListView_HitTest(list, &hit);
-        // a sent WM_CONTEXTMENU can name a row no click selected
+        // context menus can target an unselected row
         if (row >= 0 && !ListView_GetItemState(list, row, LVIS_SELECTED))
         {
             SelectOnlyListRow(list, row, false);

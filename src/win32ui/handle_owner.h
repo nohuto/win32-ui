@@ -92,7 +92,7 @@ struct HandleTraitsBase
 
 }
 
-// CreateEvent, CreateThread, OpenThread and OpenProcess fail with null, INVALID_HANDLE_VALUE is the process pseudo handle
+// invalid handle value also represents the current process
 struct KernelHandleTraits : detail::HandleTraitsBase<CloseHandle>
 {
     static HANDLE Invalid() noexcept
@@ -117,90 +117,20 @@ struct FindHandleTraits : detail::HandleTraitsBase<FindClose>
     }
 };
 
-struct RegistryKeyTraits
+template <auto Close>
+struct NativeCloser
 {
-    using type = HKEY;
-    static HKEY Invalid() noexcept
+    template <typename T>
+    void operator()(T value) const noexcept
     {
-        return nullptr;
-    }
-    static bool Valid(HKEY key) noexcept
-    {
-        return key != nullptr;
-    }
-    static void Close(HKEY key) noexcept
-    {
-        RegCloseKey(key);
+        Close(value);
     }
 };
 
-template <typename T>
-struct GdiObjectTraits
+struct ComCloser
 {
-    using type = T;
-    static T Invalid() noexcept
-    {
-        return nullptr;
-    }
-    static bool Valid(T object) noexcept
-    {
-        return object != nullptr;
-    }
-    static void Close(T object) noexcept
-    {
-        DeleteObject(object);
-    }
-};
-
-template <typename T>
-struct LocalMemoryTraits
-{
-    using type = T;
-    static T Invalid() noexcept
-    {
-        return nullptr;
-    }
-    static bool Valid(T memory) noexcept
-    {
-        return memory != nullptr;
-    }
-    static void Close(T memory) noexcept
-    {
-        LocalFree(memory);
-    }
-};
-
-template <typename T>
-struct CoTaskMemoryTraits
-{
-    using type = T;
-    static T Invalid() noexcept
-    {
-        return nullptr;
-    }
-    static bool Valid(T memory) noexcept
-    {
-        return memory != nullptr;
-    }
-    static void Close(T memory) noexcept
-    {
-        CoTaskMemFree(memory);
-    }
-};
-
-template <typename T>
-struct ComTraits
-{
-    using type = T*;
-    static T* Invalid() noexcept
-    {
-        return nullptr;
-    }
-    static bool Valid(T* object) noexcept
-    {
-        return object != nullptr;
-    }
-    static void Close(T* object) noexcept
+    template <typename T>
+    void operator()(T* object) const noexcept
     {
         object->Release();
     }
@@ -224,39 +154,32 @@ struct NullableTraits
     }
 };
 
+template <typename T, typename Closer>
+using UniqueNullable = UniqueResource<NullableTraits<T, Closer>>;
+
 using UniqueHandle = UniqueResource<KernelHandleTraits>;
 using UniqueFile = UniqueResource<FileHandleTraits>;
 using UniqueFind = UniqueResource<FindHandleTraits>;
-using UniqueHKey = UniqueResource<RegistryKeyTraits>;
+using UniqueHKey = UniqueNullable<HKEY, NativeCloser<RegCloseKey>>;
 
 template <typename T>
-using UniqueGdiObject = UniqueResource<GdiObjectTraits<T>>;
+using UniqueGdiObject = UniqueNullable<T, NativeCloser<DeleteObject>>;
 
 using UniqueFont = UniqueGdiObject<HFONT>;
 using UniqueBrush = UniqueGdiObject<HBRUSH>;
 
 template <typename T>
-using UniqueLocal = UniqueResource<LocalMemoryTraits<T>>;
+using UniqueLocal = UniqueNullable<T, NativeCloser<LocalFree>>;
 
 template <typename T>
-using UniqueCoTask = UniqueResource<CoTaskMemoryTraits<T>>;
+using UniqueCoTask = UniqueNullable<T, NativeCloser<CoTaskMemFree>>;
 
 template <typename T>
-using UniqueCom = UniqueResource<ComTraits<T>>;
+using UniqueCom = UniqueNullable<T*, ComCloser>;
 
-template <typename T, typename Closer>
-using UniqueNullable = UniqueResource<NullableTraits<T, Closer>>;
+using UniqueImageList = UniqueNullable<HIMAGELIST, NativeCloser<ImageList_Destroy>>;
 
-struct ImageListCloser
-{
-    void operator()(HIMAGELIST images) const noexcept
-    {
-        ImageList_Destroy(images);
-    }
-};
-using UniqueImageList = UniqueNullable<HIMAGELIST, ImageListCloser>;
-
-// call CoUninitialize only after successful CoInitializeEx, S_FALSE is success
+// a repeated successful initialization also needs a matching uninitialize
 class ComInit
 {
   public:

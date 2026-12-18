@@ -9,7 +9,7 @@ namespace win32ui
 {
 
 TextRole GetTextRole(HWND label);
-void SetThemeClass(HWND window, const wchar_t* dark_class);
+void SetThemeClass(HWND window, const wchar_t* dark_class = L"DarkMode_Explorer", const wchar_t* light_class = L"Explorer");
 void RefreshLibraryControl(HWND window);
 
 }

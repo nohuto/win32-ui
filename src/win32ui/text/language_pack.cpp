@@ -19,7 +19,7 @@ namespace
 {
 
 constexpr uint64_t kMaxPackBytes = 64ull * 1024 * 1024;
-// LOCALE_SNATIVEDISPLAYNAME, Windows 7 and later, older systems show the code
+// vista lacks native display names and shows the language code
 constexpr LCTYPE kNativeDisplayName = 0x00000073;
 
 // never freed, so translations stay valid through static destruction
@@ -87,7 +87,7 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
     auto flush = [&] {
         if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty())
         {
-            // c-format flags are ignored, a pack without them must not pass a broken msgstr to a printf caller
+            // packs can omit format flags even for printf strings
             const auto directives = Directives(id);
             if (id.find(L'%') == std::wstring::npos || !directives || directives == Directives(str))
             {
@@ -110,7 +110,8 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         {
             line.remove_suffix(1);
         }
-        if ((target == &str || plural) && (line.empty() || line.front() == L'#' || line.starts_with(L"msgctxt ") || line.starts_with(L"msgid ")))
+        const bool message_id = line.starts_with(L"msgid ");
+        if ((target == &str || plural) && (line.empty() || line.front() == L'#' || line.starts_with(L"msgctxt ") || message_id))
         {
             flush();
         }
@@ -123,15 +124,10 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
             contextual = true;
             target = nullptr;
         }
-        else if (line.starts_with(L"msgid "))
+        else if (message_id || line.starts_with(L"msgstr "))
         {
-            id = Unquote(line);
-            target = &id;
-        }
-        else if (line.starts_with(L"msgstr "))
-        {
-            str = Unquote(line);
-            target = &str;
+            target = message_id ? &id : &str;
+            *target = Unquote(line);
         }
         else if (line.starts_with(L"msgid_plural") || line.starts_with(L"msgstr["))
         {
@@ -210,7 +206,7 @@ std::vector<LanguagePack> InstalledLanguages(const wchar_t* folder)
 {
     std::vector<LanguagePack> packs;
     ForEachFile(JoinPath(folder, L"*.po").c_str(), [&](const WIN32_FIND_DATAW& data) {
-        // the pattern also matches short names, a bare extension has no code, empty means the user languages
+        // the pattern also matches short names, an empty code selects the user languages
         if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && HasFileExtension(data.cFileName, L".po") && wcslen(data.cFileName) > 3)
         {
             std::wstring code(data.cFileName, wcslen(data.cFileName) - 3);

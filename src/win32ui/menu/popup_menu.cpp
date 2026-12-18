@@ -35,27 +35,23 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
     for (int index = 0; index < count; ++index)
     {
         const UINT id = GetMenuItemID(popup, index);
-        // search by position, command lookup could stop at a duplicate in an earlier submenu
-        const UINT position = static_cast<UINT>(index);
-        if (id == static_cast<UINT>(-1))
-        {
-            const bool enabled = UpdateMenuPopup(GetSubMenu(popup, index), hooks);
-            if (hooks.enabled)
-            {
-                EnableMenuItem(popup, position, MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED));
-            }
-            any_enabled = any_enabled || enabled;
-            continue;
-        }
         if (id == 0)
         {
             continue;
         }
+        // command lookup could stop at a duplicate in an earlier submenu
+        const UINT position = static_cast<UINT>(index);
+        const bool submenu = id == static_cast<UINT>(-1);
         const int command = static_cast<int>(id);
-        const bool enabled = !hooks.enabled || hooks.enabled(hooks.context, command);
+        const bool enabled = submenu ? UpdateMenuPopup(GetSubMenu(popup, index), hooks) : !hooks.enabled || hooks.enabled(hooks.context, command);
         if (hooks.enabled)
         {
             EnableMenuItem(popup, position, MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED));
+        }
+        any_enabled = any_enabled || enabled;
+        if (submenu)
+        {
+            continue;
         }
         if (hooks.checked)
         {
@@ -69,7 +65,6 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
             item.dwTypeData = const_cast<wchar_t*>(text.c_str());
             SetMenuItemInfoW(popup, position, TRUE, &item);
         }
-        any_enabled = any_enabled || enabled;
     }
     return any_enabled;
 }
@@ -127,7 +122,6 @@ int SubMenuWithCommand(HMENU menu, UINT command)
         const int sub_count = sub ? GetMenuItemCount(sub) : 0;
         for (int item = 0; item < sub_count; ++item)
         {
-            // GetMenuItemID gives -1 for an item opening a submenu
             if (!GetSubMenu(sub, item) && GetMenuItemID(sub, item) == command)
             {
                 return position;
@@ -211,7 +205,6 @@ void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span
         return;
     }
     int position = GetMenuItemCount(popup);
-    // separators have the id 0
     for (int index = 0; before != 0 && index < GetMenuItemCount(popup); ++index)
     {
         if (GetMenuItemID(popup, index) == before)
