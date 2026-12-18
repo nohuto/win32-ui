@@ -46,7 +46,9 @@ class DialogWindow
 
   protected:
     virtual void OnCreate() = 0;
-    virtual void OnLayout(int width, int height) = 0;
+    virtual void OnLayout(int, int)
+    {
+    }
     virtual bool OnCommand(int id, int code, HWND control);
     virtual LRESULT OnNotify(NMHDR* header, bool* handled);
     virtual bool OnMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result);
@@ -112,7 +114,8 @@ class DialogWindow
     DWORD error_ = ERROR_SUCCESS;
 };
 
-INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param);
+using ProcDialogLayout = void (*)(HWND dialog, int width, int height, const FontSet& fonts);
+INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout = nullptr);
 HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HWND place_on);
 void EndDialogWindow(HWND dialog, INT_PTR result);
 void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules);

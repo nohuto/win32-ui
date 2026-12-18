@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -16,5 +17,6 @@ using HttpHostCheck = bool (*)(std::wstring_view host, bool secure);
 
 // cancel is polled every 100 ms while a request operation runs, setup steps and closing the request can take longer
 DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body);
+DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, const std::function<DWORD(std::string_view)>& consume);
 
 }

@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -21,8 +22,8 @@ enum class TextEncoding
     kAnsi,
 };
 
-DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint64_t max_bytes);
-DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, bool ansi_fallback = true, TextEncoding* encoding = nullptr);
+DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint64_t max_bytes, const std::atomic_bool* cancel = nullptr);
+DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, bool ansi_fallback = true, TextEncoding* encoding = nullptr, const std::atomic_bool* cancel = nullptr);
 std::wstring FileReadErrorText(DWORD error);
 
 std::wstring RandomFileSuffix(const wchar_t* extension);

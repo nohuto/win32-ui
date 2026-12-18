@@ -213,11 +213,8 @@ void EnableTls12(HINTERNET session)
     }
 }
 
-}
-
-DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body)
+DWORD Download(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body, const std::function<DWORD(std::string_view)>& consume)
 {
-    body->clear();
     std::wstring current(url);
     UrlParts parts;
     if (const DWORD error = CrackUrl(current.c_str(), &parts))
@@ -343,7 +340,11 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
         {
             return ERROR_FILE_TOO_LARGE;
         }
-        body->reserve(static_cast<size_t>(length));
+        if (body)
+        {
+            body->reserve(static_cast<size_t>(length));
+        }
+        size_t total = 0;
         for (;;)
         {
             if (const DWORD error = run([&] { return WinHttpReadData(request.handle, request.piece, kPieceBytes, nullptr); }))
@@ -354,14 +355,39 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck al
             {
                 break;
             }
-            if (request.bytes > max_bytes - body->size())
+            if (request.bytes > max_bytes - total)
             {
                 return ERROR_FILE_TOO_LARGE;
             }
-            body->append(request.piece, request.bytes);
+            if (body)
+            {
+                body->append(request.piece, request.bytes);
+            }
+            else if (const DWORD error = consume({request.piece, request.bytes}))
+            {
+                return error;
+            }
+            total += request.bytes;
         }
-        return body->size() < length ? ERROR_HANDLE_EOF : ERROR_SUCCESS;
+        return total < length ? ERROR_HANDLE_EOF : ERROR_SUCCESS;
     }
+}
+
+}
+
+DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body)
+{
+    body->clear();
+    return Download(url, user_agent, allow, max_bytes, cancel, body, {});
+}
+
+DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck allow, size_t max_bytes, const std::atomic_bool& cancel, const std::function<DWORD(std::string_view)>& consume)
+{
+    if (!consume)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    return Download(url, user_agent, allow, max_bytes, cancel, nullptr, consume);
 }
 
 }

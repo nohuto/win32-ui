@@ -12,6 +12,7 @@
 #include <cwchar>
 #include <memory>
 #include <optional>
+#include <ranges>
 
 namespace win32ui
 {
@@ -101,11 +102,9 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         contextual = false;
         plural = false;
     };
-    while (!content.empty())
+    for (const auto part : std::views::split(content, L'\n'))
     {
-        const size_t end = content.find(L'\n');
-        std::wstring_view line = content.substr(0, end);
-        content = end == std::wstring_view::npos ? std::wstring_view{} : content.substr(end + 1);
+        std::wstring_view line(part.begin(), part.end());
         if (!line.empty() && line.back() == L'\r')
         {
             line.remove_suffix(1);

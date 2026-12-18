@@ -55,7 +55,7 @@ std::optional<std::string> WideToUtf8(std::wstring_view text);
 std::optional<std::wstring> Utf8ToWide(std::string_view text);
 
 std::vector<std::wstring> SplitLines(std::wstring_view text);
-std::wstring JoinLines(std::span<const std::wstring> lines);
+std::wstring JoinLines(std::span<const std::wstring> lines, std::wstring_view separator = L"\r\n");
 std::vector<std::wstring_view> LineViews(std::wstring_view text);
 std::wstring EditLineBreaks(std::wstring_view text);
 std::wstring PlainLineBreaks(std::wstring_view text);

@@ -106,10 +106,6 @@ class PresetEditor final : public DialogWindow
         RefreshPresets();
     }
 
-    void OnLayout(int, int) override
-    {
-    }
-
     bool OnCommand(int id, int, HWND) override
     {
         switch (id)

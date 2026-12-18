@@ -643,20 +643,19 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             return true;
         }
     case LVM_GETCOLUMNWIDTH:
-        if (!known)
-        {
-            return false;
-        }
-        *result = columns_[static_cast<size_t>(index)].shown ? Native(list, message, static_cast<WPARAM>(Position(index)), lparam) : 0;
-        return true;
     case LVM_SETCOLUMNWIDTH:
         {
             if (!known)
             {
                 return false;
             }
-            const int width = static_cast<int>(static_cast<short>(LOWORD(lparam)));
             Column& column = columns_[static_cast<size_t>(index)];
+            if (message == LVM_GETCOLUMNWIDTH)
+            {
+                *result = column.shown ? Native(list, message, static_cast<WPARAM>(Position(index)), lparam) : 0;
+                return true;
+            }
+            const int width = static_cast<int>(static_cast<short>(LOWORD(lparam)));
             if (width == 0)
             {
                 *result = index == 0 || Hide(list, index);

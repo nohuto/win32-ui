@@ -123,9 +123,13 @@ DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> pa
 
 }
 
-DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint64_t max_bytes)
+DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint64_t max_bytes, const std::atomic_bool* cancel)
 {
     bytes->clear();
+    if (cancel && cancel->load())
+    {
+        return ERROR_CANCELLED;
+    }
     const std::wstring extended = ExtendedPath(path);
     const UniqueFile file(CreateFileW(extended.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     LARGE_INTEGER size = {};
@@ -137,15 +141,24 @@ DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint
     {
         return ERROR_FILE_TOO_LARGE;
     }
-    return ReadExactly(file.get(), static_cast<size_t>(size.QuadPart), bytes);
+    return ReadExactly(file.get(), static_cast<size_t>(size.QuadPart), bytes, cancel);
 }
 
-DWORD ReadExactly(HANDLE file, size_t size, std::vector<unsigned char>* bytes)
+DWORD ReadExactly(HANDLE file, size_t size, std::vector<unsigned char>* bytes, const std::atomic_bool* cancel)
 {
     bytes->resize(size);
     size_t offset = 0;
-    while (offset < bytes->size())
+    for (;;)
     {
+        if (cancel && cancel->load())
+        {
+            bytes->clear();
+            return ERROR_CANCELLED;
+        }
+        if (offset == size)
+        {
+            return ERROR_SUCCESS;
+        }
         const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes->size() - offset, kChunkBytes));
         DWORD read = 0;
         if (!ReadFile(file, bytes->data() + offset, chunk, &read, nullptr))
@@ -161,7 +174,6 @@ DWORD ReadExactly(HANDLE file, size_t size, std::vector<unsigned char>* bytes)
         }
         offset += read;
     }
-    return ERROR_SUCCESS;
 }
 
 std::wstring FileReadErrorText(DWORD error)
@@ -177,12 +189,12 @@ std::wstring FileReadErrorText(DWORD error)
     }
 }
 
-DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, bool ansi_fallback, TextEncoding* encoding)
+DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, bool ansi_fallback, TextEncoding* encoding, const std::atomic_bool* cancel)
 {
     text->clear();
     std::vector<unsigned char> bytes;
     // decoding takes int lengths
-    if (const DWORD error = ReadFileBytes(path, &bytes, std::min<uint64_t>(max_bytes, INT_MAX)); error != ERROR_SUCCESS)
+    if (const DWORD error = ReadFileBytes(path, &bytes, std::min<uint64_t>(max_bytes, INT_MAX), cancel); error != ERROR_SUCCESS)
     {
         return error;
     }

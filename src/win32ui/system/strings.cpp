@@ -643,7 +643,7 @@ std::vector<std::wstring> SplitLines(std::wstring_view text)
     return lines;
 }
 
-std::wstring JoinLines(std::span<const std::wstring> lines)
+std::wstring JoinLines(std::span<const std::wstring> lines, std::wstring_view separator)
 {
     std::wstring text;
     for (const std::wstring& line : lines)
@@ -654,7 +654,7 @@ std::wstring JoinLines(std::span<const std::wstring> lines)
         }
         if (!text.empty())
         {
-            text.append(L"\r\n");
+            text.append(separator);
         }
         text.append(line);
     }

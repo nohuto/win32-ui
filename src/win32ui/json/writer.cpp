@@ -58,21 +58,11 @@ void JsonWriter::BeginObject(std::wstring_view key)
     stack_.push_back({true});
 }
 
-void JsonWriter::EndObject()
-{
-    Close(L'}');
-}
-
 void JsonWriter::BeginArray(std::wstring_view key)
 {
     Prefix(key);
     out_ += L"[";
     stack_.push_back({false});
-}
-
-void JsonWriter::EndArray()
-{
-    Close(L']');
 }
 
 void JsonWriter::String(std::wstring_view key, std::wstring_view value)
@@ -134,16 +124,16 @@ void JsonWriter::Prefix(std::wstring_view key)
     }
 }
 
-void JsonWriter::Close(wchar_t bracket)
+void JsonWriter::End()
 {
-    const bool empty = stack_.back().first;
+    const Container container = stack_.back();
     stack_.pop_back();
-    if (!empty)
+    if (!container.first)
     {
         out_ += L"\n";
         out_.append(stack_.size() * 2, L' ');
     }
-    out_.push_back(bracket);
+    out_.push_back(container.object ? L'}' : L']');
 }
 
 }

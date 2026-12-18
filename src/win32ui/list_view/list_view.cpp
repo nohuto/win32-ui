@@ -120,6 +120,7 @@ struct CopyRequest
 std::mutex g_copy_lock;
 std::vector<CopyRequest*> g_copy_requests;
 void (*g_grid_changed)(void* context, bool shown) = nullptr;
+bool (*g_grid_allowed)(void* context, HWND list) = nullptr;
 void* g_grid_changed_context = nullptr;
 
 struct AttachedList
@@ -1133,6 +1134,19 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     case WM_COMMAND:
         if (state->grid_button && reinterpret_cast<HWND>(lparam) == state->grid_button && LOWORD(wparam) == kGridCommand)
         {
+            if (g_grid_allowed)
+            {
+                const bool allowed = g_grid_allowed(g_grid_changed_context, list);
+                if (StateOf(list) != state)
+                {
+                    return 0;
+                }
+                if (!allowed)
+                {
+                    RefreshGridLines(list, state);
+                    return 0;
+                }
+            }
             const bool shown = SendMessageW(state->grid_button, TB_ISBUTTONCHECKED, kGridCommand, 0) != 0;
             ApplyGridLines(shown);
             if (g_grid_changed)
@@ -1385,6 +1399,7 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
         if (!SetWindowLongPtrW(header, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(HeaderProc)))
         {
             t_headers.pop_back();
+            return false;
         }
     }
     HideFocusRectangle(list);
@@ -1492,9 +1507,10 @@ void SetListGridIcons(int dark_icon, int light_icon)
     g_grid_icons[1] = light_icon;
 }
 
-void SetListGridChanged(void (*changed)(void* context, bool shown), void* context)
+void SetListGridChanged(void (*changed)(void* context, bool shown), void* context, bool (*allow)(void* context, HWND list))
 {
     g_grid_changed = changed;
+    g_grid_allowed = allow;
     g_grid_changed_context = context;
 }
 
@@ -1589,7 +1605,7 @@ bool ListTypeSearchActive(HWND list)
     return state && state->typed.Alive();
 }
 
-void SetListColumns(HWND list, const std::vector<ListColumn>& columns)
+void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px)
 {
     if (!list)
     {
@@ -1611,7 +1627,11 @@ void SetListColumns(HWND list, const std::vector<ListColumn>& columns)
         item.fmt = column.format;
         // first column holds the item text and state
         const bool shown = index == 0 || (column.visible && column.available);
-        item.cx = shown ? Scale(column.width_dip > 0 || index != 0 ? column.width_dip : column.default_width_dip, dpi) : 0;
+        if (shown)
+        {
+            const int dip = column.width_dip > 0 || index != 0 ? column.width_dip : column.default_width_dip;
+            item.cx = index < widths_px.size() && widths_px[index] > 0 ? widths_px[index] : Scale(dip, dpi);
+        }
         item.iSubItem = static_cast<int>(index);
         if (static_cast<int>(index) < existing)
         {

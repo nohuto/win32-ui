@@ -109,16 +109,6 @@ std::wstring_view ReadText(HWND tree, WNDPROC native, HTREEITEM item, std::vecto
     }
 }
 
-bool LoadChildren(HWND tree, TreeState* state, HTREEITEM item)
-{
-    if (!state->hooks || !state->hooks->load_children)
-    {
-        return true;
-    }
-    state->hooks->load_children(state->hooks->context, tree, item);
-    return Alive(tree, state);
-}
-
 // children of group items included, one pass over the items
 HTREEITEM Search(HWND tree, TreeState* state, HTREEITEM parent, HTREEITEM start)
 {
@@ -173,6 +163,19 @@ HTREEITEM Search(HWND tree, TreeState* state, HTREEITEM parent, HTREEITEM start)
     return nullptr;
 }
 
+HTREEITEM SearchChildren(HWND tree, TreeState* state, HTREEITEM item)
+{
+    if (state->hooks && state->hooks->load_children)
+    {
+        state->hooks->load_children(state->hooks->context, tree, item);
+        if (!Alive(tree, state))
+        {
+            return nullptr;
+        }
+    }
+    return Search(tree, state, item, nullptr);
+}
+
 bool TypeToSelect(HWND tree, TreeState* state, wchar_t character)
 {
     if (std::exchange(state->skip_char, false) && (character == L'+' || character == L'-' || character == L'*'))
@@ -189,26 +192,14 @@ bool TypeToSelect(HWND tree, TreeState* state, wchar_t character)
     }
     const HTREEITEM selected = Next(tree, state->native, TVGN_CARET, nullptr);
     const bool descend = selected && selected == state->descend;
-    HTREEITEM target = nullptr;
-    if (descend)
-    {
-        if (!LoadChildren(tree, state, selected))
-        {
-            return true;
-        }
-        target = Search(tree, state, selected, nullptr);
-    }
+    HTREEITEM target = descend ? SearchChildren(tree, state, selected) : nullptr;
     if (!target && Alive(tree, state))
     {
         target = Search(tree, state, selected ? Next(tree, state->native, TVGN_PARENT, selected) : nullptr, selected);
     }
     if (!target && !descend && selected && Alive(tree, state))
     {
-        if (!LoadChildren(tree, state, selected))
-        {
-            return true;
-        }
-        target = Search(tree, state, selected, nullptr);
+        target = SearchChildren(tree, state, selected);
     }
     if (target && Alive(tree, state))
     {

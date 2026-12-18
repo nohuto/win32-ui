@@ -17,9 +17,8 @@ class JsonWriter
 {
   public:
     void BeginObject(std::wstring_view key = {});
-    void EndObject();
     void BeginArray(std::wstring_view key);
-    void EndArray();
+    void End();
 
     void String(std::wstring_view key, std::wstring_view value);
     void Unsigned(std::wstring_view key, std::uint64_t value);
@@ -38,7 +37,6 @@ class JsonWriter
     };
 
     void Prefix(std::wstring_view key);
-    void Close(wchar_t bracket);
 
     std::wstring out_;
     std::vector<Container> stack_;

@@ -193,6 +193,7 @@ class ProcDialog final : public DialogWindow
     }
 
     bool owned = false;
+    ProcDialogLayout layout = nullptr;
 
   protected:
     void OnCreate() override
@@ -208,8 +209,12 @@ class ProcDialog final : public DialogWindow
         }
     }
 
-    void OnLayout(int, int) override
+    void OnLayout(int width, int height) override
     {
+        if (layout)
+        {
+            layout(hwnd(), width, height, fonts());
+        }
     }
 
     bool OnMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) override
@@ -376,15 +381,16 @@ void ReapplyThemeToDialogs()
         // grid buttons and tooltips can live outside the control tree
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
-            RefreshLibraryControl(child);
+            RefreshLibraryControl(child, 0);
         }
         RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
     }
 }
 
-INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param)
+INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
 {
     ProcDialog dialog(proc, param);
+    dialog.layout = layout;
     return dialog.RunModal(owner, template_name);
 }
 
@@ -701,6 +707,11 @@ void DialogWindow::End(INT_PTR result)
     error_ = GetLastError();
     result_ = result;
     done_ = true;
+    GUITHREADINFO info = {sizeof(info)};
+    if (hwnd_ && GetGUIThreadInfo(GetCurrentThreadId(), &info) && GetAncestor(info.hwndMenuOwner, GA_ROOT) == hwnd_)
+    {
+        EndMenu();
+    }
     if (modeless_)
     {
         DestroyWindow(hwnd_);

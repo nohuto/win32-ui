@@ -558,7 +558,7 @@ LPCWSTR RoleProperty()
 
 }
 
-void RefreshLibraryControl(HWND window)
+BOOL CALLBACK RefreshLibraryControl(HWND window, LPARAM)
 {
     wchar_t name[64] = {};
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
@@ -582,6 +582,7 @@ void RefreshLibraryControl(HWND window)
     {
         InvalidateRect(window, nullptr, FALSE);
     }
+    return TRUE;
 }
 
 void ApplyThemeToWindow(HWND window)
@@ -631,14 +632,7 @@ void ReapplyTheme(HWND top_level)
     }
     reapplying = true;
     ApplyThemeToWindow(top_level);
-    EnumChildWindows(
-        top_level,
-        [](HWND child, LPARAM) -> BOOL {
-            RefreshLibraryControl(child);
-            return TRUE;
-        },
-        0
-    );
+    EnumChildWindows(top_level, RefreshLibraryControl, 0);
 
     EnumThreadWindows(
         GetCurrentThreadId(),
@@ -661,15 +655,8 @@ void ReapplyFonts(HWND root, HFONT font)
     SetFontTree(root, font);
     if (root)
     {
-        RefreshLibraryControl(root);
-        EnumChildWindows(
-            root,
-            [](HWND child, LPARAM) -> BOOL {
-                RefreshLibraryControl(child);
-                return TRUE;
-            },
-            0
-        );
+        RefreshLibraryControl(root, 0);
+        EnumChildWindows(root, RefreshLibraryControl, 0);
     }
 }
 

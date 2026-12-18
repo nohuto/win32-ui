@@ -5,6 +5,7 @@
 
 #include <commctrl.h>
 
+#include <algorithm>
 #include <cwchar>
 #include <iterator>
 
@@ -97,14 +98,10 @@ HWND CyclePane(HWND window, std::span<const HWND> panes, bool forward) noexcept
 {
     const HWND focus = GetFocus();
     const size_t count = panes.size();
-    size_t current = count;
-    for (size_t i = 0; i < count && current == count; ++i)
-    {
-        if (focus && Usable(window, panes[i]) && (panes[i] == focus || IsChild(panes[i], focus)))
-        {
-            current = i;
-        }
-    }
+    const auto found = std::ranges::find_if(panes, [window, focus](HWND pane) {
+        return focus && Usable(window, pane) && (pane == focus || IsChild(pane, focus));
+    });
+    const size_t current = static_cast<size_t>(found - panes.begin());
     // focused pane that is the only usable one comes back to itself
     for (size_t step = 1; step <= count; ++step)
     {

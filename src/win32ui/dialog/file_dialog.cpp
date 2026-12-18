@@ -377,8 +377,14 @@ HRESULT ConfigureFileDialog(IFileDialog* dialog, FileDialogKind kind, const File
         return hr;
     }
     options |= FOS_FORCEFILESYSTEM;
-    options |= kind == FileDialogKind::kSave ? FOS_OVERWRITEPROMPT : kind == FileDialogKind::kOpen ? FOS_FILEMUSTEXIST
-                                                                                                   : FOS_PICKFOLDERS;
+    if (kind == FileDialogKind::kSave)
+    {
+        options = spec.overwrite_prompt ? options | FOS_OVERWRITEPROMPT : options & ~FOS_OVERWRITEPROMPT;
+    }
+    else
+    {
+        options |= kind == FileDialogKind::kOpen ? FOS_FILEMUSTEXIST : FOS_PICKFOLDERS;
+    }
     hr = dialog->SetOptions(options);
     if (FAILED(hr))
     {

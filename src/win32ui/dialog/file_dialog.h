@@ -30,6 +30,7 @@ struct FileDialogSpec
     const wchar_t* choice_label = nullptr;
     std::span<const FileDialogChoice> choices;
     DWORD* choice = nullptr;
+    bool overwrite_prompt = true;
 };
 
 // STA thread only, as SYSTEM the default folder is the Documents of the shell user

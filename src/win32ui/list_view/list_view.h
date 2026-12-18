@@ -10,6 +10,7 @@
 
 #include <commctrl.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,14 +44,14 @@ void RefreshListView(HWND list);
 void ShowListGridButton(HWND list);
 // call before grid buttons are shown
 void SetListGridIcons(int dark_icon, int light_icon);
-void SetListGridChanged(void (*changed)(void* context, bool shown), void* context);
+void SetListGridChanged(void (*changed)(void* context, bool shown), void* context, bool (*allow)(void* context, HWND list) = nullptr);
 void SetAllListGridLines(bool shown);
 bool AllListGridLines();
 LRESULT DrawListGrid(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result);
 // on the clock of the message being handled, call it while routing a retrieved key
 bool ListTypeSearchActive(HWND list);
 
-void SetListColumns(HWND list, const std::vector<ListColumn>& columns);
+void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px = {});
 std::vector<ListColumn> ListColumns(HWND list);
 int FitListColumn(HWND list, int column);
 bool ListColumnRect(HWND list, int subitem, RECT* rect);
