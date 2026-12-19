@@ -31,13 +31,7 @@ int IconSize(int dip, UINT dpi)
 
 HICON LoadIconImage(HMODULE module, PCWSTR name, int pixels)
 {
-    SetLastError(ERROR_SUCCESS);
-    auto icon = static_cast<HICON>(LoadImageW(module, name, IMAGE_ICON, pixels, pixels, module ? LR_DEFAULTCOLOR : LR_LOADFROMFILE));
-    if (!icon && !GetLastError())
-    {
-        SetLastError(ERROR_INVALID_DATA);
-    }
-    return icon;
+    return static_cast<HICON>(LoadImageW(module, name, IMAGE_ICON, pixels, pixels, module ? LR_DEFAULTCOLOR : LR_LOADFROMFILE));
 }
 
 struct IconGroup
@@ -46,6 +40,13 @@ struct IconGroup
     int pixels;
     UniqueIcon icon;
     DWORD error = ERROR_RESOURCE_NAME_NOT_FOUND;
+
+    void Load(HMODULE module, PCWSTR name)
+    {
+        SetLastError(ERROR_SUCCESS);
+        icon.reset(LoadIconImage(module, name, pixels));
+        error = GetLastError();
+    }
 };
 
 BOOL CALLBACK LoadGroup(HMODULE module, PCWSTR, PWSTR name, LONG_PTR parameter)
@@ -55,8 +56,7 @@ BOOL CALLBACK LoadGroup(HMODULE module, PCWSTR, PWSTR name, LONG_PTR parameter)
     {
         return TRUE;
     }
-    group.icon.reset(LoadIconImage(module, name, group.pixels));
-    group.error = GetLastError();
+    group.Load(module, name);
     return FALSE;
 }
 
@@ -91,7 +91,7 @@ HICON LoadIconResource(int resource_id, UINT dpi)
     HICON icon = LoadScaledDown(instance, MAKEINTRESOURCEW(resource_id), scaled);
     if (!icon)
     {
-        icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(resource_id), IMAGE_ICON, scaled, scaled, LR_DEFAULTCOLOR));
+        icon = LoadIconImage(instance, MAKEINTRESOURCEW(resource_id), scaled);
     }
     return icon;
 }
@@ -136,35 +136,37 @@ UniqueIcon LoadIconLocation(PCWSTR path, int selector, int pixels)
         SetLastError(ERROR_INVALID_PARAMETER);
         return {};
     }
+    IconGroup group{selector, pixels};
     if (HasFileExtension(path, L".ico"))
     {
-        if (selector != 0)
+        if (selector == 0)
         {
-            SetLastError(ERROR_RESOURCE_NAME_NOT_FOUND);
+            group.Load(nullptr, path);
+        }
+    }
+    else
+    {
+        const UniqueNative<HMODULE, FreeLibrary> module(LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE));
+        if (!module)
+        {
             return {};
         }
-        return UniqueIcon(LoadIconImage(nullptr, path, pixels));
+        if (selector < 0)
+        {
+            group.Load(module.get(), MAKEINTRESOURCEW(-selector));
+        }
+        else if (!EnumResourceNamesExW(module.get(), RT_GROUP_ICON, LoadGroup, reinterpret_cast<LONG_PTR>(&group), RESOURCE_ENUM_LN, 0) && group.index >= 0)
+        {
+            group.error = GetLastError();
+        }
+        if (group.error == ERROR_RESOURCE_DATA_NOT_FOUND || group.error == ERROR_RESOURCE_TYPE_NOT_FOUND)
+        {
+            group.error = ERROR_RESOURCE_NAME_NOT_FOUND;
+        }
     }
-
-    UniqueNative<HMODULE, FreeLibrary> module(LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE));
-    if (!module)
-    {
-        return {};
-    }
-    IconGroup group{selector, pixels};
-    const auto parameter = reinterpret_cast<LONG_PTR>(&group);
-    if (selector < 0)
-    {
-        LoadGroup(module.get(), RT_GROUP_ICON, MAKEINTRESOURCEW(-selector), parameter);
-    }
-    else if (!EnumResourceNamesExW(module.get(), RT_GROUP_ICON, LoadGroup, parameter, RESOURCE_ENUM_LN, 0) && group.index >= 0)
-    {
-        group.error = GetLastError();
-    }
-    module.reset();
     if (!group.icon)
     {
-        SetLastError(group.error ? group.error : ERROR_RESOURCE_NAME_NOT_FOUND);
+        SetLastError(group.error ? group.error : ERROR_INVALID_DATA);
     }
     return std::move(group.icon);
 }

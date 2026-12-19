@@ -5,6 +5,7 @@
 
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/handle_owner.h"
+#include "win32ui/theme/palette_internal.h"
 
 #include <uxtheme.h>
 
@@ -61,7 +62,7 @@ void PaintIconPreview(HDC hdc, const RECT& rect, HICON icon, HBRUSH background)
     const UniqueGdiObject<HBITMAP> color(info.hbmColor);
     const UniqueGdiObject<HBITMAP> mask(info.hbmMask);
     BITMAP bitmap = {};
-    if (!GetObjectW(color ? color.get() : mask.get(), sizeof(bitmap), &bitmap))
+    if (!GetObjectW(mask.get(), sizeof(bitmap), &bitmap))
     {
         return;
     }
@@ -77,8 +78,7 @@ void PaintIconPreview(HDC hdc, const RECT& rect, HICON icon, HBRUSH background)
 void PaintColorSwatch(HDC hdc, const RECT& rect, COLORREF color)
 {
     FillRect(hdc, &rect, CachedBrush(color));
-    const int luma = GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114;
-    FrameRect(hdc, &rect, static_cast<HBRUSH>(GetStockObject(luma < 128000 ? WHITE_BRUSH : BLACK_BRUSH)));
+    FrameRect(hdc, &rect, static_cast<HBRUSH>(GetStockObject(IsDarkColor(color) ? WHITE_BRUSH : BLACK_BRUSH)));
 }
 
 }

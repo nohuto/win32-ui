@@ -8,6 +8,11 @@
 namespace win32ui
 {
 
+constexpr bool IsDarkColor(COLORREF color)
+{
+    return GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114 < 128000;
+}
+
 // uxtheme dark mode exports use ordinals, available from Windows 10 1809, null before
 FARPROC UxthemeOrdinal(WORD ordinal);
 bool ThemeHighContrast();

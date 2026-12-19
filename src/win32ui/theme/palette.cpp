@@ -87,7 +87,7 @@ bool HighContrast()
 ThemeColors ContrastColors()
 {
     ThemeColors colors = {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_GRAYTEXT), GetSysColor(COLOR_HOTLIGHT), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOWTEXT)};
-    colors.dark = GetRValue(colors.background) * 299 + GetGValue(colors.background) * 587 + GetBValue(colors.background) * 114 < 128000;
+    colors.dark = IsDarkColor(colors.background);
     return colors;
 }
 
@@ -187,8 +187,7 @@ HBRUSH ThemeBrush(ThemeFill fill)
 bool ThemeLightGlyphs()
 {
     // custom palettes can pair any background with any text color
-    const COLORREF fill = Ready().colors.background;
-    return GetRValue(fill) * 299 + GetGValue(fill) * 587 + GetBValue(fill) * 114 < 128000;
+    return IsDarkColor(Ready().colors.background);
 }
 
 bool ThemeMessage(UINT message, LPARAM lparam)
