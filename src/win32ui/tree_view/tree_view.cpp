@@ -250,9 +250,11 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     case TVM_EXPAND:
         if (const HTREEITEM item = state->descend)
         {
+            const bool left = message == WM_KEYDOWN && wparam == VK_LEFT;
+            const bool collapse = message == TVM_EXPAND && reinterpret_cast<HTREEITEM>(lparam) == item && (wparam == TVE_COLLAPSE || wparam == (TVE_COLLAPSE | TVE_COLLAPSERESET));
             const bool expanded = Expanded(tree, state->native, item);
             const LRESULT result = DefSubclassProc(tree, message, wparam, lparam);
-            if (state->descend == item && (Next(tree, state->native, TVGN_CARET, nullptr) != item || (expanded && !Expanded(tree, state->native, item))))
+            if (state->descend == item && (Next(tree, state->native, TVGN_CARET, nullptr) != item || ((expanded || left || collapse) && !Expanded(tree, state->native, item))))
             {
                 state->descend = nullptr;
             }

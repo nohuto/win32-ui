@@ -6,11 +6,13 @@
 #include "win32ui/handle_owner.h"
 #include "win32ui/system_api.h"
 #include "win32ui/window_metrics.h"
+#include "win32ui/window_metrics_internal.h"
 
 #include <shellscalingapi.h>
 
 #include <algorithm>
 #include <climits>
+#include <utility>
 
 namespace win32ui
 {
@@ -37,10 +39,8 @@ POINT WorkspaceOffset(const RECT& rect)
     return offset;
 }
 
-UINT PlacementDpi(HWND window, RECT normal, POINT offset)
+UINT PlacementDpi(HWND window, HMONITOR target)
 {
-    OffsetRect(&normal, offset.x, offset.y);
-    const HMONITOR target = MonitorFromRect(&normal, MONITOR_DEFAULTTONEAREST);
     if (target != MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST))
     {
         const UniqueNative<HMODULE, FreeLibrary> shcore(LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
@@ -60,7 +60,10 @@ bool ScaledRect(HWND window, const RECT& normal, POINT offset, UINT from_dpi, RE
 {
     LONGLONG width = LONGLONG{normal.right} - normal.left;
     LONGLONG height = LONGLONG{normal.bottom} - normal.top;
-    const UINT to_dpi = PlacementDpi(window, normal, offset);
+    *rect = normal;
+    OffsetRect(rect, offset.x, offset.y);
+    const HMONITOR target = MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST);
+    const UINT to_dpi = PlacementDpi(window, target);
     if (from_dpi && from_dpi != to_dpi)
     {
         width = (width * to_dpi + from_dpi / 2) / from_dpi;
@@ -73,6 +76,7 @@ bool ScaledRect(HWND window, const RECT& normal, POINT offset, UINT from_dpi, RE
         return false;
     }
     *rect = {static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(left + width), static_cast<LONG>(top + height)};
+    ClampToWorkArea(rect, target);
     return true;
 }
 
@@ -119,8 +123,10 @@ void RestoreNormalRect(HWND window, const RECT* normal, UINT saved_dpi, SIZE def
         rect.right = rect.left + width;
         rect.bottom = rect.top + height;
     }
-    ClampToWorkArea(&rect);
-    ApplySuggestedRect(window, &rect);
+    // a nested dpi change suggests scaling the destination pixels again
+    const HWND previous = std::exchange(t_restoring_window, window);
+    SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    t_restoring_window = previous;
 }
 
 }

@@ -62,7 +62,6 @@ struct TabState
     int tip_tools = 0;
     std::wstring tip_text;
     LPARAM tab_changes = 0;
-    std::vector<int> accessible_closes;
     std::shared_ptr<TabState*> accessible_link;
 };
 
@@ -226,20 +225,6 @@ void SyncTips(HWND strip, TabState* state)
     state->tip_tools = count;
 }
 
-std::vector<int> ClosableTabs(HWND strip, const TabState* state)
-{
-    std::vector<int> tabs;
-    const int count = TabCtrl_GetItemCount(strip);
-    for (int index = 0; index < count; ++index)
-    {
-        if (CanClose(state, index))
-        {
-            tabs.push_back(index);
-        }
-    }
-    return tabs;
-}
-
 class TabAccessible final : public IAccessible
 {
   public:
@@ -312,8 +297,8 @@ class TabAccessible final : public IAccessible
             return E_POINTER;
         }
         const StatePin pin(state);
-        state->accessible_closes = ClosableTabs(strip_, state);
-        *count = static_cast<long>(TabCtrl_GetItemCount(strip_) + state->accessible_closes.size());
+        SnapshotCloses(state);
+        *count = tab_count_ + static_cast<long>(closes_.size());
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_accChild(VARIANT child, IDispatch** dispatch) override
@@ -495,16 +480,18 @@ class TabAccessible final : public IAccessible
         ScreenToClient(strip_, &point);
         RECT client = {};
         GetClientRect(strip_, &client);
-        auto closes = PtInRect(&client, point) ? ClosableTabs(strip_, state) : std::vector<int>();
-        for (size_t position = 0; position < closes.size(); ++position)
+        if (PtInRect(&client, point))
         {
-            RECT close = {};
-            if (CloseRect(strip_, state, closes[position], &close) && PtInRect(&close, point))
+            SnapshotCloses(state);
+            for (size_t position = 0; position < closes_.size(); ++position)
             {
-                state->accessible_closes = std::move(closes);
-                child->vt = VT_I4;
-                child->lVal = static_cast<long>(TabCtrl_GetItemCount(strip_) + position + 1);
-                return S_OK;
+                RECT close = {};
+                if (CloseRect(strip_, state, closes_[position], &close) && PtInRect(&close, point))
+                {
+                    child->vt = VT_I4;
+                    child->lVal = tab_count_ + static_cast<long>(position) + 1;
+                    return S_OK;
+                }
             }
         }
         return standard_.get()->accHitTest(x, y, child);
@@ -517,16 +504,32 @@ class TabAccessible final : public IAccessible
             return CO_E_OBJNOTCONNECTED;
         }
         const StatePin pin(state);
+        if (tab_count_ >= 0 && tab_changes_ != state->tab_changes)
+        {
+            return E_FAIL;
+        }
         const int index = CloseIndex(child);
         if (index < 0)
         {
             return standard_.get()->accDoDefaultAction(child);
         }
-        if (!EnabledUpTo(strip_, GetAncestor(strip_, GA_ROOT)) || state->accessible_closes != ClosableTabs(strip_, state))
+        if (!EnabledUpTo(strip_, GetAncestor(strip_, GA_ROOT)))
         {
             return E_FAIL;
         }
-        return PostMessageW(strip_, CloseMessage(), static_cast<WPARAM>(index), state->tab_changes) ? S_OK : E_FAIL;
+        long ordinal = child.lVal - tab_count_;
+        for (int tab = 0; tab <= index; ++tab)
+        {
+            if (CanClose(state, tab) && --ordinal == 0)
+            {
+                if (tab != index)
+                {
+                    return E_FAIL;
+                }
+                return PostMessageW(strip_, CloseMessage(), static_cast<WPARAM>(index), tab_changes_) ? S_OK : E_FAIL;
+            }
+        }
+        return E_FAIL;
     }
     HRESULT STDMETHODCALLTYPE put_accName(VARIANT, BSTR) override
     {
@@ -542,25 +545,41 @@ class TabAccessible final : public IAccessible
     {
         return *link_ != nullptr;
     }
-    int CloseIndex(const VARIANT& child) const
+    void SnapshotCloses(const TabState* state)
+    {
+        tab_changes_ = state->tab_changes;
+        tab_count_ = TabCtrl_GetItemCount(strip_);
+        closes_.clear();
+        for (int index = 0; index < tab_count_; ++index)
+        {
+            if (CanClose(state, index))
+            {
+                closes_.push_back(index);
+            }
+        }
+    }
+    int CloseIndex(const VARIANT& child)
     {
         TabState* state = *link_;
-        if (child.vt != VT_I4 || !state)
+        if (child.vt != VT_I4 || !state || child.lVal <= 0)
         {
             return -1;
         }
         const StatePin pin(state);
-        const long position = child.lVal - TabCtrl_GetItemCount(strip_) - 1;
-        if (position < 0)
+        if (tab_count_ < 0)
+        {
+            if (child.lVal <= TabCtrl_GetItemCount(strip_))
+            {
+                return -1;
+            }
+            SnapshotCloses(state);
+        }
+        if (child.lVal <= tab_count_ || tab_changes_ != state->tab_changes)
         {
             return -1;
         }
-        auto& closes = state->accessible_closes;
-        if (closes.empty())
-        {
-            closes = ClosableTabs(strip_, state);
-        }
-        return position < static_cast<long>(closes.size()) ? closes[static_cast<size_t>(position)] : -1;
+        const auto position = static_cast<size_t>(child.lVal - tab_count_ - 1);
+        return position < closes_.size() ? closes_[position] : -1;
     }
     static HRESULT Nothing(BSTR* text)
     {
@@ -571,13 +590,15 @@ class TabAccessible final : public IAccessible
     HWND strip_;
     UniqueCom<IAccessible> standard_;
     std::shared_ptr<TabState*> link_;
+    int tab_count_ = -1;
+    LPARAM tab_changes_ = 0;
+    std::vector<int> closes_;
     LONG references_ = 1;
 };
 
 void ForgetTabs(HWND strip, TabState* state)
 {
     ++state->tab_changes;
-    state->accessible_closes.clear();
     state->hot = -1;
     state->close_hot = -1;
     if (state->close_down >= 0)
@@ -873,6 +894,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     case WM_UPDATEUISTATE:
         InvalidateRect(strip, nullptr, FALSE);
         break;
+    case TCM_INSERTITEMA:
     case TCM_INSERTITEMW:
     case TCM_DELETEITEM:
     case TCM_DELETEALLITEMS:
@@ -948,7 +970,6 @@ void RefreshTabStrip(HWND strip)
     }
     const StatePin pin(state);
     state->installing = true;
-    state->accessible_closes.clear();
     for (int pass = 0; pass == 0 || (pass == 1 && std::exchange(state->rerun, false)); ++pass)
     {
         // renames and font changes can change rows without changing cached fit inputs

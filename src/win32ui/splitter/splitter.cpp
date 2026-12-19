@@ -36,6 +36,7 @@ struct SplitterState
     bool resizes_after = false;
     bool dragging = false;
     bool resizing = false;
+    bool cancelled = false;
     int start = 0;
     int start_size = 0;
     int size = 0;
@@ -94,6 +95,7 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
     }
     if (state->dragging && (message == WM_KILLFOCUS || (message == WM_KEYDOWN && wparam == VK_ESCAPE)))
     {
+        state->cancelled = true;
         state->size = state->start_size;
         ReleaseCapture();
         return 0;
@@ -158,6 +160,7 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
         if (!state->dragging && !state->resizing && state->hooks)
         {
             state->hooks->resize(state->hooks->context, splitter, state->size, true);
+            state->cancelled = false;
         }
         return 0;
     case WM_GETDLGCODE:
@@ -189,6 +192,12 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
     return DefWindowProcW(splitter, message, wparam, lparam);
 }
 
+}
+
+bool SplitterDragCancelled(HWND splitter)
+{
+    const auto* state = ClassIs(splitter, kSplitterClass) ? reinterpret_cast<const SplitterState*>(GetWindowLongPtrW(splitter, 0)) : nullptr;
+    return state && state->cancelled;
 }
 
 HWND CreateSplitter(HWND parent, int id, const wchar_t* name, const SplitterHooks* hooks, bool columns, bool resizes_after)

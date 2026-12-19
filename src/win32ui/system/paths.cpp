@@ -357,13 +357,22 @@ std::wstring KnownFolderPath(const GUID& folder, DWORD flags, HANDLE token)
 
 DWORD ForEachFile(const wchar_t* pattern, bool (*visit)(void* context, const WIN32_FIND_DATAW& data), void* context)
 {
-    const std::wstring extended = ExtendedPath(pattern);
+    const std::wstring_view search(pattern);
+    std::wstring extended;
+    if (!IsDevicePath(search) && (search.size() >= MAX_PATH || GetFullPathNameW(pattern, 0, nullptr, nullptr) > MAX_PATH))
+    {
+        const auto mask = NameOf(search);
+        const std::wstring directory(search.substr(0, search.size() - mask.size()));
+        extended = ExtendedPath(directory.empty() ? L".\\" : directory.c_str());
+        extended.append(mask);
+        pattern = extended.c_str();
+    }
     WIN32_FIND_DATAW data;
     // Vista rejects FindExInfoBasic and FIND_FIRST_EX_LARGE_FETCH
-    UniqueFind find(FindFirstFileExW(extended.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH));
+    UniqueFind find(FindFirstFileExW(pattern, FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH));
     if (!find && GetLastError() == ERROR_INVALID_PARAMETER)
     {
-        find.reset(FindFirstFileW(extended.c_str(), &data));
+        find.reset(FindFirstFileW(pattern, &data));
     }
     if (!find)
     {

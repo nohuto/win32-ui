@@ -18,5 +18,6 @@ struct SplitterHooks
 };
 
 HWND CreateSplitter(HWND parent, int id, const wchar_t* name, const SplitterHooks* hooks, bool columns, bool resizes_after = false);
+bool SplitterDragCancelled(HWND splitter);
 
 }

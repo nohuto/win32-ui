@@ -71,14 +71,16 @@ int SystemMetricForDpi(int index, UINT dpi)
 
 void ClampToWorkArea(RECT* rect)
 {
-    if (!rect || rect->right <= rect->left || rect->bottom <= rect->top)
+    if (rect && !IsRectEmpty(rect))
     {
-        return;
+        ClampToWorkArea(rect, MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST));
     }
+}
+
+void ClampToWorkArea(RECT* rect, HMONITOR monitor)
+{
     RECT work = {};
-    MONITORINFO info = {};
-    info.cbSize = sizeof(info);
-    const HMONITOR monitor = MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {sizeof(info)};
     if (monitor && GetMonitorInfoW(monitor, &info))
     {
         work = info.rcWork;
@@ -117,7 +119,7 @@ void RaiseMinTrackSize(HWND window, MINMAXINFO* info, SIZE size_dip, UINT dpi, b
 
 void ApplySuggestedRect(HWND window, const RECT* suggested)
 {
-    if (window && suggested)
+    if (window && suggested && window != t_restoring_window)
     {
         SetWindowPos(window, nullptr, suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
     }

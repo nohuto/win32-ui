@@ -91,7 +91,7 @@ DWORD ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         {
             // packs can omit format flags even for printf strings
             const auto directives = Directives(id);
-            if (str.find(L'\0') == std::wstring::npos && (id.find(L'%') == std::wstring::npos || !directives || directives == Directives(str)))
+            if (id.find(L'\0') == std::wstring::npos && str.find(L'\0') == std::wstring::npos && (id.find(L'%') == std::wstring::npos || !directives || directives == Directives(str)))
             {
                 (*catalog)[id] = str;
             }

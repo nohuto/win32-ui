@@ -205,11 +205,13 @@ class PaintBatch
     ListState* state_;
 };
 
-void HideFocusRectangle(HWND list)
+void UpdateFocusRectangle(HWND list)
 {
-    if (!ThemeHighContrast() && !(SendMessageW(list, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
+    const bool hide = !ThemeHighContrast() || (SendMessageW(GetParent(list), WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS);
+    const bool hidden = (SendMessageW(list, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS) != 0;
+    if (hide != hidden)
     {
-        SendMessageW(list, WM_UPDATEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS), 0);
+        SendMessageW(list, WM_UPDATEUISTATE, MAKEWPARAM(hide ? UIS_SET : UIS_CLEAR, UISF_HIDEFOCUS), 0);
     }
 }
 
@@ -1243,15 +1245,15 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         break;
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
-        HideFocusRectangle(list);
+        UpdateFocusRectangle(list);
         break;
     case WM_UPDATEUISTATE:
         {
             const LRESULT result = DefSubclassProc(list, message, wparam, lparam);
             // requests to hide focus cues come back here and can recurse
-            if (LOWORD(wparam) != UIS_SET)
+            if (LOWORD(wparam) != UIS_SET && !ThemeHighContrast())
             {
-                HideFocusRectangle(list);
+                UpdateFocusRectangle(list);
             }
             return result;
         }
@@ -1418,7 +1420,7 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
     {
         AttachThemedBorder(list);
     }
-    HideFocusRectangle(list);
+    UpdateFocusRectangle(list);
     RememberWidths(list, state);
     if (!state->tip)
     {
@@ -1466,6 +1468,7 @@ void RefreshListView(HWND list)
     if (state)
     {
         state->header_theme.reset();
+        UpdateFocusRectangle(list);
         HookParent(list, state);
         RememberWidths(list, state);
     }
