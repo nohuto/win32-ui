@@ -339,6 +339,7 @@ bool ParseHexBytes(std::wstring_view text, std::vector<unsigned char>* bytes, si
     bytes->clear();
     int high = -1;
     size_t high_at = 0;
+    bool prefixed = false;
     for (size_t index = 0; index < text.size(); ++index)
     {
         const wchar_t character = text[index];
@@ -353,6 +354,7 @@ bool ParseHexBytes(std::wstring_view text, std::vector<unsigned char>* bytes, si
             {
                 bytes->push_back(static_cast<unsigned char>((high << 4) | value));
                 high = -1;
+                prefixed = false;
             }
             continue;
         }
@@ -360,8 +362,10 @@ bool ParseHexBytes(std::wstring_view text, std::vector<unsigned char>* bytes, si
         {
             continue;
         }
-        if ((character == L'x' || character == L'X') && high == 0 && index > 0 && text[index - 1] == L'0')
+        if ((character == L'x' || character == L'X') && high == 0 && !prefixed && text[index - 1] == L'0')
         {
+            prefixed = true;
+            high_at = index;
             high = -1;
             continue;
         }
@@ -371,11 +375,15 @@ bool ParseHexBytes(std::wstring_view text, std::vector<unsigned char>* bytes, si
         }
         return false;
     }
-    if (high >= 0 && error_at)
+    if (high < 0 && !prefixed)
+    {
+        return true;
+    }
+    if (error_at)
     {
         *error_at = high_at;
     }
-    return high < 0;
+    return false;
 }
 
 namespace
@@ -679,31 +687,39 @@ std::vector<std::wstring_view> LineViews(std::wstring_view text)
     return lines;
 }
 
-std::wstring EditLineBreaks(std::wstring_view text)
+namespace
+{
+
+std::wstring NormalizeLineBreaks(std::wstring_view text, std::wstring_view separator)
 {
     std::wstring result;
     result.reserve(text.size());
-    for (const wchar_t character : text)
+    for (size_t index = 0; index < text.size(); ++index)
     {
-        if (character == L'\r')
+        if (text[index] != L'\r' && text[index] != L'\n')
         {
+            result.push_back(text[index]);
             continue;
         }
-        if (character == L'\n')
+        result.append(separator);
+        if (text[index] == L'\r' && index + 1 < text.size() && text[index + 1] == L'\n')
         {
-            result.push_back(L'\r');
+            ++index;
         }
-        result.push_back(character);
     }
     return result;
 }
 
+}
+
+std::wstring EditLineBreaks(std::wstring_view text)
+{
+    return NormalizeLineBreaks(text, L"\r\n");
+}
+
 std::wstring PlainLineBreaks(std::wstring_view text)
 {
-    std::wstring result;
-    result.reserve(text.size());
-    std::copy_if(text.begin(), text.end(), std::back_inserter(result), [](wchar_t character) { return character != L'\r'; });
-    return result;
+    return NormalizeLineBreaks(text, L"\n");
 }
 
 std::wstring SingleLineText(std::wstring_view text)

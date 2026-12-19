@@ -207,7 +207,7 @@ class PaintBatch
 
 void HideFocusRectangle(HWND list)
 {
-    if (!(SendMessageW(list, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
+    if (!ThemeHighContrast() && !(SendMessageW(list, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
     {
         SendMessageW(list, WM_UPDATEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS), 0);
     }

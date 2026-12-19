@@ -237,8 +237,8 @@ bool MenuBar::Draw(const DRAWITEMSTRUCT* info) const
     const COLORREF text = disabled ? colors.muted_text : colors.text;
     RECT rect = info->rcItem;
     FillRect(info->hDC, &rect, selected ? CachedBrush(hover) : ThemeBrush(ThemeFill::kBackground));
-    SetBkMode(info->hDC, TRANSPARENT);
-    SetTextColor(info->hDC, highlight ? colors.selection_text : text);
+    const int old_mode = SetBkMode(info->hDC, TRANSPARENT);
+    const COLORREF old_color = SetTextColor(info->hDC, highlight ? colors.selection_text : text);
     HGDIOBJ old = font_ ? SelectObject(info->hDC, font_.get()) : nullptr;
     UINT format = DT_SINGLELINE | DT_VCENTER | DT_CENTER;
     if ((info->itemState & ODS_NOACCEL) && !AccessKeysAlwaysShown())
@@ -250,6 +250,8 @@ bool MenuBar::Draw(const DRAWITEMSTRUCT* info) const
     {
         SelectObject(info->hDC, old);
     }
+    SetTextColor(info->hDC, old_color);
+    SetBkMode(info->hDC, old_mode);
     return true;
 }
 

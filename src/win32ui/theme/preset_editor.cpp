@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <set>
 
 namespace win32ui
 {
@@ -223,11 +224,8 @@ class PresetEditor final : public DialogWindow
         return Selected() && presets_.size() > 1;
     }
 
-    std::wstring Unique(const std::wstring& base, const ThemePreset* ignored = nullptr) const
+    static std::wstring AvailableName(const std::wstring& base, const auto& taken)
     {
-        const auto taken = [&](const std::wstring& name) {
-            return std::any_of(presets_.begin(), presets_.end(), [&](const ThemePreset& preset) { return &preset != ignored && EqualsInsensitive(preset.name, name); });
-        };
         if (!taken(base))
         {
             return base;
@@ -240,6 +238,13 @@ class PresetEditor final : public DialogWindow
                 return candidate;
             }
         }
+    }
+
+    std::wstring Unique(const std::wstring& base, const ThemePreset* ignored = nullptr) const
+    {
+        return AvailableName(base, [&](const std::wstring& name) {
+            return std::any_of(presets_.begin(), presets_.end(), [&](const ThemePreset& preset) { return &preset != ignored && EqualsInsensitive(preset.name, name); });
+        });
     }
 
     bool Prompt(const wchar_t* title, const std::wstring& initial, std::wstring* name)
@@ -319,6 +324,12 @@ class PresetEditor final : public DialogWindow
         {
             return;
         }
+        const auto less = [](const std::wstring& left, const std::wstring& right) { return CompareInsensitive(left, right) < 0; };
+        std::set<std::wstring, decltype(less)> names(less);
+        for (const ThemePreset& preset : presets_)
+        {
+            names.insert(preset.name);
+        }
         for (ThemePreset& preset : imported)
         {
             const std::wstring name = Trimmed(preset.name);
@@ -326,7 +337,7 @@ class PresetEditor final : public DialogWindow
             {
                 continue;
             }
-            preset.name = Unique(name);
+            preset.name = AvailableName(name, [&](const std::wstring& candidate) { return !names.insert(candidate).second; });
             presets_.push_back(std::move(preset));
         }
         selected_ = static_cast<int>(presets_.size()) - 1;

@@ -288,6 +288,10 @@ DWORD CreateTempFolder(std::wstring_view prefix, std::wstring* path)
     for (int attempt = 0; attempt < kTempAttempts; ++attempt)
     {
         std::wstring candidate = JoinPath(temp, std::wstring(prefix) + RandomFileSuffix(L"").substr(1));
+        if (candidate.size() >= MAX_PATH - 12)
+        {
+            candidate = ExtendedPath(candidate.c_str());
+        }
         if (CreateDirectoryW(candidate.c_str(), nullptr))
         {
             *path = std::move(candidate);

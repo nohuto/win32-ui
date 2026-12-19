@@ -3,7 +3,11 @@
 
 #include "win32ui/window_placement.h"
 
+#include "win32ui/handle_owner.h"
+#include "win32ui/system_api.h"
 #include "win32ui/window_metrics.h"
+
+#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <climits>
@@ -33,11 +37,30 @@ POINT WorkspaceOffset(const RECT& rect)
     return offset;
 }
 
+UINT PlacementDpi(HWND window, RECT normal, POINT offset)
+{
+    OffsetRect(&normal, offset.x, offset.y);
+    const HMONITOR target = MonitorFromRect(&normal, MONITOR_DEFAULTTONEAREST);
+    if (target != MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST))
+    {
+        const UniqueNative<HMODULE, FreeLibrary> shcore(LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+        const auto get_dpi = ImportProc<HRESULT(WINAPI*)(HMONITOR, MONITOR_DPI_TYPE, UINT*, UINT*)>(shcore.get(), "GetDpiForMonitor");
+        UINT x = 0;
+        UINT y = 0;
+        if (get_dpi && SUCCEEDED(get_dpi(target, MDT_EFFECTIVE_DPI, &x, &y)) && x)
+        {
+            return x;
+        }
+    }
+    return DpiForWindow(window);
+}
+
 // saved rects come from files and can hold any value
-bool ScaledRect(const RECT& normal, POINT offset, UINT from_dpi, UINT to_dpi, RECT* rect)
+bool ScaledRect(HWND window, const RECT& normal, POINT offset, UINT from_dpi, RECT* rect)
 {
     LONGLONG width = LONGLONG{normal.right} - normal.left;
     LONGLONG height = LONGLONG{normal.bottom} - normal.top;
+    const UINT to_dpi = PlacementDpi(window, normal, offset);
     if (from_dpi && from_dpi != to_dpi)
     {
         width = (width * to_dpi + from_dpi / 2) / from_dpi;
@@ -80,7 +103,7 @@ void RestoreNormalRect(HWND window, const RECT* normal, UINT saved_dpi, SIZE def
     const bool tool = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
     RECT rect = {};
     // saved rects follow the real DPI, an override scales only the default size
-    if (!normal || IsRectEmpty(normal) || !ScaledRect(*normal, tool ? POINT{} : WorkspaceOffset(*normal), saved_dpi, DpiForWindow(window), &rect))
+    if (!normal || IsRectEmpty(normal) || !ScaledRect(window, *normal, tool ? POINT{} : WorkspaceOffset(*normal), saved_dpi, &rect))
     {
         MONITORINFO info = {sizeof(info)};
         if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &info))

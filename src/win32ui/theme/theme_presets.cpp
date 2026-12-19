@@ -136,7 +136,6 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
 {
     presets->clear();
     ThemePreset current;
-    current.colors.dark = true;
     int section_line = 0;
     const auto less = [](const std::wstring& left, const std::wstring& right) { return CompareInsensitive(left, right) < 0; };
     std::set<std::wstring, decltype(less)> names(less);
@@ -158,7 +157,15 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
         {
             return fail(ThemePresetError::kDuplicateName, section_line, current.name);
         }
-        current.colors.error = BuiltInThemeColors(current.colors.dark).error;
+        const ThemeColors& defaults = BuiltInThemeColors(current.colors.dark);
+        for (const ColorField& field : kColorFields)
+        {
+            if (current.colors.*field.member == CLR_INVALID)
+            {
+                current.colors.*field.member = defaults.*field.member;
+            }
+        }
+        current.colors.error = defaults.error;
         presets->push_back(current);
         return ThemePresetResult{};
     };
@@ -176,6 +183,10 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
             }
             current = {};
             current.colors.dark = true;
+            for (const ColorField& field : kColorFields)
+            {
+                current.colors.*field.member = CLR_INVALID;
+            }
             section_line = line_number;
         }
         else if (section_line != 0 && !line.empty())
