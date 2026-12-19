@@ -5,8 +5,11 @@
 
 #include "win32ui/gdi/icon_loader_internal.h"
 #include "win32ui/handle_owner.h"
+#include "win32ui/system/paths.h"
 #include "win32ui/system_api.h"
 #include "win32ui/window_metrics.h"
+
+#include <utility>
 
 namespace win32ui
 {
@@ -24,6 +27,37 @@ HICON LoadScaledDown(HINSTANCE instance, PCWSTR name, int size)
 int IconSize(int dip, UINT dpi)
 {
     return Scale(dip, dpi ? dpi : DpiForWindow(nullptr));
+}
+
+HICON LoadIconImage(HMODULE module, PCWSTR name, int pixels)
+{
+    SetLastError(ERROR_SUCCESS);
+    auto icon = static_cast<HICON>(LoadImageW(module, name, IMAGE_ICON, pixels, pixels, module ? LR_DEFAULTCOLOR : LR_LOADFROMFILE));
+    if (!icon && !GetLastError())
+    {
+        SetLastError(ERROR_INVALID_DATA);
+    }
+    return icon;
+}
+
+struct IconGroup
+{
+    int index;
+    int pixels;
+    UniqueIcon icon;
+    DWORD error = ERROR_RESOURCE_NAME_NOT_FOUND;
+};
+
+BOOL CALLBACK LoadGroup(HMODULE module, PCWSTR, PWSTR name, LONG_PTR parameter)
+{
+    auto& group = *reinterpret_cast<IconGroup*>(parameter);
+    if (group.index-- > 0)
+    {
+        return TRUE;
+    }
+    group.icon.reset(LoadIconImage(module, name, group.pixels));
+    group.error = GetLastError();
+    return FALSE;
 }
 
 bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
@@ -90,9 +124,49 @@ HICON LoadIconFromFile(PCWSTR path, UINT dpi)
     HICON icon = LoadScaledDown(nullptr, path, scaled);
     if (!icon)
     {
-        icon = static_cast<HICON>(LoadImageW(nullptr, path, IMAGE_ICON, scaled, scaled, LR_LOADFROMFILE | LR_DEFAULTCOLOR));
+        icon = LoadIconImage(nullptr, path, scaled);
     }
     return icon;
+}
+
+UniqueIcon LoadIconLocation(PCWSTR path, int selector, int pixels)
+{
+    if (!path || !*path || pixels <= 0 || selector < -65535)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return {};
+    }
+    if (HasFileExtension(path, L".ico"))
+    {
+        if (selector != 0)
+        {
+            SetLastError(ERROR_RESOURCE_NAME_NOT_FOUND);
+            return {};
+        }
+        return UniqueIcon(LoadIconImage(nullptr, path, pixels));
+    }
+
+    UniqueNative<HMODULE, FreeLibrary> module(LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE));
+    if (!module)
+    {
+        return {};
+    }
+    IconGroup group{selector, pixels};
+    const auto parameter = reinterpret_cast<LONG_PTR>(&group);
+    if (selector < 0)
+    {
+        LoadGroup(module.get(), RT_GROUP_ICON, MAKEINTRESOURCEW(-selector), parameter);
+    }
+    else if (!EnumResourceNamesExW(module.get(), RT_GROUP_ICON, LoadGroup, parameter, RESOURCE_ENUM_LN, 0) && group.index >= 0)
+    {
+        group.error = GetLastError();
+    }
+    module.reset();
+    if (!group.icon)
+    {
+        SetLastError(group.error ? group.error : ERROR_RESOURCE_NAME_NOT_FOUND);
+    }
+    return std::move(group.icon);
 }
 
 UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(int index)>& load)

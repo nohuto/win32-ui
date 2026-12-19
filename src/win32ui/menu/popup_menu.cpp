@@ -97,11 +97,23 @@ std::wstring MenuName(std::wstring text, size_t max_chars)
         text.resize(keep);
         text += kEllipsis.substr(0, dots);
     }
-    for (size_t amp = text.find(L'&'); amp != std::wstring::npos; amp = text.find(L'&', amp + 2))
+    const size_t first = text.find(L'&');
+    if (first == std::wstring::npos)
     {
-        text.insert(amp, 1, L'&');
+        return text;
     }
-    return text;
+    std::wstring escaped;
+    escaped.reserve(text.size());
+    escaped.append(text, 0, first);
+    for (wchar_t ch : std::wstring_view(text).substr(first))
+    {
+        if (ch == L'&')
+        {
+            escaped += L'&';
+        }
+        escaped += ch;
+    }
+    return escaped;
 }
 
 void RemoveMenuCommands(HMENU menu, std::span<const int> commands)
