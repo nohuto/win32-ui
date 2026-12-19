@@ -210,7 +210,7 @@ HWND CreateTooltip(HWND owner)
 
 int TextHeight(HWND window, HFONT font, std::wstring_view text, int width, UINT format)
 {
-    if (text.size() > static_cast<size_t>(INT_MAX))
+    if (!CanMeasureText(text.size()))
     {
         return 0;
     }

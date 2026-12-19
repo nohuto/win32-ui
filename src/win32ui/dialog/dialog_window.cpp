@@ -713,8 +713,12 @@ void DialogWindow::End(INT_PTR result)
     error_ = GetLastError();
     result_ = result;
     done_ = true;
+    if (!hwnd_)
+    {
+        return;
+    }
     GUITHREADINFO info = {sizeof(info)};
-    if (hwnd_ && GetGUIThreadInfo(GetCurrentThreadId(), &info) && GetAncestor(info.hwndMenuOwner, GA_ROOT) == hwnd_)
+    if (GetGUIThreadInfo(GetCurrentThreadId(), &info) && info.hwndMenuOwner && GetAncestor(info.hwndMenuOwner, GA_ROOT) == hwnd_)
     {
         EndMenu();
     }

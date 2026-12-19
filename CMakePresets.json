@@ -19,6 +19,20 @@
       "name": "x86",
       "inherits": "vs2022",
       "architecture": "Win32"
+    },
+    {
+      "name": "asan",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS_INIT": "/fsanitize=address",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase",
+        "CMAKE_EXE_LINKER_FLAGS_INIT": "/DEBUG"
+      }
+    },
+    {
+      "name": "x64-asan",
+      "displayName": "x64 AddressSanitizer",
+      "inherits": ["x64", "asan"]
     }
   ],
   "buildPresets": [
@@ -30,6 +44,11 @@
     {
       "name": "x86",
       "configurePreset": "x86",
+      "configuration": "Release"
+    },
+    {
+      "name": "x64-asan",
+      "configurePreset": "x64-asan",
       "configuration": "Release"
     }
   ]
