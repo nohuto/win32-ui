@@ -10,6 +10,8 @@
 #include "win32ui/window_metrics.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <span>
 
 namespace win32ui
@@ -35,105 +37,159 @@ HICON LoadIconImage(HMODULE module, PCWSTR name, int pixels)
     return static_cast<HICON>(LoadImageW(module, name, IMAGE_ICON, pixels, pixels, module ? LR_DEFAULTCOLOR : LR_LOADFROMFILE));
 }
 
-// shell resource lookup can silently redirect to satellite files, ntdll resource walks trust every offset in the file
-DWORD LoadModuleIcon(PCWSTR filename, int selector, int pixels, UniqueIcon* icon)
+// device errors behind a mapped view surface as in-page faults at the read
+int ViewFault(const EXCEPTION_RECORD* record, const BYTE* view, ULONGLONG length)
 {
-    static const auto nt_header = ImportProc<LONG(NTAPI*)(ULONG, void*, ULONGLONG, PIMAGE_NT_HEADERS*)>(L"ntdll.dll", "RtlImageNtHeaderEx");
-    static const auto directory_data = ImportProc<void*(NTAPI*)(void*, BOOLEAN, USHORT, ULONG*)>(L"ntdll.dll", "RtlImageDirectoryEntryToData");
-    static const auto rva_to_va = ImportProc<BYTE*(NTAPI*)(PIMAGE_NT_HEADERS, void*, ULONG, PIMAGE_SECTION_HEADER*)>(L"ntdll.dll", "RtlImageRvaToVa");
-    IconFile file;
-    if (const DWORD error = file.Open(filename))
-    {
-        return error;
-    }
+    const ULONG_PTR offset = record->ExceptionInformation[1] - reinterpret_cast<ULONG_PTR>(view);
+    const bool inside = record->ExceptionCode == EXCEPTION_IN_PAGE_ERROR && record->NumberParameters >= 2 && offset < length;
+    return inside ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+}
+
+// shell resource lookup can silently redirect to satellite files, ntdll resource walks trust every offset in the file
+DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, UniqueIcon* icon)
+{
     auto* base = static_cast<BYTE*>(file.view.get());
     const auto length = static_cast<ULONGLONG>(file.size.QuadPart);
-    const auto inside = [&](const void* data, ULONGLONG size) {
-        const auto offset = reinterpret_cast<ULONG_PTR>(data) - reinterpret_cast<ULONG_PTR>(base);
-        return data && offset <= length && size <= length - offset;
-    };
-    PIMAGE_NT_HEADERS headers = nullptr;
-    if (!nt_header || !directory_data || !rva_to_va || nt_header(0, base, length, &headers) < 0)
-    {
-        return ERROR_INVALID_DATA;
-    }
-    // nt header check stops at the file header, directory lookup reads the optional header
-    if (!inside(headers, sizeof(IMAGE_NT_HEADERS64)) || !inside(IMAGE_FIRST_SECTION(headers), headers->FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER)))
-    {
-        return ERROR_INVALID_DATA;
-    }
-    ULONG size = 0;
-    const auto* root = static_cast<const BYTE*>(directory_data(base, FALSE, IMAGE_DIRECTORY_ENTRY_RESOURCE, &size));
-    if (!root)
-    {
-        return ERROR_RESOURCE_NAME_NOT_FOUND;
-    }
-    if (!inside(root, size))
-    {
-        return ERROR_INVALID_DATA;
-    }
-    using Entries = std::span<const IMAGE_RESOURCE_DIRECTORY_ENTRY>;
-    const auto entries = [&](ULONG offset) -> Entries {
-        if (offset > size || size - offset < sizeof(IMAGE_RESOURCE_DIRECTORY))
+    const auto read = [&](ULONGLONG offset, void* data, size_t bytes) {
+        if (offset > length || bytes > length - offset)
         {
-            return {};
+            return false;
         }
-        const auto* directory = reinterpret_cast<const IMAGE_RESOURCE_DIRECTORY*>(root + offset);
-        const ULONG count = directory->NumberOfNamedEntries + directory->NumberOfIdEntries;
-        const bool fits = count <= (size - offset - sizeof(*directory)) / sizeof(IMAGE_RESOURCE_DIRECTORY_ENTRY);
-        return {reinterpret_cast<const IMAGE_RESOURCE_DIRECTORY_ENTRY*>(directory + 1), fits ? count : 0};
+        std::memcpy(data, base + offset, bytes);
+        return true;
     };
-    const auto find = [](Entries list, ULONG_PTR id) -> const IMAGE_RESOURCE_DIRECTORY_ENTRY* {
-        const auto found = std::ranges::find_if(list, [id](const IMAGE_RESOURCE_DIRECTORY_ENTRY& entry) { return !entry.NameIsString && entry.Id == id; });
-        return found == list.end() ? nullptr : &*found;
-    };
-    const auto below = [&](const IMAGE_RESOURCE_DIRECTORY_ENTRY* entry) {
-        return entry && entry->DataIsDirectory ? entries(entry->OffsetToDirectory) : Entries{};
-    };
-    const auto data = [&](const IMAGE_RESOURCE_DIRECTORY_ENTRY* entry, ULONG* bytes) -> BYTE* {
-        if (!entry || entry->DataIsDirectory || entry->OffsetToData > size || size - entry->OffsetToData < sizeof(IMAGE_RESOURCE_DATA_ENTRY))
+    __try
+    {
+        IMAGE_DOS_HEADER dos{};
+        if (!read(0, &dos, sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE)
         {
+            return ERROR_INVALID_DATA;
+        }
+        const ULONGLONG start = static_cast<DWORD>(dos.e_lfanew);
+        constexpr size_t kPrefix = offsetof(IMAGE_NT_HEADERS32, OptionalHeader);
+        IMAGE_NT_HEADERS32 pe32{};
+        IMAGE_NT_HEADERS64 pe64{};
+        if (!read(start, &pe32, kPrefix) || pe32.Signature != IMAGE_NT_SIGNATURE)
+        {
+            return ERROR_INVALID_DATA;
+        }
+        const size_t optional = pe32.FileHeader.SizeOfOptionalHeader;
+        if (!read(start, &pe32, std::min(kPrefix + optional, sizeof(pe32))) || !read(start, &pe64, std::min(kPrefix + optional, sizeof(pe64))))
+        {
+            return ERROR_INVALID_DATA;
+        }
+        const bool wide = pe64.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+        const size_t table = wide ? offsetof(IMAGE_OPTIONAL_HEADER64, DataDirectory) : offsetof(IMAGE_OPTIONAL_HEADER32, DataDirectory);
+        const DWORD count = wide ? pe64.OptionalHeader.NumberOfRvaAndSizes : pe32.OptionalHeader.NumberOfRvaAndSizes;
+        const auto resources = (wide ? pe64.OptionalHeader.DataDirectory : pe32.OptionalHeader.DataDirectory)[IMAGE_DIRECTORY_ENTRY_RESOURCE];
+        if ((!wide && pe32.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC) || optional < table || (count > IMAGE_DIRECTORY_ENTRY_RESOURCE && optional < table + (IMAGE_DIRECTORY_ENTRY_RESOURCE + 1) * sizeof(IMAGE_DATA_DIRECTORY)))
+        {
+            return ERROR_INVALID_DATA;
+        }
+        if (count <= IMAGE_DIRECTORY_ENTRY_RESOURCE || !resources.VirtualAddress)
+        {
+            return ERROR_RESOURCE_NAME_NOT_FOUND;
+        }
+        const ULONGLONG sections = start + kPrefix + optional;
+        // dword alignment for typed directory reads and the decoder buffer contract
+        const auto span = [&](DWORD rva, DWORD bytes) -> BYTE* {
+            for (WORD index = 0; index < pe32.FileHeader.NumberOfSections; ++index)
+            {
+                IMAGE_SECTION_HEADER section{};
+                if (!read(sections + index * sizeof(section), &section, sizeof(section)))
+                {
+                    return nullptr;
+                }
+                const DWORD offset = rva - section.VirtualAddress;
+                if (rva >= section.VirtualAddress && offset < section.SizeOfRawData)
+                {
+                    const ULONGLONG position = ULONGLONG{section.PointerToRawData} + offset;
+                    const bool fits = bytes <= section.SizeOfRawData - offset && position <= length && bytes <= length - position && position % sizeof(DWORD) == 0;
+                    return fits ? base + position : nullptr;
+                }
+            }
             return nullptr;
+        };
+        const DWORD size = resources.Size;
+        const BYTE* root = span(resources.VirtualAddress, size);
+        if (!root || size < sizeof(IMAGE_RESOURCE_DIRECTORY))
+        {
+            return ERROR_INVALID_DATA;
         }
-        const auto* item = reinterpret_cast<const IMAGE_RESOURCE_DATA_ENTRY*>(root + entry->OffsetToData);
-        auto* result = rva_to_va(headers, base, item->OffsetToData, nullptr);
-        *bytes = item->Size;
-        return item->Size && inside(result, item->Size) ? result : nullptr;
-    };
-    const auto types = entries(0);
-    const auto groups = below(find(types, reinterpret_cast<ULONG_PTR>(RT_GROUP_ICON)));
-    const IMAGE_RESOURCE_DIRECTORY_ENTRY* group = nullptr;
-    if (selector < 0)
-    {
-        group = find(groups, static_cast<ULONG_PTR>(-selector));
-    }
-    else if (static_cast<size_t>(selector) < groups.size())
-    {
-        group = &groups[selector];
-    }
-    const auto languages = below(group);
-    if (languages.empty())
-    {
-        return ERROR_RESOURCE_NAME_NOT_FOUND;
-    }
-    const auto* preferred = find(languages, GetThreadUILanguage());
-    const auto* language = preferred ? preferred : &languages.front();
-    ULONG bytes = 0;
-    // lookup takes no size, the directory has a six byte header and fourteen bytes per image
-    auto* directory = data(language, &bytes);
-    const auto* header = reinterpret_cast<const WORD*>(directory);
-    if (!directory || bytes < 6 || header[0] || header[1] != 1 || !header[2] || header[2] > (bytes - 6) / 14)
-    {
-        return ERROR_INVALID_DATA;
-    }
-    const int id = LookupIconIdFromDirectoryEx(directory, TRUE, pixels, pixels, LR_DEFAULTCOLOR);
-    const auto images = below(find(below(find(types, reinterpret_cast<ULONG_PTR>(RT_ICON))), id));
-    const auto* image = find(images, language->Id);
-    if (auto* bits = data(image ? image : find(images, LANG_NEUTRAL), &bytes))
-    {
+        bool malformed = false;
+        using Entries = std::span<const IMAGE_RESOURCE_DIRECTORY_ENTRY>;
+        const auto entries = [&](ULONG offset) -> Entries {
+            if (offset % sizeof(DWORD) || offset > size || size - offset < sizeof(IMAGE_RESOURCE_DIRECTORY))
+            {
+                malformed = true;
+                return {};
+            }
+            const auto* directory = reinterpret_cast<const IMAGE_RESOURCE_DIRECTORY*>(root + offset);
+            const ULONG count = directory->NumberOfNamedEntries + directory->NumberOfIdEntries;
+            const bool fits = count <= (size - offset - sizeof(*directory)) / sizeof(IMAGE_RESOURCE_DIRECTORY_ENTRY);
+            malformed |= !fits;
+            return {reinterpret_cast<const IMAGE_RESOURCE_DIRECTORY_ENTRY*>(directory + 1), fits ? count : 0};
+        };
+        const auto find = [](Entries list, ULONG_PTR id) -> const IMAGE_RESOURCE_DIRECTORY_ENTRY* {
+            const auto found = std::ranges::find_if(list, [id](const IMAGE_RESOURCE_DIRECTORY_ENTRY& entry) { return !entry.NameIsString && entry.Id == id; });
+            return found == list.end() ? nullptr : &*found;
+        };
+        const auto below = [&](const IMAGE_RESOURCE_DIRECTORY_ENTRY* entry) {
+            malformed |= entry && !entry->DataIsDirectory;
+            return entry && entry->DataIsDirectory ? entries(entry->OffsetToDirectory) : Entries{};
+        };
+        const auto data = [&](const IMAGE_RESOURCE_DIRECTORY_ENTRY* entry, ULONG* bytes) -> BYTE* {
+            if (!entry || entry->DataIsDirectory || entry->OffsetToData % sizeof(DWORD) || entry->OffsetToData > size || size - entry->OffsetToData < sizeof(IMAGE_RESOURCE_DATA_ENTRY))
+            {
+                return nullptr;
+            }
+            const auto* item = reinterpret_cast<const IMAGE_RESOURCE_DATA_ENTRY*>(root + entry->OffsetToData);
+            *bytes = item->Size;
+            return item->Size ? span(item->OffsetToData, item->Size) : nullptr;
+        };
+        const auto types = entries(0);
+        const auto groups = below(find(types, reinterpret_cast<ULONG_PTR>(RT_GROUP_ICON)));
+        const IMAGE_RESOURCE_DIRECTORY_ENTRY* group = nullptr;
+        if (selector < 0)
+        {
+            group = find(groups, static_cast<ULONG_PTR>(-selector));
+        }
+        else if (static_cast<size_t>(selector) < groups.size())
+        {
+            group = &groups[selector];
+        }
+        const auto languages = below(group);
+        if (languages.empty())
+        {
+            // callers try a companion file on 1814, a damaged directory must not look like a missing group
+            return malformed ? ERROR_INVALID_DATA : ERROR_RESOURCE_NAME_NOT_FOUND;
+        }
+        const auto* preferred = find(languages, GetThreadUILanguage());
+        const auto* language = preferred ? preferred : &languages.front();
+        ULONG bytes = 0;
+        // lookup takes no size, the directory has a six byte header and fourteen bytes per image
+        auto* directory = data(language, &bytes);
+        const auto* header = reinterpret_cast<const WORD*>(directory);
+        if (!directory || bytes < 6 || header[0] || header[1] != 1 || !header[2] || header[2] > (bytes - 6) / 14)
+        {
+            return ERROR_INVALID_DATA;
+        }
+        const int id = LookupIconIdFromDirectoryEx(directory, TRUE, pixels, pixels, LR_DEFAULTCOLOR);
+        const auto images = below(find(below(find(types, reinterpret_cast<ULONG_PTR>(RT_ICON))), id));
+        const auto* image = find(images, language->Id);
+        auto* bits = data(image ? image : find(images, LANG_NEUTRAL), &bytes);
+        if (!id || !bits)
+        {
+            return ERROR_INVALID_DATA;
+        }
+        SetLastError(ERROR_SUCCESS);
         icon->reset(CreateIconFromResourceEx(bits, bytes, TRUE, 0x30000, pixels, pixels, LR_DEFAULTCOLOR));
+        return *icon ? ERROR_SUCCESS : GetLastError();
     }
-    return *icon ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+    __except (ViewFault(GetExceptionInformation()->ExceptionRecord, base, length))
+    {
+        return ERROR_SWAPERROR;
+    }
 }
 
 bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
@@ -228,7 +284,12 @@ UniqueIcon LoadIconLocation(PCWSTR path, int selector, int pixels)
     DWORD error = ERROR_RESOURCE_NAME_NOT_FOUND;
     if (!HasFileExtension(path, L".ico"))
     {
-        error = LoadModuleIcon(path, selector, pixels, &icon);
+        IconFile file;
+        error = file.Open(path);
+        if (!error)
+        {
+            error = LoadModuleIcon(file, selector, pixels, &icon);
+        }
     }
     else if (selector == 0)
     {
