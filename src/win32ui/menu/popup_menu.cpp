@@ -19,11 +19,22 @@ std::wstring Label(const wchar_t* text, const wchar_t* shortcut)
     return shortcut && *shortcut ? std::wstring(text) + L'\t' + shortcut : std::wstring(text);
 }
 
+bool ReadMenuItem(HMENU menu, int position, MENUITEMINFOW* item)
+{
+    item->cbSize = sizeof(*item);
+    item->fMask = MIIM_FTYPE | MIIM_SUBMENU | MIIM_ID;
+    return GetMenuItemInfoW(menu, static_cast<UINT>(position), TRUE, item) != FALSE;
+}
+
+bool IsCommand(const MENUITEMINFOW& item)
+{
+    return !item.hSubMenu && !(item.fType & MFT_SEPARATOR);
+}
+
 bool IsMenuSeparator(HMENU menu, int position)
 {
-    MENUITEMINFOW item = {sizeof(item)};
-    item.fMask = MIIM_FTYPE | MIIM_SUBMENU;
-    return GetMenuItemInfoW(menu, static_cast<UINT>(position), TRUE, &item) && (item.fType & MFT_SEPARATOR) && !item.hSubMenu;
+    MENUITEMINFOW item = {};
+    return ReadMenuItem(menu, position, &item) && (item.fType & MFT_SEPARATOR) && !item.hSubMenu;
 }
 
 }
@@ -34,11 +45,8 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
     const int count = GetMenuItemCount(popup);
     for (int index = 0; index < count; ++index)
     {
-        // command lookup could stop at a duplicate in an earlier submenu
-        const UINT position = static_cast<UINT>(index);
-        MENUITEMINFOW item = {sizeof(item)};
-        item.fMask = MIIM_FTYPE | MIIM_SUBMENU | MIIM_ID;
-        if (!GetMenuItemInfoW(popup, position, TRUE, &item) || (item.fType & MFT_SEPARATOR))
+        MENUITEMINFOW item = {};
+        if (!ReadMenuItem(popup, index, &item) || (item.fType & MFT_SEPARATOR))
         {
             continue;
         }
@@ -52,8 +60,10 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
         {
             enabled = hooks.enabled(hooks.context, command);
         }
+        const UINT position = static_cast<UINT>(index);
         if (hooks.enabled)
         {
+            // command lookup could stop at a duplicate in an earlier submenu
             EnableMenuItem(popup, position, MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED));
         }
         any_enabled = any_enabled || enabled;
@@ -98,14 +108,19 @@ void RemoveMenuCommands(HMENU menu, std::span<const int> commands)
 {
     for (int position = GetMenuItemCount(menu) - 1; position >= 0; --position)
     {
-        HMENU sub = GetSubMenu(menu, position);
+        MENUITEMINFOW item = {};
+        if (!ReadMenuItem(menu, position, &item))
+        {
+            continue;
+        }
+        HMENU sub = item.hSubMenu;
         const int sub_count = sub ? GetMenuItemCount(sub) : 0;
         if (sub)
         {
             RemoveMenuCommands(sub, commands);
         }
         const bool emptied = sub && sub_count > 0 && GetMenuItemCount(sub) == 0;
-        const bool listed = !sub && std::ranges::find(commands, static_cast<int>(GetMenuItemID(menu, position))) != commands.end();
+        const bool listed = IsCommand(item) && std::ranges::find(commands, static_cast<int>(item.wID)) != commands.end();
         if (emptied || listed)
         {
             DeleteMenu(menu, static_cast<UINT>(position), MF_BYPOSITION);
@@ -127,9 +142,10 @@ int SubMenuWithCommand(HMENU menu, UINT command)
     {
         HMENU sub = GetSubMenu(menu, position);
         const int sub_count = sub ? GetMenuItemCount(sub) : 0;
-        for (int item = 0; item < sub_count; ++item)
+        for (int index = 0; index < sub_count; ++index)
         {
-            if (!GetSubMenu(sub, item) && GetMenuItemID(sub, item) == command)
+            MENUITEMINFOW item = {};
+            if (ReadMenuItem(sub, index, &item) && IsCommand(item) && item.wID == command)
             {
                 return position;
             }
@@ -194,8 +210,8 @@ void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span
     int lowest = -1;
     for (int position = GetMenuItemCount(popup) - 1; position >= 0; --position)
     {
-        const UINT id = GetMenuItemID(popup, position);
-        if (id != static_cast<UINT>(-1) && id >= first && id <= last)
+        MENUITEMINFOW item = {};
+        if (ReadMenuItem(popup, position, &item) && IsCommand(item) && item.wID >= first && item.wID <= last)
         {
             DeleteMenu(popup, static_cast<UINT>(position), MF_BYPOSITION);
             lowest = position;
@@ -212,9 +228,10 @@ void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span
         return;
     }
     int position = GetMenuItemCount(popup);
-    for (int index = 0; before != 0 && index < GetMenuItemCount(popup); ++index)
+    for (int index = 0; before != 0 && index < position; ++index)
     {
-        if (GetMenuItemID(popup, index) == before)
+        MENUITEMINFOW item = {};
+        if (ReadMenuItem(popup, index, &item) && IsCommand(item) && item.wID == before)
         {
             position = index > 0 && IsMenuSeparator(popup, index - 1) ? index - 1 : index;
             break;

@@ -91,6 +91,7 @@ bool CheckRowMenu(void*, HWND list, int row, POINT screen)
     {
         return false;
     }
+    const ULONGLONG attachment = ListAttachmentId(list);
     row = row >= 0 ? row : ListView_GetNextItem(list, -1, LVNI_SELECTED);
     constexpr int kMenuCheck = 1;
     HMENU menu = CreatePopupMenu();
@@ -112,7 +113,7 @@ bool CheckRowMenu(void*, HWND list, int row, POINT screen)
     }
     AppendListRowCommands(menu, list);
     const int chosen = TrackContextMenu(menu, screen, dialog);
-    if (GetParent(list) != dialog)
+    if (GetParent(list) != dialog || ListAttachmentId(list) != attachment)
     {
         return true;
     }
@@ -369,12 +370,19 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             if (list != state->lists.end() && header->code == LVN_ITEMCHANGED && state->ready && HasChecks(*state, index) && ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK) &&
                 change->iItem >= 0)
             {
-                const bool checked = ListView_GetCheckState(*list, change->iItem) != FALSE;
-                if (!state->spec->on_check(state->spec->context, dialog, static_cast<size_t>(change->lParam), checked))
+                const HWND view = *list;
+                const ULONGLONG attachment = ListAttachmentId(view);
+                const UINT row_id = ListView_MapIndexToID(view, change->iItem);
+                const bool checked = ListView_GetCheckState(view, change->iItem) != FALSE;
+                if (!state->spec->on_check(state->spec->context, dialog, static_cast<size_t>(change->lParam), checked) && attachment && ListAttachmentId(view) == attachment)
                 {
-                    state->ready = false;
-                    ListView_SetCheckState(*list, change->iItem, !checked);
-                    state->ready = true;
+                    const int row = static_cast<int>(ListView_MapIDToIndex(view, row_id));
+                    if (row >= 0)
+                    {
+                        state->ready = false;
+                        ListView_SetCheckState(view, row, !checked);
+                        state->ready = true;
+                    }
                 }
             }
             return FALSE;

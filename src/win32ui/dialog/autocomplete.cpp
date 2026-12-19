@@ -302,7 +302,6 @@ class SuggestSource final : public IEnumString, public IACList
   private:
     ~SuggestSource() = default;
 
-    // the switch applies in the middle of an enumeration too
     HRESULT Begin()
     {
         return current_ && autocomplete_enabled.load(std::memory_order_relaxed) ? S_OK : Refresh();
@@ -337,7 +336,7 @@ class SuggestSource final : public IEnumString, public IACList
         const DWORD error = answered ? ERROR_SUCCESS : GetLastError();
         TakePending(call->id);
         const std::lock_guard lock(Pending().lock);
-        // even after a timeout, use a result published before this lock
+        // a published provider status takes precedence over the send status
         const HRESULT hr = call->hr.value_or(error == ERROR_TIMEOUT ? S_OK : HRESULT_FROM_WIN32(error));
         if (!call->hr || FAILED(hr))
         {

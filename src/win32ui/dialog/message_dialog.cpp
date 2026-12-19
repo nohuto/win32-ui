@@ -15,6 +15,7 @@
 #include "win32ui/system/shell_open.h"
 #include "win32ui/system/strings.h"
 #include "win32ui/text/text.h"
+#include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
 #include "win32ui/window_metrics_internal.h"
 
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace win32ui
 {
@@ -220,7 +222,6 @@ class MessageDialog final : public DialogWindow
         return Px(metrics::kDialogContentMargin) + (spec_.icon ? Px(kIconSize) + Px(metrics::kBlockGap) : 0);
     }
 
-    // extra lines beyond the display limit cannot increase the opening height
     int DetailLines(int width) const
     {
         constexpr size_t kMeasuredCap = 16384;
@@ -322,6 +323,23 @@ class AboutDialog final : public DialogWindow
     HWND ok_ = nullptr;
 };
 
+thread_local HWND* t_message_box = nullptr;
+
+LRESULT CALLBACK MessageBoxHook(int code, WPARAM wparam, LPARAM lparam)
+{
+    const HWND window = reinterpret_cast<HWND>(wparam);
+    if (t_message_box && code == HCBT_CREATEWND && !*t_message_box && ClassIs(window, L"#32770"))
+    {
+        *t_message_box = window;
+    }
+    else if (t_message_box && code == HCBT_DESTROYWND && *t_message_box == window)
+    {
+        *t_message_box = nullptr;
+        t_message_box = nullptr;
+    }
+    return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
 }
 
 INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
@@ -346,22 +364,24 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
             icon = MB_ICONINFORMATION;
         }
         HWND box_owner = ModalOwner(owner);
-        // a native modal popup of a disabled owner is not a library dialog
         if (box_owner && !IsWindowEnabled(box_owner))
         {
             box_owner = GetLastActivePopup(box_owner);
         }
+        HWND box = nullptr;
         const ModalScope modal(
             [](void* context) {
-                const HWND box = context ? GetWindow(static_cast<HWND>(context), GW_ENABLEDPOPUP) : nullptr;
-                if (box && GetWindow(box, GW_OWNER) == context)
+                if (const HWND window = *static_cast<HWND*>(context))
                 {
-                    PostMessageW(box, WM_COMMAND, IDCANCEL, 0);
+                    PostMessageW(window, WM_COMMAND, IDCANCEL, 0);
                 }
             },
-            box_owner
+            &box
         );
+        const UniqueNative<HHOOK, UnhookWindowsHookEx> hook(SetWindowsHookExW(WH_CBT, MessageBoxHook, nullptr, GetCurrentThreadId()));
+        HWND* previous = std::exchange(t_message_box, &box);
         MessageBoxW(box_owner, text.c_str(), spec.title.c_str(), MB_OK | icon);
+        t_message_box = previous;
     }
     // a question that cant be shown must not count as yes or no
     return result == -1 ? IDCANCEL : result;

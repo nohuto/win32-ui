@@ -77,7 +77,7 @@ void MenuBar::ApplyTheme()
         return;
     }
     const bool contrast = ThemeHighContrast();
-    // the menu borrows its brush until a replacement succeeds
+    // keep the borrowed brush alive until replacement or menu destruction
     UniqueBrush background(contrast ? nullptr : CreateSolidBrush(CurrentThemeColors().background));
     MENUINFO info = {sizeof(info)};
     info.fMask = MIM_BACKGROUND;

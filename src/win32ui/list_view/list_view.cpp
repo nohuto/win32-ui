@@ -66,6 +66,7 @@ constexpr int kTipCellInset = 16;
 
 struct ListState
 {
+    ULONGLONG attachment_id = 0;
     const ListViewHooks* hooks = nullptr;
     int pins = 1;
     bool dialog_keys = false;
@@ -656,7 +657,10 @@ void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)
     }
     AppendListRowCommands(menu, list);
     const int chosen = TrackContextMenu(menu, screen, list);
-    RunListRowCommand(list, static_cast<UINT>(chosen));
+    if (StateOf(list) == state)
+    {
+        RunListRowCommand(list, static_cast<UINT>(chosen));
+    }
 }
 
 void LoadGridIcon(HWND list, ListState* state)
@@ -736,7 +740,6 @@ void ApplyGridLines(bool shown)
     }
     for (HWND list : lists)
     {
-        // subclass data of a list on another thread isnt readable here
         if (GetWindowThreadProcessId(list, nullptr) == GetCurrentThreadId())
         {
             RefreshGridLines(list, StateOf(list));
@@ -1133,7 +1136,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             if (g_grid_allowed)
             {
                 const bool allowed = g_grid_allowed(g_grid_changed_context, list);
-                if (!IsWindow(list))
+                if (!IsWindow(list) || StateOf(list) != state)
                 {
                     return 0;
                 }
@@ -1378,7 +1381,9 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
             SetLastError(ERROR_GEN_FAILURE);
             return false;
         }
+        static thread_local ULONGLONG next_id = 0;
         state = created.release();
+        state->attachment_id = ++next_id;
         {
             const std::lock_guard<std::mutex> lock(g_lists_lock);
             g_lists.push_back(list);
@@ -1421,6 +1426,12 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
     return IsWindow(list) != FALSE;
 }
 
+}
+
+ULONGLONG ListAttachmentId(HWND list)
+{
+    const ListState* state = StateOf(list);
+    return state ? state->attachment_id : 0;
 }
 
 int ColumnSubItem(HWND list, int position)
@@ -1651,7 +1662,7 @@ void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span
         item.iSubItem = static_cast<int>(index);
         if (static_cast<int>(index) < existing)
         {
-            // format changes clear the sort arrow, restore it from app sort state
+            // format changes can clear the header sort arrow
             HDITEMW sort = {};
             sort.mask = HDI_FORMAT;
             const int before = position(static_cast<int>(index));
@@ -1805,7 +1816,6 @@ std::wstring SelectedRowsText(HWND list)
             return std::move(*request.text);
         }
     }
-    // the state of another thread can be freed between messages
     const int count = local ? ColumnCount(list) : Header_GetItemCount(ListView_GetHeader(list));
     std::vector<int> order(static_cast<size_t>(std::max(count, 0)));
     if (count <= 0 || !ListView_GetColumnOrderArray(list, count, order.data()))
