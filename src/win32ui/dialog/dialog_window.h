@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_resizer.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/window_metrics.h"
@@ -15,6 +14,8 @@
 
 namespace win32ui
 {
+
+struct DialogTheme;
 
 bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const DialogTheme* theme, int icon);
 

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "win32ui/dialog/file_dialog.h"
+#include <windows.h>
 
 #include <shobjidl.h>
 
@@ -12,6 +12,8 @@
 
 namespace win32ui
 {
+
+struct FileDialogSpec;
 
 enum class FileDialogKind
 {

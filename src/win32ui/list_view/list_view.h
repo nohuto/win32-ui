@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/list_view/sort.h"
 
 #include <windows.h>
@@ -16,6 +15,8 @@
 
 namespace win32ui
 {
+
+struct DialogTheme;
 
 struct ListViewHooks
 {

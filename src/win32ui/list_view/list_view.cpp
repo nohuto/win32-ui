@@ -3,6 +3,7 @@
 
 #include "win32ui/list_view/list_view.h"
 
+#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/dialog/tooltip.h"
@@ -27,7 +28,7 @@
 #include <algorithm>
 #include <atomic>
 #include <climits>
-#include <iterator>
+#include <cwchar>
 #include <memory>
 #include <mutex>
 #include <optional>

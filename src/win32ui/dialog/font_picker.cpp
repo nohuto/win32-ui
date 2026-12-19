@@ -9,6 +9,7 @@
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/theme/theme_internal.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"

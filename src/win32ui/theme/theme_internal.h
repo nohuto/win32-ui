@@ -3,10 +3,12 @@
 
 #pragma once
 
-#include "win32ui/theme/theme.h"
+#include <windows.h>
 
 namespace win32ui
 {
+
+enum class TextRole;
 
 TextRole GetTextRole(HWND label);
 void SetThemeClass(HWND window, const wchar_t* dark_class = L"DarkMode_Explorer", const wchar_t* light_class = L"Explorer");

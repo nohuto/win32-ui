@@ -3,8 +3,7 @@
 
 #include "win32ui/theme/theme.h"
 
-#include "win32ui/dialog/dialog_layout_internal.h"
-#include "win32ui/dialog/dialog_window.h"
+#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_window_internal.h"
 #include "win32ui/dialog/edit.h"
 #include "win32ui/gdi/buffered_paint.h"
@@ -16,12 +15,14 @@
 #include "win32ui/status_bar/status_bar.h"
 #include "win32ui/tab_strip/tab_strip.h"
 #include "win32ui/text/text_internal.h"
+#include "win32ui/theme/palette.h"
 #include "win32ui/theme/palette_internal.h"
 #include "win32ui/theme/theme_internal.h"
 #include "win32ui/toolbar/toolbar.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
 #include <vssym32.h>

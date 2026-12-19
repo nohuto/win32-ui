@@ -3,16 +3,15 @@
 
 #pragma once
 
-#include "win32ui/theme/theme_presets.h"
-
 #include <windows.h>
 
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace win32ui
 {
+
+struct ThemePreset;
 
 struct PresetEditorHooks
 {

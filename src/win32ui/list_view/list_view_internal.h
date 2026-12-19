@@ -3,16 +3,14 @@
 
 #pragma once
 
-#include "win32ui/list_view/list_view.h"
-
 #include <windows.h>
-
-#include <commctrl.h>
 
 #include <string>
 
 namespace win32ui
 {
+
+struct ListViewHooks;
 
 bool AttachDialogListView(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 0);
 ULONGLONG ListAttachmentId(HWND list);

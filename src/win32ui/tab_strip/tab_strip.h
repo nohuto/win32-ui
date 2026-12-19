@@ -3,14 +3,12 @@
 
 #pragma once
 
-#include "win32ui/dialog/dialog_layout.h"
-
 #include <windows.h>
-
-#include <commctrl.h>
 
 namespace win32ui
 {
+
+struct DialogTheme;
 
 struct TabStripHooks
 {

@@ -3,6 +3,7 @@
 
 #include "win32ui/dialog/dialog_window.h"
 
+#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
 #include "win32ui/handle_owner.h"

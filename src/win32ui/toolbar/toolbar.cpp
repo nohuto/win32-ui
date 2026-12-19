@@ -4,6 +4,7 @@
 #include "win32ui/toolbar/toolbar.h"
 
 #include "win32ui/accessible_name.h"
+#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/gdi/icon_loader.h"
@@ -11,6 +12,8 @@
 #include "win32ui/theme/palette.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
+
+#include <commctrl.h>
 
 #include <algorithm>
 #include <memory>

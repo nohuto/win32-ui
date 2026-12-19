@@ -3,11 +3,7 @@
 
 #pragma once
 
-#include "win32ui/dialog/dialog_layout.h"
-
 #include <windows.h>
-
-#include <commctrl.h>
 
 #include <string>
 #include <string_view>
@@ -15,6 +11,8 @@
 
 namespace win32ui
 {
+
+struct DialogTheme;
 
 struct StatusPart
 {

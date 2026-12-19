@@ -4,7 +4,7 @@
 #pragma once
 
 #include "win32ui/text/text.h"
-#include "win32ui/theme/theme_presets.h"
+#include "win32ui/theme/palette.h"
 
 #include <string>
 #include <string_view>
@@ -12,6 +12,8 @@
 
 namespace win32ui
 {
+
+struct ThemePreset;
 
 struct ColorField
 {

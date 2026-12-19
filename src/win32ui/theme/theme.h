@@ -3,18 +3,16 @@
 
 #pragma once
 
-#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/list_view/list_view.h"
-#include "win32ui/theme/palette.h"
 
 #include <windows.h>
-
-#include <commctrl.h>
 
 #include <vector>
 
 namespace win32ui
 {
+
+struct DialogTheme;
 
 enum class TextRole
 {

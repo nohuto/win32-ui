@@ -4,6 +4,7 @@
 #include "win32ui/tab_strip/tab_strip.h"
 
 #include "win32ui/accessible_name.h"
+#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts.h"
