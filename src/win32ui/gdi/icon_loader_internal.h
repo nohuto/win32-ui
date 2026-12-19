@@ -3,11 +3,22 @@
 
 #pragma once
 
+#include "win32ui/handle_owner.h"
+
 #include <windows.h>
 
 namespace win32ui
 {
 
 HICON LoadSystemIcon(PCWSTR id, int size, UINT dpi);
+
+struct IconFile
+{
+    UniqueFile file;
+    UniqueNative<void*, UnmapViewOfFile> view;
+    LARGE_INTEGER size{};
+
+    DWORD Open(PCWSTR path);
+};
 
 }
