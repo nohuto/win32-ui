@@ -69,16 +69,6 @@ bool SetEnabled(HWND window, bool enabled) noexcept
     return true;
 }
 
-bool SetVisible(HWND window, bool visible) noexcept
-{
-    if (!window || ((GetWindowLongPtrW(window, GWL_STYLE) & WS_VISIBLE) != 0) == visible)
-    {
-        return false;
-    }
-    ShowWindow(window, visible ? SW_SHOWNA : SW_HIDE);
-    return true;
-}
-
 void BringToFront(HWND window) noexcept
 {
     if (IsIconic(window))

@@ -66,6 +66,18 @@ DWORD WriteAll(size_t count, Write write)
 
 }
 
+DWORD WriteConsoleText(HANDLE console, std::wstring_view text)
+{
+    return WriteAll(text.size(), [&](size_t offset, DWORD count, DWORD* written) {
+        // surrogate pair split over two writes shows as two replacement characters
+        if (offset + count < text.size() && count > 1 && IS_HIGH_SURROGATE(text[offset + count - 1]))
+        {
+            --count;
+        }
+        return WriteConsoleW(console, text.data() + offset, count, written, nullptr);
+    });
+}
+
 DWORD WriteConsoleText(ConsoleStream stream, std::wstring_view text)
 {
     HANDLE handle = StreamHandle(stream);
@@ -83,14 +95,7 @@ DWORD WriteConsoleText(ConsoleStream stream, std::wstring_view text)
     DWORD mode = 0;
     if (GetConsoleMode(handle, &mode))
     {
-        return WriteAll(text.size(), [&](size_t offset, DWORD count, DWORD* written) {
-            // surrogate pair split over two writes shows as two replacement characters
-            if (offset + count < text.size() && count > 1 && IS_HIGH_SURROGATE(text[offset + count - 1]))
-            {
-                --count;
-            }
-            return WriteConsoleW(handle, text.data() + offset, count, written, nullptr);
-        });
+        return WriteConsoleText(handle, text);
     }
     const UINT code_page = GetConsoleOutputCP();
     const std::string narrow = WideToMultiByte(text, code_page ? code_page : CP_OEMCP);
