@@ -35,6 +35,7 @@ struct SplitterState
     bool columns = false;
     bool resizes_after = false;
     bool dragging = false;
+    bool resizing = false;
     int start = 0;
     int start_size = 0;
     int size = 0;
@@ -87,6 +88,16 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
         return DefWindowProcW(splitter, message, wparam, lparam);
     }
     const StatePin pin(state);
+    if (message == WM_SETFOCUS || message == WM_KILLFOCUS)
+    {
+        InvalidateRect(splitter, nullptr, FALSE);
+    }
+    if (state->dragging && (message == WM_KILLFOCUS || (message == WM_KEYDOWN && wparam == VK_ESCAPE)))
+    {
+        state->size = state->start_size;
+        ReleaseCapture();
+        return 0;
+    }
     switch (message)
     {
     case WM_ERASEBKGND:
@@ -116,46 +127,43 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
         }
         return 0;
     case WM_MOUSEMOVE:
-        if (state->dragging)
-        {
-            if (const int size = SizeAt(state, Along(splitter, state, lparam)); size != state->size)
-            {
-                state->size = size;
-                state->hooks->resize(state->hooks->context, splitter, size, false);
-            }
-        }
-        return 0;
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
-        if (state->dragging)
+        if (!state->dragging)
         {
-            const bool released = message == WM_LBUTTONUP;
-            const int size = released ? SizeAt(state, Along(splitter, state, lparam)) : state->size;
-            state->dragging = false;
-            if (released)
-            {
-                ReleaseCapture();
-            }
-            if (state->hooks)
-            {
-                state->hooks->resize(state->hooks->context, splitter, size, true);
-            }
+            return 0;
         }
-        return 0;
-    case WM_SETFOCUS:
-    case WM_KILLFOCUS:
-        InvalidateRect(splitter, nullptr, FALSE);
-        break;
-    case WM_GETDLGCODE:
-        return DLGC_WANTARROWS;
-    case WM_KEYDOWN:
+        if (message == WM_MOUSEMOVE)
         {
-            if (wparam == VK_ESCAPE && state->dragging)
+            const int size = SizeAt(state, Along(splitter, state, lparam));
+            if (size == state->size || state->resizing)
             {
-                state->size = state->start_size;
-                ReleaseCapture();
                 return 0;
             }
+            state->size = size;
+            state->resizing = true;
+            state->hooks->resize(state->hooks->context, splitter, size, false);
+            state->resizing = false;
+        }
+        else
+        {
+            state->dragging = false;
+            if (message == WM_LBUTTONUP)
+            {
+                state->size = SizeAt(state, Along(splitter, state, lparam));
+                ReleaseCapture();
+            }
+        }
+        // destroying the bar in a live resize moves focus before the hooks are cleared
+        if (!state->dragging && !state->resizing && state->hooks)
+        {
+            state->hooks->resize(state->hooks->context, splitter, state->size, true);
+        }
+        return 0;
+    case WM_GETDLGCODE:
+        return DLGC_WANTARROWS | (state->dragging && wparam == VK_ESCAPE ? DLGC_WANTMESSAGE : 0);
+    case WM_KEYDOWN:
+        {
             const bool back = state->columns ? wparam == VK_LEFT : wparam == VK_UP;
             const bool forward = state->columns ? wparam == VK_RIGHT : wparam == VK_DOWN;
             if ((back || forward) && !state->dragging && state->hooks && state->hooks->size && state->hooks->resize)

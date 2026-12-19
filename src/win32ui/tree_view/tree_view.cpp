@@ -66,6 +66,11 @@ HTREEITEM Next(HWND tree, WNDPROC native, UINT code, HTREEITEM item)
     return reinterpret_cast<HTREEITEM>(Call(tree, native, TVM_GETNEXTITEM, code, reinterpret_cast<LPARAM>(item)));
 }
 
+bool Expanded(HWND tree, WNDPROC native, HTREEITEM item)
+{
+    return (Call(tree, native, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(item), TVIS_EXPANDED) & TVIS_EXPANDED) != 0;
+}
+
 HTREEITEM FirstChild(HWND tree, WNDPROC native, HTREEITEM parent)
 {
     return Next(tree, native, parent ? TVGN_CHILD : TVGN_ROOT, parent);
@@ -210,16 +215,6 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     const StatePin pin(state);
     switch (message)
     {
-    case WM_LBUTTONDOWN:
-    case WM_LBUTTONDBLCLK:
-        state->descend = nullptr;
-        break;
-    case TVM_EXPAND:
-        if ((wparam & TVE_COLLAPSE) && reinterpret_cast<HTREEITEM>(lparam) == state->descend)
-        {
-            state->descend = nullptr;
-        }
-        break;
     case WM_KEYDOWN:
         state->skip_char = wparam == VK_ADD || wparam == VK_SUBTRACT || wparam == VK_MULTIPLY;
         // moving starts new typed text, only Right on a collapsed item descends
@@ -227,8 +222,10 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
         {
             state->typed.text.clear();
             const HTREEITEM selected = wparam == VK_RIGHT ? Next(tree, state->native, TVGN_CARET, nullptr) : nullptr;
-            const bool collapsed = selected && !(Call(tree, state->native, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(selected), TVIS_EXPANDED) & TVIS_EXPANDED);
-            state->descend = collapsed ? selected : nullptr;
+            if (selected && !Expanded(tree, state->native, selected))
+            {
+                state->descend = selected;
+            }
         }
         else if (wparam == VK_MULTIPLY && state->hooks && state->hooks->expand_all)
         {
@@ -242,6 +239,24 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
         else if (wparam == VK_SPACE && state->typed.Alive() && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0)
         {
             return 0;
+        }
+        [[fallthrough]];
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case TVM_SELECTITEM:
+    case TVM_SETITEMA:
+    case TVM_SETITEMW:
+    case TVM_DELETEITEM:
+    case TVM_EXPAND:
+        if (const HTREEITEM item = state->descend)
+        {
+            const bool expanded = Expanded(tree, state->native, item);
+            const LRESULT result = DefSubclassProc(tree, message, wparam, lparam);
+            if (state->descend == item && (Next(tree, state->native, TVGN_CARET, nullptr) != item || (expanded && !Expanded(tree, state->native, item))))
+            {
+                state->descend = nullptr;
+            }
+            return result;
         }
         break;
     case WM_CHAR:

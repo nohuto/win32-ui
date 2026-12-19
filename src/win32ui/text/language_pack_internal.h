@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <windows.h>
+
 #include <functional>
 #include <string>
 #include <string_view>
@@ -22,6 +24,6 @@ struct TextHash
 
 using LanguageCatalog = std::unordered_map<std::wstring, std::wstring, TextHash, std::equal_to<>>;
 
-void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog);
+DWORD ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog);
 
 }

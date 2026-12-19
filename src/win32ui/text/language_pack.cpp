@@ -77,7 +77,7 @@ std::optional<std::wstring> Directives(std::wstring_view text)
 
 }
 
-void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
+DWORD ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
 {
     std::wstring id;
     std::wstring str;
@@ -85,14 +85,19 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
     bool fuzzy = false;
     bool contextual = false;
     bool plural = false;
+    bool rejected = false;
     auto flush = [&] {
-        if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty() && str.find(L'\0') == std::wstring::npos)
+        if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty())
         {
             // packs can omit format flags even for printf strings
             const auto directives = Directives(id);
-            if (id.find(L'%') == std::wstring::npos || !directives || directives == Directives(str))
+            if (str.find(L'\0') == std::wstring::npos && (id.find(L'%') == std::wstring::npos || !directives || directives == Directives(str)))
             {
                 (*catalog)[id] = str;
+            }
+            else
+            {
+                rejected = true;
             }
         }
         id.clear();
@@ -139,6 +144,7 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
         }
     }
     flush();
+    return rejected && catalog->empty() ? ERROR_INVALID_DATA : ERROR_SUCCESS;
 }
 
 DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
@@ -178,11 +184,11 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
                 return error;
             }
             std::wstring content;
-            const DWORD read = ReadTextFile(JoinPath(folder, candidate + L".po").c_str(), &content, kMaxPackBytes);
-            if (read == ERROR_SUCCESS)
+            DWORD result = ReadTextFile(JoinPath(folder, candidate + L".po").c_str(), &content, kMaxPackBytes);
+            if (result == ERROR_SUCCESS)
             {
                 auto catalog = std::make_unique<LanguageCatalog>();
-                ParseLanguageCatalog(content, catalog.get());
+                result = ParseLanguageCatalog(content, catalog.get());
                 if (!catalog->empty())
                 {
                     const LanguageCatalog* expected = nullptr;
@@ -194,9 +200,9 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
                     return ERROR_SUCCESS;
                 }
             }
-            if (error == ERROR_FILE_NOT_FOUND && read != ERROR_SUCCESS && read != ERROR_PATH_NOT_FOUND)
+            if (error == ERROR_FILE_NOT_FOUND && result != ERROR_SUCCESS && result != ERROR_PATH_NOT_FOUND)
             {
-                error = read;
+                error = result;
             }
             const size_t dash = candidate.find_last_of(L'-');
             candidate.resize(dash == std::wstring::npos ? 0 : dash);

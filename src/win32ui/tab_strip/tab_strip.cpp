@@ -495,12 +495,13 @@ class TabAccessible final : public IAccessible
         ScreenToClient(strip_, &point);
         RECT client = {};
         GetClientRect(strip_, &client);
-        const std::vector<int> closes = PtInRect(&client, point) ? ClosableTabs(strip_, state) : std::vector<int>();
+        auto closes = PtInRect(&client, point) ? ClosableTabs(strip_, state) : std::vector<int>();
         for (size_t position = 0; position < closes.size(); ++position)
         {
             RECT close = {};
             if (CloseRect(strip_, state, closes[position], &close) && PtInRect(&close, point))
             {
+                state->accessible_closes = std::move(closes);
                 child->vt = VT_I4;
                 child->lVal = static_cast<long>(TabCtrl_GetItemCount(strip_) + position + 1);
                 return S_OK;
@@ -521,7 +522,7 @@ class TabAccessible final : public IAccessible
         {
             return standard_.get()->accDoDefaultAction(child);
         }
-        if (!EnabledUpTo(strip_, GetAncestor(strip_, GA_ROOT)))
+        if (!EnabledUpTo(strip_, GetAncestor(strip_, GA_ROOT)) || state->accessible_closes != ClosableTabs(strip_, state))
         {
             return E_FAIL;
         }
