@@ -206,7 +206,7 @@ int FillList(HWND list, const TextTable& table)
     return width + SystemMetricForDpi(SM_CXVSCROLL, dpi) + 2 * SystemMetricForDpi(SM_CXEDGE, dpi);
 }
 
-void CreateLists(HWND dialog, State* state)
+bool CreateLists(HWND dialog, State* state)
 {
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
     const TEXTMETRICW text_metrics = FontMetrics(font, dialog);
@@ -225,7 +225,10 @@ void CreateLists(HWND dialog, State* state)
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
         }
         const bool checks = HasChecks(*state, state->lists.size());
-        SetupDialogList(list, &hooks, checks ? LVS_EX_CHECKBOXES : 0);
+        if (!SetupDialogList(list, &hooks, checks ? LVS_EX_CHECKBOXES : 0))
+        {
+            return false;
+        }
         SetWindowPos(list, nullptr, 0, 0, top.right - top.left, top.bottom - top.top, SWP_NOZORDER | SWP_NOACTIVATE);
         content_width = std::max(content_width, FillList(list, table));
         for (size_t row = 0; checks && row < state->spec->checked.size() && row < table.rows.size(); ++row)
@@ -279,6 +282,7 @@ void CreateLists(HWND dialog, State* state)
         Place(GetDlgItem(dialog, id), rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
     }
     SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left + extra_width, window.bottom - window.top + extra_height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    return true;
 }
 
 INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam)
@@ -311,7 +315,11 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
         state->bottom_offset_dip = Unscale(client.bottom - ControlRect(dialog, IDOK).top, state->layout_dpi);
         state->min_width_dip = Unscale(client.right, state->layout_dpi);
         state->min_height_dip = Unscale(client.bottom, state->layout_dpi);
-        CreateLists(dialog, state);
+        if (!CreateLists(dialog, state))
+        {
+            EndDialogWindow(dialog, -1);
+            return TRUE;
+        }
         Layout(dialog, state);
         state->ready = true;
         if (!state->lists.empty())

@@ -182,24 +182,30 @@ bool IsRedirect(DWORD status)
     return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
 }
 
-unsigned long long ContentLength(HINTERNET request)
+DWORD ContentLength(HINTERNET request, unsigned long long* length)
 {
     wchar_t text[24] = {};
     DWORD size = sizeof(text);
-    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, text, &size, WINHTTP_NO_HEADER_INDEX) || size == 0)
+    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, text, &size, WINHTTP_NO_HEADER_INDEX))
     {
-        return 0;
+        const DWORD error = GetLastError();
+        return error == ERROR_WINHTTP_HEADER_NOT_FOUND ? ERROR_SUCCESS : error;
+    }
+    if (size == 0)
+    {
+        return ERROR_INVALID_DATA;
     }
     unsigned long long value = 0;
     for (const wchar_t c : std::wstring_view(text, size / sizeof(wchar_t)))
     {
         if (c < L'0' || c > L'9')
         {
-            return 0;
+            return ERROR_INVALID_DATA;
         }
         value = value > (ULLONG_MAX - 9) / 10 ? ULLONG_MAX : value * 10 + static_cast<unsigned>(c - L'0');
     }
-    return value;
+    *length = value;
+    return ERROR_SUCCESS;
 }
 
 // tls 1.2 is off by default on windows 7 and 8.0, windows 7 has it with KB3140245, other systems keep their defaults
@@ -335,7 +341,11 @@ DWORD Download(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck a
         {
             return HttpStatusError(status);
         }
-        const auto length = ContentLength(request.handle);
+        unsigned long long length = 0;
+        if (const DWORD error = ContentLength(request.handle, &length))
+        {
+            return error;
+        }
         if (length > max_bytes)
         {
             return ERROR_FILE_TOO_LARGE;
@@ -350,6 +360,10 @@ DWORD Download(std::wstring_view url, const wchar_t* user_agent, HttpHostCheck a
             if (const DWORD error = run([&] { return WinHttpReadData(request.handle, request.piece, kPieceBytes, nullptr); }))
             {
                 return error;
+            }
+            if (!body && cancel.load())
+            {
+                return ERROR_CANCELLED;
             }
             if (request.bytes == 0)
             {

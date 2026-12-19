@@ -810,6 +810,7 @@ bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles, 
     static const ListViewHooks defaults = DialogListHooks();
     if (!list)
     {
+        SetLastError(ERROR_INVALID_WINDOW_HANDLE);
         return false;
     }
     // state images follow the theme of the list when check boxes are enabled

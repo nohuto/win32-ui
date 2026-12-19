@@ -1044,6 +1044,8 @@ void HookParent(HWND list, const ListState* state)
     }
 }
 
+void Detach(HWND list, ListState* state);
+
 LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
 {
     auto* state = reinterpret_cast<ListState*>(data);
@@ -1126,7 +1128,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     switch (message)
     {
     case WM_COMMAND:
-        if (state->grid_button && reinterpret_cast<HWND>(lparam) == state->grid_button && LOWORD(wparam) == kGridCommand)
+        if (IsListGridCommand(list, wparam, lparam))
         {
             if (g_grid_allowed)
             {
@@ -1319,24 +1321,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             return deleted;
         }
     case WM_NCDESTROY:
-        // sibling button and top level tooltip would otherwise outlive the list
-        if (state->grid_button && IsWindow(state->grid_button))
-        {
-            DestroyWindow(state->grid_button);
-        }
-        state->grid_images.reset();
-        if (state->tip && IsWindow(state->tip))
-        {
-            DestroyWindow(state->tip);
-        }
-        {
-            const std::lock_guard<std::mutex> lock(g_lists_lock);
-            std::erase(g_lists, list);
-        }
-        std::erase_if(t_attached, [&](const AttachedList& entry) { return entry.list == list; });
-        RemoveWindowSubclass(list, ListProc, kListSubclassId);
-        state->hooks = nullptr;
-        --state->pins;
+        Detach(list, state);
         break;
     default:
         break;
@@ -1344,10 +1329,33 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     return DefSubclassProc(list, message, wparam, lparam);
 }
 
+void Detach(HWND list, ListState* state)
+{
+    // sibling button and top level tooltip would otherwise outlive the list
+    if (state->grid_button && IsWindow(state->grid_button))
+    {
+        DestroyWindow(state->grid_button);
+    }
+    state->grid_images.reset();
+    if (state->tip && IsWindow(state->tip))
+    {
+        DestroyWindow(state->tip);
+    }
+    {
+        const std::lock_guard<std::mutex> lock(g_lists_lock);
+        std::erase(g_lists, list);
+    }
+    std::erase_if(t_attached, [&](const AttachedList& entry) { return entry.list == list; });
+    RemoveWindowSubclass(list, ListProc, kListSubclassId);
+    state->hooks = nullptr;
+    --state->pins;
+}
+
 bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dialog_keys)
 {
     if (!list)
     {
+        SetLastError(ERROR_INVALID_WINDOW_HANDLE);
         return false;
     }
     const DWORD mask = LVS_EX_INFOTIP | LVS_EX_LABELTIP | LVS_EX_GRIDLINES | LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_BORDERSELECT | LVS_EX_TRACKSELECT |
@@ -1360,12 +1368,14 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
         AttachThemedBorder(list);
     }
     ListState* state = StateOf(list);
-    if (!state)
+    const bool first = !state;
+    if (first)
     {
         auto created = std::make_unique<ListState>();
         created->dpi = WindowDpi(list);
         if (!SetWindowSubclass(list, ListProc, kListSubclassId, reinterpret_cast<DWORD_PTR>(created.get())))
         {
+            SetLastError(ERROR_GEN_FAILURE);
             return false;
         }
         state = created.release();
@@ -1392,7 +1402,13 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
         t_headers.push_back({header, reinterpret_cast<WNDPROC>(GetWindowLongPtrW(header, GWLP_WNDPROC)), state});
         if (!SetWindowLongPtrW(header, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(HeaderProc)))
         {
+            const DWORD error = GetLastError();
             t_headers.pop_back();
+            if (first && StateOf(list) == state)
+            {
+                Detach(list, state);
+            }
+            SetLastError(error);
             return false;
         }
     }
@@ -1458,6 +1474,12 @@ void RefreshListView(HWND list)
         SendMessageW(state->tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidth, WindowDpi(list)));
     }
     InvalidateRect(list, nullptr, TRUE);
+}
+
+bool IsListGridCommand(HWND list, WPARAM wparam, LPARAM lparam)
+{
+    const ListState* state = StateOf(list);
+    return state && state->grid_button && reinterpret_cast<HWND>(lparam) == state->grid_button && LOWORD(wparam) == kGridCommand;
 }
 
 void ShowListGridButton(HWND list)

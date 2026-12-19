@@ -219,7 +219,7 @@ class ProcDialog final : public DialogWindow
 
     bool OnMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) override
     {
-        // closing a modeless dialog deletes this object with the window
+        // closing an owned modeless dialog deletes this object with the window
         HWND dialog = hwnd();
         SetWindowLongPtrW(dialog, DWLP_MSGRESULT, 0);
         const INT_PTR handled = proc_(dialog, message, wparam, lparam);
@@ -378,7 +378,7 @@ void ReapplyThemeToDialogs()
             continue;
         }
         ApplyRegisteredTheme(dialog);
-        // grid buttons and tooltips can live outside the control tree
+        // each list refreshes its sibling toolbar and top level tooltip
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
             RefreshLibraryControl(child, 0);
@@ -482,6 +482,10 @@ bool DialogWindow::CreateTemplateWindow(HWND root_owner, const wchar_t* template
     g_creating = this;
     const HWND created = CreateDialogIndirectParamW(g_class_instance, reinterpret_cast<const DLGTEMPLATE*>(dialog.data()), root_owner, [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
     g_creating = nullptr;
+    if (modeless_ && done_ && result_ == -1)
+    {
+        SetLastError(error_);
+    }
     return created && hwnd_;
 }
 
@@ -523,6 +527,10 @@ void DialogWindow::InitTemplate()
     );
     const bool resizable = (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME) != 0;
     OnCreate();
+    if (done_ && result_ == -1)
+    {
+        return;
+    }
     created_ = true;
     if (!resizable && (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME))
     {

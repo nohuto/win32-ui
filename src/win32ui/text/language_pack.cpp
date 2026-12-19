@@ -149,7 +149,6 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
     }
     std::wstring languages(code);
     languages.push_back(L'\0');
-    // an empty code selects the user languages
     if (code.empty())
     {
         ULONG count = 0;

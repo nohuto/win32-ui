@@ -47,7 +47,7 @@ bool Usable(HWND window, HWND pane)
 
 bool IsTextInput(HWND window) noexcept
 {
-    // the prefix test covers every RichEdit version, a longer name is cut and matches no exact name
+    // truncation preserves the richedit prefix and cannot match the shorter exact names
     wchar_t name[32] = {};
     if (!window || !GetClassNameW(window, name, static_cast<int>(std::size(name))))
     {

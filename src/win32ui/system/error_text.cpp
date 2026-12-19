@@ -4,6 +4,7 @@
 #include "win32ui/system/error_text.h"
 
 #include "win32ui/handle_owner.h"
+#include "win32ui/system/strings.h"
 #include "win32ui/text/text.h"
 
 #include <winhttp.h>
@@ -39,7 +40,13 @@ std::wstring FormatWin32Error(DWORD code)
         return {};
     }
     std::wstring text = code >= WINHTTP_ERROR_BASE && code <= WINHTTP_ERROR_LAST ? FormatModuleError(code, L"winhttp.dll") : Format(FORMAT_MESSAGE_FROM_SYSTEM, nullptr, code);
-    return text.empty() ? Text(L"Unknown error.") : text;
+    if (text.empty())
+    {
+        text = Text(L"Unknown error.");
+        text += L'\n';
+        text += FormatHex(code, 8);
+    }
+    return text;
 }
 
 std::wstring FormatModuleError(DWORD code, const wchar_t* module)

@@ -88,9 +88,17 @@ class PresetEditor final : public DialogWindow
             auto* editor = static_cast<PresetEditor*>(DialogWindow::FromWindow(GetParent(list)));
             return editor && editor->ShowMenu(list, screen);
         });
-        AttachDialogListView(preset_list_, &list_hooks);
+        if (!AttachDialogListView(preset_list_, &list_hooks))
+        {
+            End(-1);
+            return;
+        }
         SetListColumns(preset_list_, {{L"", 120, 120}});
-        AttachDialogListView(color_list_, &list_hooks);
+        if (!AttachDialogListView(color_list_, &list_hooks))
+        {
+            End(-1);
+            return;
+        }
         SetListColumns(color_list_, {{Text(L"Color"), 150, 150}, {Text(L"Hex"), 90, 90}});
         ShowListGridButton(color_list_);
         std::vector<std::wstring> names;

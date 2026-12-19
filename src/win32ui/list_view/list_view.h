@@ -42,6 +42,7 @@ bool AttachListView(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 
 void RefreshListView(HWND list);
 
 void ShowListGridButton(HWND list);
+bool IsListGridCommand(HWND list, WPARAM wparam, LPARAM lparam);
 // call before grid buttons are shown
 void SetListGridIcons(int dark_icon, int light_icon);
 void SetListGridChanged(void (*changed)(void* context, bool shown), void* context, bool (*allow)(void* context, HWND list) = nullptr);

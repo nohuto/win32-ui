@@ -147,33 +147,30 @@ DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint
 DWORD ReadExactly(HANDLE file, size_t size, std::vector<unsigned char>* bytes, const std::atomic_bool* cancel)
 {
     bytes->resize(size);
-    size_t offset = 0;
-    for (;;)
+    if (cancel && cancel->load())
     {
+        bytes->clear();
+        return ERROR_CANCELLED;
+    }
+    for (size_t offset = 0; offset < size;)
+    {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(size - offset, kChunkBytes));
+        DWORD read = 0;
+        const BOOL ok = ReadFile(file, bytes->data() + offset, chunk, &read, nullptr);
         if (cancel && cancel->load())
         {
             bytes->clear();
             return ERROR_CANCELLED;
         }
-        if (offset == size)
+        if (!ok || read == 0)
         {
-            return ERROR_SUCCESS;
-        }
-        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes->size() - offset, kChunkBytes));
-        DWORD read = 0;
-        if (!ReadFile(file, bytes->data() + offset, chunk, &read, nullptr))
-        {
-            const DWORD error = GetLastError();
+            const DWORD error = ok ? ERROR_HANDLE_EOF : GetLastError();
             bytes->clear();
             return error;
         }
-        if (read == 0)
-        {
-            bytes->clear();
-            return ERROR_HANDLE_EOF;
-        }
         offset += read;
     }
+    return ERROR_SUCCESS;
 }
 
 std::wstring FileReadErrorText(DWORD error)
@@ -218,7 +215,7 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
             *text = std::move(*wide);
             found = bom ? TextEncoding::kUtf8Bom : TextEncoding::kUtf8;
         }
-        // a UTF-8 ACP would only hide the invalid bytes behind U+FFFD
+        // retrying utf8 would hide invalid bytes behind replacement characters
         else if (!bom && ansi_fallback && GetACP() != CP_UTF8)
         {
             *text = MultiByteToWide(view, CP_ACP);
@@ -232,6 +229,11 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
         {
             return ERROR_INVALID_DATA;
         }
+    }
+    if (cancel && cancel->load())
+    {
+        text->clear();
+        return ERROR_CANCELLED;
     }
     if (encoding)
     {

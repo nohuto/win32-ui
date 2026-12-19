@@ -142,7 +142,14 @@ class ChoiceEvents final : public IFileDialogEvents
         }
         HWND owner = nullptr;
         IUnknown_GetWindow(dialog, &owner);
-        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The selection couldn't be changed."), .details = FormatWin32Error(Win32FromHResult(hr)), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
+        const std::wstring detail = FormatWin32Error(Win32FromHResult(hr));
+        ShowMessage(owner, {
+                               .title = Text(L"Error"),
+                               .message = Text(L"The selection couldn't be changed."),
+                               .details = detail,
+                               .buttons = {{IDOK, Text(L"OK")}},
+                               .icon = IDI_ERROR,
+                           });
         return S_FALSE;
     }
     HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog*, IShellItem*) override
@@ -227,7 +234,12 @@ class ChoiceEvents final : public IFileDialogEvents
         const bool known = SUCCEEDED(customize.get()->GetSelectedControlItem(kChoiceCombo, &selected));
         for (const FileDialogChoice& choice : choices_)
         {
-            customize.get()->SetControlItemState(kChoiceCombo, choice.id, Hidden(choice, type) ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
+            const bool hidden = Hidden(choice, type);
+            const HRESULT hr = customize.get()->SetControlItemState(kChoiceCombo, choice.id, hidden ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
+            if (hidden && FAILED(hr))
+            {
+                return hr;
+            }
         }
         DWORD shown = selected;
         if (!ShownChoice(&shown, known, type) || (known && shown == selected))
@@ -264,6 +276,23 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     {
         return ERROR_INVALID_PARAMETER;
     }
+    UniqueCom<ChoiceEvents> events;
+    if (spec.choice && std::ranges::any_of(spec.choices, [](const FileDialogChoice& choice) { return choice.file_pattern != nullptr; }))
+    {
+        events.reset(new (std::nothrow) ChoiceEvents(spec.choices, spec.filters));
+        if (!events)
+        {
+            return ERROR_OUTOFMEMORY;
+        }
+        for (UINT type = 1; type <= spec.filters.size(); ++type)
+        {
+            DWORD selected = *spec.choice;
+            if (!events.get()->ShownChoice(&selected, true, type))
+            {
+                return ERROR_INVALID_PARAMETER;
+            }
+        }
+    }
     std::vector<COMDLG_FILTERSPEC> filters;
     for (const COMDLG_FILTERSPEC& filter : spec.filters)
     {
@@ -293,12 +322,10 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
             return Win32FromHResult(hr);
         }
     }
-    UniqueCom<ChoiceEvents> events;
     DWORD cookie = 0;
-    if (customize && std::ranges::any_of(spec.choices, [](const FileDialogChoice& choice) { return choice.file_pattern != nullptr; }))
+    if (events)
     {
-        events.reset(new (std::nothrow) ChoiceEvents(spec.choices, spec.filters));
-        hr = events ? dialog.get()->Advise(events.get(), &cookie) : E_OUTOFMEMORY;
+        hr = dialog.get()->Advise(events.get(), &cookie);
         if (FAILED(hr))
         {
             return Win32FromHResult(hr);
