@@ -7,7 +7,6 @@
 #include "win32ui/list_view/sort.h"
 
 #include <windows.h>
-
 #include <commctrl.h>
 
 #include <span>
@@ -52,7 +51,7 @@ LRESULT DrawListGrid(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result);
 // on the clock of the message being handled, call it while routing a retrieved key
 bool ListTypeSearchActive(HWND list);
 
-void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px = {});
+bool SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px = {});
 std::vector<ListColumn> ListColumns(HWND list);
 int FitListColumn(HWND list, int column);
 bool ListColumnRect(HWND list, int subitem, RECT* rect);

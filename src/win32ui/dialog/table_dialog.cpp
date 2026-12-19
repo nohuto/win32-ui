@@ -182,7 +182,7 @@ void Layout(HWND dialog, State* state)
     }
 }
 
-int FillList(HWND list, const TextTable& table)
+bool FillList(HWND list, const TextTable& table, int* content_width)
 {
     int width = 0;
     std::vector<ListColumn> columns;
@@ -191,7 +191,10 @@ int FillList(HWND list, const TextTable& table)
     {
         columns.push_back({title});
     }
-    SetListColumns(list, columns);
+    if (!SetListColumns(list, columns))
+    {
+        return false;
+    }
     SetListRows(list, table.rows);
     for (size_t column = 0; column < table.columns.size(); ++column)
     {
@@ -202,9 +205,13 @@ int FillList(HWND list, const TextTable& table)
     {
         column.default_width_dip = column.width_dip;
     }
-    SetListColumns(list, columns);
+    if (!SetListColumns(list, columns))
+    {
+        return false;
+    }
     const UINT dpi = DpiForWindow(list);
-    return width + SystemMetricForDpi(SM_CXVSCROLL, dpi) + 2 * SystemMetricForDpi(SM_CXEDGE, dpi);
+    *content_width = std::max(*content_width, width + SystemMetricForDpi(SM_CXVSCROLL, dpi) + 2 * SystemMetricForDpi(SM_CXEDGE, dpi));
+    return true;
 }
 
 bool CreateLists(HWND dialog, State* state)
@@ -231,7 +238,10 @@ bool CreateLists(HWND dialog, State* state)
             return false;
         }
         SetWindowPos(list, nullptr, 0, 0, top.right - top.left, top.bottom - top.top, SWP_NOZORDER | SWP_NOACTIVATE);
-        content_width = std::max(content_width, FillList(list, table));
+        if (!FillList(list, table, &content_width))
+        {
+            return false;
+        }
         for (size_t row = 0; checks && row < state->spec->checked.size() && row < table.rows.size(); ++row)
         {
             ListView_SetCheckState(list, static_cast<int>(row), state->spec->checked[row]);

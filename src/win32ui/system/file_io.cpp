@@ -196,15 +196,15 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
         return error;
     }
     std::string_view view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    TextEncoding found = TextEncoding::kUtf16;
+    std::optional<TextEncoding> found;
     if (view.starts_with("\xFF\xFE"))
     {
-        if (view.size() % sizeof(wchar_t) != 0)
+        if (view.size() % sizeof(wchar_t) == 0)
         {
-            return ERROR_INVALID_DATA;
+            text->resize((view.size() - 2) / sizeof(wchar_t));
+            std::memcpy(text->data(), view.data() + 2, view.size() - 2);
+            found = TextEncoding::kUtf16;
         }
-        text->resize((view.size() - 2) / sizeof(wchar_t));
-        std::memcpy(text->data(), view.data() + 2, view.size() - 2);
     }
     else
     {
@@ -215,19 +215,14 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
             *text = std::move(*wide);
             found = bom ? TextEncoding::kUtf8Bom : TextEncoding::kUtf8;
         }
-        // retrying utf8 would hide invalid bytes behind replacement characters
+        // a utf8 acp would retry with replacement characters
         else if (!bom && ansi_fallback && GetACP() != CP_UTF8)
         {
             *text = MultiByteToWide(view, CP_ACP);
-            if (text->empty())
+            if (!text->empty())
             {
-                return ERROR_INVALID_DATA;
+                found = TextEncoding::kAnsi;
             }
-            found = TextEncoding::kAnsi;
-        }
-        else
-        {
-            return ERROR_INVALID_DATA;
         }
     }
     if (cancel && cancel->load())
@@ -235,9 +230,13 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
         text->clear();
         return ERROR_CANCELLED;
     }
+    if (!found)
+    {
+        return ERROR_INVALID_DATA;
+    }
     if (encoding)
     {
-        *encoding = found;
+        *encoding = *found;
     }
     return ERROR_SUCCESS;
 }

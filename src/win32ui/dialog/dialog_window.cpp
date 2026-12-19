@@ -378,7 +378,7 @@ void ReapplyThemeToDialogs()
             continue;
         }
         ApplyRegisteredTheme(dialog);
-        // each list refreshes its sibling toolbar and top level tooltip
+        // direct child lists can have a toolbar or tooltip outside their subtree
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
             RefreshLibraryControl(child, 0);
@@ -694,9 +694,6 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
     if (owner_was_enabled)
     {
         EnableWindow(root_owner, TRUE);
-    }
-    if (root_owner)
-    {
         SetActiveWindow(root_owner);
     }
     if (IsWindow(hwnd_))

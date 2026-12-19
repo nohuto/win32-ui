@@ -116,7 +116,6 @@ HWND CyclePane(HWND window, std::span<const HWND> panes, bool forward) noexcept
         }
         if (Usable(window, panes[index]))
         {
-            // keyboard moves focus, panes show it
             SendMessageW(window, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS), 0);
             return panes[index];
         }

@@ -97,6 +97,19 @@ HRESULT AddChoices(IFileDialogCustomize* customize, const FileDialogSpec& spec)
     return SUCCEEDED(hr) ? customize->SetSelectedControlItem(kChoiceCombo, *spec.choice) : hr;
 }
 
+bool Hidden(const FileDialogChoice& choice, const COMDLG_FILTERSPEC& filter)
+{
+    if (!choice.file_pattern)
+    {
+        return false;
+    }
+    auto patterns = std::views::split(std::wstring_view(filter.pszSpec), L';');
+    return std::ranges::none_of(patterns, [&](const auto part) {
+        const std::wstring_view pattern(part.begin(), part.end());
+        return pattern == choice.file_pattern || pattern == L"*.*";
+    });
+}
+
 class ChoiceEvents final : public IFileDialogEvents
 {
   public:
@@ -142,11 +155,10 @@ class ChoiceEvents final : public IFileDialogEvents
         }
         HWND owner = nullptr;
         IUnknown_GetWindow(dialog, &owner);
-        const std::wstring detail = FormatWin32Error(Win32FromHResult(hr));
         ShowMessage(owner, {
                                .title = Text(L"Error"),
                                .message = Text(L"The selection couldn't be changed."),
-                               .details = detail,
+                               .details = FormatWin32Error(Win32FromHResult(hr)),
                                .buttons = {{IDOK, Text(L"OK")}},
                                .icon = IDI_ERROR,
                            });
@@ -179,7 +191,7 @@ class ChoiceEvents final : public IFileDialogEvents
         {
             return false;
         }
-        const auto shown = [&](const FileDialogChoice& choice) { return !Hidden(choice, type); };
+        const auto shown = [&](const FileDialogChoice& choice) { return !Hidden(choice, filters_[type - 1]); };
         auto at = known ? std::ranges::find(choices_, *selected, &FileDialogChoice::id) : choices_.end();
         if (at == choices_.end())
         {
@@ -234,7 +246,7 @@ class ChoiceEvents final : public IFileDialogEvents
         const bool known = SUCCEEDED(customize.get()->GetSelectedControlItem(kChoiceCombo, &selected));
         for (const FileDialogChoice& choice : choices_)
         {
-            const bool hidden = Hidden(choice, type);
+            const bool hidden = type > 0 && type <= filters_.size() && Hidden(choice, filters_[type - 1]);
             const HRESULT hr = customize.get()->SetControlItemState(kChoiceCombo, choice.id, hidden ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
             if (hidden && FAILED(hr))
             {
@@ -251,19 +263,6 @@ class ChoiceEvents final : public IFileDialogEvents
         return FAILED(hr) ? hr : S_FALSE;
     }
 
-    bool Hidden(const FileDialogChoice& choice, UINT type) const
-    {
-        if (!choice.file_pattern || type == 0 || type > filters_.size())
-        {
-            return false;
-        }
-        auto patterns = std::views::split(std::wstring_view(filters_[type - 1].pszSpec), L';');
-        return std::ranges::none_of(patterns, [&](const auto part) {
-            const std::wstring_view pattern(part.begin(), part.end());
-            return pattern == choice.file_pattern || pattern == L"*.*";
-        });
-    }
-
     LONG refs_ = 1;
     std::span<const FileDialogChoice> choices_;
     std::span<const COMDLG_FILTERSPEC> filters_;
@@ -277,20 +276,19 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
         return ERROR_INVALID_PARAMETER;
     }
     UniqueCom<ChoiceEvents> events;
-    if (spec.choice && std::ranges::any_of(spec.choices, [](const FileDialogChoice& choice) { return choice.file_pattern != nullptr; }))
+    if (spec.choice && !spec.filters.empty() && std::ranges::any_of(spec.choices, &FileDialogChoice::file_pattern))
     {
+        for (const COMDLG_FILTERSPEC& filter : spec.filters)
+        {
+            if (std::ranges::all_of(spec.choices, [&](const FileDialogChoice& choice) { return Hidden(choice, filter); }))
+            {
+                return ERROR_INVALID_PARAMETER;
+            }
+        }
         events.reset(new (std::nothrow) ChoiceEvents(spec.choices, spec.filters));
         if (!events)
         {
             return ERROR_OUTOFMEMORY;
-        }
-        for (UINT type = 1; type <= spec.filters.size(); ++type)
-        {
-            DWORD selected = *spec.choice;
-            if (!events.get()->ShownChoice(&selected, true, type))
-            {
-                return ERROR_INVALID_PARAMETER;
-            }
         }
     }
     std::vector<COMDLG_FILTERSPEC> filters;

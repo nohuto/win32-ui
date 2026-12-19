@@ -808,11 +808,6 @@ ListViewHooks DialogListHooks(bool (*row_menu)(void* context, HWND list, int row
 bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles, std::vector<ListColumn> columns)
 {
     static const ListViewHooks defaults = DialogListHooks();
-    if (!list)
-    {
-        SetLastError(ERROR_INVALID_WINDOW_HANDLE);
-        return false;
-    }
     // state images follow the theme of the list when check boxes are enabled
     ApplyThemeToWindow(list);
     if (!AttachDialogListView(list, hooks ? hooks : &defaults, extra_styles))
@@ -827,7 +822,10 @@ bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles, 
             column.width_dip = std::max(column.width_dip, Unscale(ListView_GetStringWidth(list, column.title.c_str()), dpi) + 16);
             column.default_width_dip = column.width_dip;
         }
-        SetListColumns(list, columns);
+        if (!SetListColumns(list, columns))
+        {
+            return false;
+        }
     }
     ShowListGridButton(list);
     return true;

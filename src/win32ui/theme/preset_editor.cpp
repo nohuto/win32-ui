@@ -93,13 +93,21 @@ class PresetEditor final : public DialogWindow
             End(-1);
             return;
         }
-        SetListColumns(preset_list_, {{L"", 120, 120}});
+        if (!SetListColumns(preset_list_, {{L"", 120, 120}}))
+        {
+            End(-1);
+            return;
+        }
         if (!AttachDialogListView(color_list_, &list_hooks))
         {
             End(-1);
             return;
         }
-        SetListColumns(color_list_, {{Text(L"Color"), 150, 150}, {Text(L"Hex"), 90, 90}});
+        if (!SetListColumns(color_list_, {{Text(L"Color"), 150, 150}, {Text(L"Hex"), 90, 90}}))
+        {
+            End(-1);
+            return;
+        }
         ShowListGridButton(color_list_);
         std::vector<std::wstring> names;
         names.reserve(templates_.size());

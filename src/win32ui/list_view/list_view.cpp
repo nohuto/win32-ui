@@ -1361,15 +1361,6 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
         SetLastError(ERROR_INVALID_WINDOW_HANDLE);
         return false;
     }
-    const DWORD mask = LVS_EX_INFOTIP | LVS_EX_LABELTIP | LVS_EX_GRIDLINES | LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_BORDERSELECT | LVS_EX_TRACKSELECT |
-                       LVS_EX_ONECLICKACTIVATE | LVS_EX_TWOCLICKACTIVATE | LVS_EX_UNDERLINEHOT;
-    // native label tips and grid lines would duplicate custom drawing
-    extra_styles &= ~static_cast<DWORD>(LVS_EX_LABELTIP | LVS_EX_INFOTIP | LVS_EX_GRIDLINES);
-    ListView_SetExtendedListViewStyleEx(list, mask | extra_styles, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | extra_styles);
-    if (hooks && hooks->frame)
-    {
-        AttachThemedBorder(list);
-    }
     ListState* state = StateOf(list);
     const bool first = !state;
     if (first)
@@ -1416,6 +1407,15 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
             SetLastError(error);
             return false;
         }
+    }
+    const DWORD mask = LVS_EX_INFOTIP | LVS_EX_LABELTIP | LVS_EX_GRIDLINES | LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_BORDERSELECT | LVS_EX_TRACKSELECT |
+                       LVS_EX_ONECLICKACTIVATE | LVS_EX_TWOCLICKACTIVATE | LVS_EX_UNDERLINEHOT;
+    // native label tips and grid lines would duplicate custom drawing
+    extra_styles &= ~static_cast<DWORD>(LVS_EX_LABELTIP | LVS_EX_INFOTIP | LVS_EX_GRIDLINES);
+    ListView_SetExtendedListViewStyleEx(list, mask | extra_styles, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | extra_styles);
+    if (hooks && hooks->frame)
+    {
+        AttachThemedBorder(list);
     }
     HideFocusRectangle(list);
     RememberWidths(list, state);
@@ -1632,11 +1632,12 @@ bool ListTypeSearchActive(HWND list)
     return state && state->typed.Alive();
 }
 
-void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px)
+bool SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px)
 {
     if (!list)
     {
-        return;
+        SetLastError(ERROR_INVALID_WINDOW_HANDLE);
+        return false;
     }
     ListState* state = StateOf(list);
     const StatePin pin(state);
@@ -1667,7 +1668,11 @@ void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span
             sort.mask = HDI_FORMAT;
             const int before = position(static_cast<int>(index));
             const int arrow = header && before >= 0 && Header_GetItem(header, before, &sort) ? sort.fmt & (HDF_SORTUP | HDF_SORTDOWN) : 0;
-            ListView_SetColumn(list, static_cast<int>(index), &item);
+            if (!ListView_SetColumn(list, static_cast<int>(index), &item))
+            {
+                SetLastError(ERROR_GEN_FAILURE);
+                return false;
+            }
             const int after = position(static_cast<int>(index));
             if (arrow && after >= 0 && Header_GetItem(header, after, &sort) && !(sort.fmt & arrow))
             {
@@ -1675,14 +1680,19 @@ void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span
                 Header_SetItem(header, after, &sort);
             }
         }
-        else
+        else if (ListView_InsertColumn(list, static_cast<int>(index), &item) == -1)
         {
-            ListView_InsertColumn(list, static_cast<int>(index), &item);
+            SetLastError(ERROR_GEN_FAILURE);
+            return false;
         }
     }
     for (int index = existing - 1; index >= static_cast<int>(columns.size()); --index)
     {
-        ListView_DeleteColumn(list, index);
+        if (!ListView_DeleteColumn(list, index))
+        {
+            SetLastError(ERROR_GEN_FAILURE);
+            return false;
+        }
     }
     if (state)
     {
@@ -1699,6 +1709,7 @@ void SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span
             state->shown_dip[index] = columns[index].width_dip > 0 ? columns[index].width_dip : columns[index].default_width_dip;
         }
     }
+    return true;
 }
 
 bool ListColumnRect(HWND list, int subitem, RECT* rect)
