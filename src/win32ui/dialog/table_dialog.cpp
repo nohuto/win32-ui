@@ -11,6 +11,7 @@
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/list_view/list_view.h"
 #include "win32ui/list_view/list_view_internal.h"
+#include "win32ui/list_view/sort.h"
 #include "win32ui/menu/popup_menu.h"
 #include "win32ui/text/text.h"
 #include "win32ui/theme/theme.h"
@@ -97,9 +98,12 @@ bool CheckRowMenu(void*, HWND list, int row, POINT screen)
     {
         return true;
     }
-    const bool checked = row >= 0 && ListView_GetCheckState(list, row);
+    UINT row_id = 0;
+    bool checked = false;
     if (row >= 0)
     {
+        row_id = ListView_MapIndexToID(list, row);
+        checked = ListView_GetCheckState(list, row) != FALSE;
         // row text is a label, not a mnemonic or a shortcut column
         std::wstring label = MenuName(ListCellText(list, row, 0));
         std::replace(label.begin(), label.end(), L'\t', L' ');
@@ -108,9 +112,17 @@ bool CheckRowMenu(void*, HWND list, int row, POINT screen)
     }
     AppendListRowCommands(menu, list);
     const int chosen = TrackContextMenu(menu, screen, dialog);
+    if (GetParent(list) != dialog)
+    {
+        return true;
+    }
     if (chosen == kMenuCheck)
     {
-        ListView_SetCheckState(list, row, !checked);
+        row = static_cast<int>(ListView_MapIDToIndex(list, row_id));
+        if (row >= 0)
+        {
+            ListView_SetCheckState(list, row, !checked);
+        }
     }
     else
     {

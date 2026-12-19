@@ -34,33 +34,33 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
     const int count = GetMenuItemCount(popup);
     for (int index = 0; index < count; ++index)
     {
-        const UINT id = GetMenuItemID(popup, index);
-        if (id == 0)
+        // command lookup could stop at a duplicate in an earlier submenu
+        const UINT position = static_cast<UINT>(index);
+        MENUITEMINFOW item = {sizeof(item)};
+        item.fMask = MIIM_FTYPE | MIIM_SUBMENU | MIIM_ID;
+        if (!GetMenuItemInfoW(popup, position, TRUE, &item) || (item.fType & MFT_SEPARATOR))
         {
             continue;
         }
-        // command lookup could stop at a duplicate in an earlier submenu
-        const UINT position = static_cast<UINT>(index);
-        const bool submenu = id == static_cast<UINT>(-1);
+        const int command = static_cast<int>(item.wID);
         bool enabled = true;
-        if (submenu)
+        if (item.hSubMenu)
         {
-            enabled = UpdateMenuPopup(GetSubMenu(popup, index), hooks);
+            enabled = UpdateMenuPopup(item.hSubMenu, hooks);
         }
         else if (hooks.enabled)
         {
-            enabled = hooks.enabled(hooks.context, static_cast<int>(id));
+            enabled = hooks.enabled(hooks.context, command);
         }
         if (hooks.enabled)
         {
             EnableMenuItem(popup, position, MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED));
         }
         any_enabled = any_enabled || enabled;
-        if (submenu)
+        if (item.hSubMenu)
         {
             continue;
         }
-        const int command = static_cast<int>(id);
         if (hooks.checked)
         {
             CheckMenuItem(popup, position, MF_BYPOSITION | (hooks.checked(hooks.context, command) ? MF_CHECKED : MF_UNCHECKED));
@@ -68,7 +68,6 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
         std::wstring text;
         if (hooks.text && hooks.text(hooks.context, command, &text))
         {
-            MENUITEMINFOW item = {sizeof(item)};
             item.fMask = MIIM_STRING;
             item.dwTypeData = text.data();
             SetMenuItemInfoW(popup, position, TRUE, &item);

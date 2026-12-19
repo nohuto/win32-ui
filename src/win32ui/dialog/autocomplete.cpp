@@ -34,7 +34,6 @@ namespace
 
 constexpr UINT_PTR kSubclassId = 1;
 constexpr wchar_t kPopupClass[] = L"Auto-Suggest Dropdown";
-// busy edit thread gives no suggestions instead of holding the autocomplete thread
 constexpr UINT kSuggestTimeoutMs = 2000;
 
 std::atomic<bool> autocomplete_enabled = true;
@@ -45,7 +44,6 @@ struct SuggestCall
 {
     LPARAM id = 0;
     std::shared_ptr<const AutoCompleteSuggest> suggest;
-    // an empty expansion requests the edit text without the suggested suffix
     std::wstring query;
     std::optional<std::wstring> last;
     // the sender can time out before the provider returns
@@ -98,7 +96,7 @@ void RunSuggestCall(HWND edit, SuggestCall& call)
             DWORD start = 0;
             DWORD end = 0;
             SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
-            // without the appended part, it is selected up to the end
+            // a selected tail may be an appended suggestion
             if (end > start && end == call.query.size())
             {
                 call.query.resize(start);
@@ -339,6 +337,7 @@ class SuggestSource final : public IEnumString, public IACList
         const DWORD error = answered ? ERROR_SUCCESS : GetLastError();
         TakePending(call->id);
         const std::lock_guard lock(Pending().lock);
+        // even after a timeout, use a result published before this lock
         const HRESULT hr = call->hr.value_or(error == ERROR_TIMEOUT ? S_OK : HRESULT_FROM_WIN32(error));
         if (!call->hr || FAILED(hr))
         {

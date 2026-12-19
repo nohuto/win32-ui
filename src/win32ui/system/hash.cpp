@@ -30,7 +30,7 @@ struct AlgorithmCloser
 DWORD Sha256(std::string_view bytes, Sha256Digest* digest)
 {
     UniqueNullable<BCRYPT_ALG_HANDLE, AlgorithmCloser> algorithm;
-    // Vista needs a hash object from the caller, it outlives the hash handle
+    // vista needs caller supplied storage that outlives the hash handle
     std::vector<UCHAR> object;
     UniqueNative<BCRYPT_HASH_HANDLE, BCryptDestroyHash> hash;
     NTSTATUS status = BCryptOpenAlgorithmProvider(algorithm.put(), BCRYPT_SHA256_ALGORITHM, nullptr, 0);
@@ -45,7 +45,7 @@ DWORD Sha256(std::string_view bytes, Sha256Digest* digest)
         object.resize(object_size);
         status = BCryptCreateHash(algorithm.get(), hash.put(), object.data(), object_size, nullptr, 0, 0);
     }
-    // ULONG pieces, the data may pass 4 GB
+    // the input can exceed the 32 bit byte count
     for (size_t done = 0; BCRYPT_SUCCESS(status) && done < bytes.size();)
     {
         const ULONG count = static_cast<ULONG>(std::min<size_t>(bytes.size() - done, 0x40000000));

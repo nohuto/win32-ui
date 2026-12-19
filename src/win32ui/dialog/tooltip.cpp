@@ -22,7 +22,7 @@ constexpr int kTipCursorGapDip = 18;
 // tip is a popup without the child DPI messages its control gets
 LRESULT CALLBACK ToolDpiProc(HWND control, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
 {
-    // WM_DPICHANGED_BEFOREPARENT, not in the targeted SDK
+    // the vista target hides wm_dpichanged_beforeparent
     if (message == 0x02E2)
     {
         SendMessageW(reinterpret_cast<HWND>(id), TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(control)));

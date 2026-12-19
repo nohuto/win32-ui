@@ -3,6 +3,7 @@
 
 #include "win32ui/tree_view/tree_view.h"
 
+#include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
 #include "win32ui/typed_text_internal.h"
 
@@ -26,6 +27,7 @@ constexpr size_t kMaxItemText = size_t{1} << 16;
 struct TreeState
 {
     const TreeViewHooks* hooks = nullptr;
+    int pins = 1;
     // class procedure, reads skip the subclass layers (about 0.7 us each per item)
     WNDPROC native = nullptr;
     TypedText typed;
@@ -33,7 +35,6 @@ struct TreeState
     HTREEITEM descend = nullptr;
     // character numpad + - * produce isnt search text
     bool skip_char = false;
-    std::vector<wchar_t> text;
 };
 
 LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data);
@@ -46,12 +47,6 @@ TreeState* StateOf(HWND tree)
         return nullptr;
     }
     return reinterpret_cast<TreeState*>(state);
-}
-
-// hooks run app code that can destroy the tree
-bool Alive(HWND tree, const TreeState* state)
-{
-    return StateOf(tree) == state;
 }
 
 // null for a tree of another thread, which must not run the class procedure here
@@ -116,9 +111,11 @@ HTREEITEM Search(HWND tree, TreeState* state, HTREEITEM parent, HTREEITEM start)
     HTREEITEM exact[2] = {};
     HTREEITEM prefix[2] = {};
     int side = start ? 1 : 0;
+    // own buffer, a text callback can start a nested search while the read holds this one
+    std::vector<wchar_t> buffer;
     const auto visit = [&](HTREEITEM item) {
         side = item == start ? 0 : side;
-        const std::wstring_view text = ReadText(tree, state->native, item, &state->text);
+        const std::wstring_view text = ReadText(tree, state->native, item, &buffer);
         if (!StartsWithInsensitive(text, state->typed.text))
         {
             return false;
@@ -141,10 +138,6 @@ HTREEITEM Search(HWND tree, TreeState* state, HTREEITEM parent, HTREEITEM start)
             continue;
         }
         const bool group = hooks->is_group(hooks->context, tree, item);
-        if (!Alive(tree, state))
-        {
-            return nullptr;
-        }
         for (HTREEITEM child = group ? FirstChild(tree, state->native, item) : nullptr; child; child = Next(tree, state->native, TVGN_NEXT, child))
         {
             if (visit(child))
@@ -168,10 +161,6 @@ HTREEITEM SearchChildren(HWND tree, TreeState* state, HTREEITEM item)
     if (state->hooks && state->hooks->load_children)
     {
         state->hooks->load_children(state->hooks->context, tree, item);
-        if (!Alive(tree, state))
-        {
-            return nullptr;
-        }
     }
     return Search(tree, state, item, nullptr);
 }
@@ -193,18 +182,23 @@ bool TypeToSelect(HWND tree, TreeState* state, wchar_t character)
     const HTREEITEM selected = Next(tree, state->native, TVGN_CARET, nullptr);
     const bool descend = selected && selected == state->descend;
     HTREEITEM target = descend ? SearchChildren(tree, state, selected) : nullptr;
-    if (!target && Alive(tree, state))
+    if (!target)
     {
         target = Search(tree, state, selected ? Next(tree, state->native, TVGN_PARENT, selected) : nullptr, selected);
     }
-    if (!target && !descend && selected && Alive(tree, state))
+    if (!target && !descend && selected)
     {
         target = SearchChildren(tree, state, selected);
     }
-    if (target && Alive(tree, state))
+    // search and selection run callbacks that can close the tree, a new tree can then take its handle value
+    if (!target || StateOf(tree) != state)
     {
-        state->descend = nullptr;
-        TreeView_SelectItem(tree, target);
+        return true;
+    }
+    state->descend = nullptr;
+    TreeView_SelectItem(tree, target);
+    if (StateOf(tree) == state)
+    {
         TreeView_EnsureVisible(tree, target);
     }
     return true;
@@ -213,6 +207,7 @@ bool TypeToSelect(HWND tree, TreeState* state, wchar_t character)
 LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
 {
     auto* state = reinterpret_cast<TreeState*>(data);
+    const StatePin pin(state);
     switch (message)
     {
     case WM_KEYDOWN:
@@ -247,7 +242,10 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
         break;
     case WM_NCDESTROY:
         RemoveWindowSubclass(tree, TreeProc, kTreeSubclassId);
-        delete state;
+        state->hooks = nullptr;
+        // reads of a pinned search answer 0, also when a new tree takes the handle value
+        state->native = DefWindowProcW;
+        --state->pins;
         break;
     default:
         break;

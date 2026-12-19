@@ -312,7 +312,7 @@ class CheckListDialog final : public DialogWindow
         return Px(metrics::kDialogContentMargin) + std::max(checks_width + scroll_width, buttons_width) + Px(metrics::kDialogButtonRightMargin);
     }
 
-    const CheckListSpec& spec_;
+    const CheckListSpec spec_;
     std::vector<size_t> checked_;
     std::vector<HWND> checks_;
     HWND select_all_ = nullptr;

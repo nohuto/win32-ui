@@ -142,7 +142,6 @@ struct SubclassedHeader
 // a direct window procedure avoids a property lookup per column on every paint
 thread_local std::vector<SubclassedHeader> t_headers;
 
-LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data);
 LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lparam);
 void HookParent(HWND list, const ListState* state);
 
@@ -155,12 +154,7 @@ SubclassedHeader* HeaderEntry(HWND header)
 ListState* StateOf(HWND list)
 {
     const auto entry = std::ranges::find(t_attached, list, &AttachedList::list);
-    if (entry != t_attached.end())
-    {
-        return entry->state;
-    }
-    DWORD_PTR data = 0;
-    return list && GetWindowThreadProcessId(list, nullptr) != GetCurrentThreadId() && GetWindowSubclass(list, ListProc, kListSubclassId, &data) ? reinterpret_cast<ListState*>(data) : nullptr;
+    return entry == t_attached.end() ? nullptr : entry->state;
 }
 
 // the caller pins the state for the lifetime of the batch
@@ -1137,7 +1131,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             if (g_grid_allowed)
             {
                 const bool allowed = g_grid_allowed(g_grid_changed_context, list);
-                if (StateOf(list) != state)
+                if (!IsWindow(list))
                 {
                     return 0;
                 }
@@ -1797,7 +1791,7 @@ std::wstring SelectedRowsText(HWND list)
         return {};
     }
     std::erase_if(order, [list](int column) { return ListView_GetColumnWidth(list, column) <= 0; });
-    ListState* state = local ? StateOf(list) : nullptr;
+    ListState* state = StateOf(list);
     const StatePin pin(state);
     if (state)
     {
@@ -1829,7 +1823,7 @@ std::wstring SelectedRowsText(HWND list)
 std::vector<int> SelectedListItems(HWND list)
 {
     std::vector<int> rows;
-    ListState* state = list && GetWindowThreadProcessId(list, nullptr) == GetCurrentThreadId() ? StateOf(list) : nullptr;
+    ListState* state = StateOf(list);
     const StatePin pin(state);
     const auto send = [&](UINT message, WPARAM wparam, LPARAM lparam) {
         return static_cast<int>(state ? state->model.Direct(list, message, wparam, lparam) : SendMessageW(list, message, wparam, lparam));

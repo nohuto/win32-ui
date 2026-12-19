@@ -220,7 +220,7 @@ class MessageDialog final : public DialogWindow
         return Px(metrics::kDialogContentMargin) + (spec_.icon ? Px(kIconSize) + Px(metrics::kBlockGap) : 0);
     }
 
-    // more line breaks cannot change the count, long lines reach the cap through wrapping
+    // extra lines beyond the display limit cannot increase the opening height
     int DetailLines(int width) const
     {
         constexpr size_t kMeasuredCap = 16384;
@@ -345,13 +345,22 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
         {
             icon = MB_ICONINFORMATION;
         }
-        const ModalScope modal;
         HWND box_owner = ModalOwner(owner);
         // a native modal popup of a disabled owner is not a library dialog
         if (box_owner && !IsWindowEnabled(box_owner))
         {
             box_owner = GetLastActivePopup(box_owner);
         }
+        const ModalScope modal(
+            [](void* context) {
+                const HWND box = context ? GetWindow(static_cast<HWND>(context), GW_ENABLEDPOPUP) : nullptr;
+                if (box && GetWindow(box, GW_OWNER) == context)
+                {
+                    PostMessageW(box, WM_COMMAND, IDCANCEL, 0);
+                }
+            },
+            box_owner
+        );
         MessageBoxW(box_owner, text.c_str(), spec.title.c_str(), MB_OK | icon);
     }
     // a question that cant be shown must not count as yes or no

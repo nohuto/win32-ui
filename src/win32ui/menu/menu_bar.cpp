@@ -77,7 +77,7 @@ void MenuBar::ApplyTheme()
         return;
     }
     const bool contrast = ThemeHighContrast();
-    // a failed menu update leaves the previous brush in use
+    // the menu borrows its brush until a replacement succeeds
     UniqueBrush background(contrast ? nullptr : CreateSolidBrush(CurrentThemeColors().background));
     MENUINFO info = {sizeof(info)};
     info.fMask = MIM_BACKGROUND;
