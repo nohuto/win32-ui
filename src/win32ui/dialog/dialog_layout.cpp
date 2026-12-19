@@ -210,7 +210,12 @@ HWND CreateTooltip(HWND owner)
 
 int TextHeight(HWND window, HFONT font, std::wstring_view text, int width, UINT format)
 {
-    if (!CanMeasureText(text.size()))
+    return TextHeight(window, font, text.data(), text.size(), width, format);
+}
+
+int TextHeight(HWND window, HFONT font, const wchar_t* text, size_t length, int width, UINT format)
+{
+    if (length > INT_MAX)
     {
         return 0;
     }
@@ -221,7 +226,7 @@ int TextHeight(HWND window, HFONT font, std::wstring_view text, int width, UINT 
     }
     HGDIOBJ old = SelectObject(dc, font);
     RECT rect = {0, 0, std::max(1, width), 0};
-    DrawTextW(dc, text.data(), static_cast<int>(text.size()), &rect, DT_CALCRECT | DT_NOPREFIX | format);
+    DrawTextW(dc, text, static_cast<int>(length), &rect, DT_CALCRECT | DT_NOPREFIX | format);
     SelectObject(dc, old);
     ReleaseDC(window, dc);
     return rect.bottom;

@@ -24,6 +24,7 @@
       "name": "asan",
       "hidden": true,
       "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Release",
         "CMAKE_CXX_FLAGS_INIT": "/fsanitize=address",
         "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase",
         "CMAKE_EXE_LINKER_FLAGS_INIT": "/DEBUG"
@@ -32,7 +33,7 @@
     {
       "name": "x64-asan",
       "displayName": "x64 AddressSanitizer",
-      "inherits": ["x64", "asan"]
+      "inherits": ["asan", "x64"]
     }
   ],
   "buildPresets": [

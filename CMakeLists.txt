@@ -162,6 +162,13 @@ target_compile_options(win32ui PRIVATE ${WIN32UI_COMPILE_OPTIONS} $<$<BOOL:${PRO
 target_link_libraries(win32ui PRIVATE comctl32 comdlg32 uxtheme dwmapi oleacc shell32 ole32 userenv wtsapi32 winhttp bcrypt crypt32 shlwapi ntdll)
 
 if (PROJECT_IS_TOP_LEVEL)
+    if (MSVC AND CMAKE_CXX_FLAGS MATCHES "/fsanitize=address")
+        cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH msvc_bin)
+        file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/run-asan.bat"
+            CONTENT "@echo off\nsetlocal\nset \"PATH=$<SHELL_PATH:${msvc_bin}>;%PATH%\"\n%*\n"
+            NEWLINE_STYLE CRLF
+        )
+    endif()
     file(GLOB stress_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/stress/*.cpp")
     foreach(source IN LISTS stress_sources)
         get_filename_component(name "${source}" NAME_WE)

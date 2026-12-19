@@ -5,7 +5,6 @@
 
 #include <windows.h>
 
-#include <climits>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -16,10 +15,7 @@ namespace win32ui
 HWND CreateTooltip(HWND owner);
 void FitDialogHeight(HWND dialog, int client_height);
 
-constexpr bool CanMeasureText(size_t length)
-{
-    return length <= INT_MAX;
-}
+int TextHeight(HWND window, HFONT font, const wchar_t* text, size_t length, int width, UINT format);
 
 void EraseDialogBackground(HWND dialog, HDC hdc, HBRUSH background);
 bool IsOnSizeGrip(HWND dialog, LPARAM screen_point);
