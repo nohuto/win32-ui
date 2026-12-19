@@ -20,6 +20,14 @@ bool IsComboClass(const wchar_t* name)
     return _wcsicmp(name, WC_COMBOBOXW) == 0 || _wcsicmp(name, WC_COMBOBOXEXW) == 0;
 }
 
+bool Usable(HWND window, HWND pane)
+{
+    RECT area = {};
+    return pane && IsWindowVisible(pane) && EnabledUpTo(pane, window) && GetClientRect(pane, &area) && !IsRectEmpty(&area);
+}
+
+}
+
 // disabled parent disables its children without changing their own state, top is checked too
 bool EnabledUpTo(HWND window, HWND top)
 {
@@ -35,14 +43,6 @@ bool EnabledUpTo(HWND window, HWND top)
         }
     }
     return true;
-}
-
-bool Usable(HWND window, HWND pane)
-{
-    RECT area = {};
-    return pane && IsWindowVisible(pane) && EnabledUpTo(pane, window) && GetClientRect(pane, &area) && !IsRectEmpty(&area);
-}
-
 }
 
 bool IsTextInput(HWND window) noexcept

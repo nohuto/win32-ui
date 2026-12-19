@@ -63,16 +63,36 @@ void AppendLine(std::wstring* text, const std::vector<std::wstring>& cells)
     text->append(L"\r\n");
 }
 
-std::wstring TablesText(const TablesSpec& spec)
+std::wstring TablesText(const State& state)
 {
+    const TablesSpec& spec = *state.spec;
     std::wstring text = std::wstring(spec.identifier) + L"\r\n";
-    for (const TextTable& table : spec.tables)
+    for (size_t index = 0; index < spec.tables.size(); ++index)
     {
+        const TextTable& table = spec.tables[index];
         text.append(L"\r\n").append(table.title).append(L"\r\n");
         AppendLine(&text, table.columns);
-        for (const auto& row : table.rows)
+        std::vector<bool> checked;
+        if (HasChecks(state, index))
         {
-            AppendLine(&text, row);
+            checked.resize(table.rows.size());
+            const HWND list = state.lists[index];
+            for (int item = 0, count = ListView_GetItemCount(list); item < count; ++item)
+            {
+                LPARAM row = 0;
+                if (ListViewItemData(list, item, &row) && static_cast<size_t>(row) < checked.size())
+                {
+                    checked[static_cast<size_t>(row)] = ListView_GetCheckState(list, item) != FALSE;
+                }
+            }
+        }
+        for (size_t row = 0; row < table.rows.size(); ++row)
+        {
+            if (!checked.empty())
+            {
+                text.append(checked[row] ? L"[x] " : L"[ ] ");
+            }
+            AppendLine(&text, table.rows[row]);
         }
     }
     return text;
@@ -407,7 +427,7 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             }
             return TRUE;
         case IDOK:
-            CopyTextOrShowError(dialog, TablesText(*state->spec));
+            CopyTextOrShowError(dialog, TablesText(*state));
             return TRUE;
         case IDCANCEL:
             EndDialogWindow(dialog, IDCANCEL);

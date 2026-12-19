@@ -85,7 +85,13 @@ void FilterComboItems(HWND combo, std::span<const std::wstring> labels, int kept
         return;
     }
     const std::wstring filter = filtering ? WindowText(combo) : std::wstring();
-    const DWORD selection = filtering ? static_cast<DWORD>(SendMessageW(combo, CB_GETEDITSEL, 0, 0)) : 0;
+    COMBOBOXINFO info = {sizeof(info)};
+    DWORD start = 0;
+    DWORD end = 0;
+    if (filtering && GetComboBoxInfo(combo, &info) && info.hwndItem)
+    {
+        SendMessageW(info.hwndItem, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+    }
     const RedrawScope redraw(combo, RDW_INVALIDATE | RDW_ERASE);
     SendMessageW(combo, CB_RESETCONTENT, 0, 0);
     for (size_t i = 0; i < labels.size(); ++i)
@@ -103,7 +109,10 @@ void FilterComboItems(HWND combo, std::span<const std::wstring> labels, int kept
     if (filtering)
     {
         SetWindowTextW(combo, filter.c_str());
-        SendMessageW(combo, CB_SETEDITSEL, 0, static_cast<LPARAM>(selection));
+        if (info.hwndItem)
+        {
+            SendMessageW(info.hwndItem, EM_SETSEL, start, end);
+        }
     }
     else
     {

@@ -898,6 +898,10 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
         return 0;
     case kDpiChangedMessage:
         {
+            if (DpiOverride())
+            {
+                return 0;
+            }
             const UINT previous = fonts_.dpi();
             FontSet next;
             next.Create(HIWORD(wparam));

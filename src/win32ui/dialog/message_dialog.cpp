@@ -36,9 +36,22 @@ constexpr int kMaxDetailLines = 10;
 constexpr int kIconSize = 32;
 constexpr int kBoxTextInset = 10;
 
-std::wstring_view TrimTrailingBreaks(std::wstring_view text)
+std::wstring MessageDetails(std::wstring text)
 {
-    return text.substr(0, text.find_last_not_of(L"\r\n") + 1);
+    const bool breaks_only = text.find_first_not_of(L"\r\n") == std::wstring::npos;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] == L'\r' && (breaks_only || text[i + 1] != L'\n'))
+        {
+            text[i] = L'\u240d';
+        }
+        else if (breaks_only && text[i] == L'\n')
+        {
+            text[i] = L'\u240a';
+        }
+    }
+    text.resize(text.find_last_not_of(L"\r\n") + 1);
+    return EditLineBreaks(text);
 }
 
 void SetClientWidth(HWND dialog, int width, UINT dpi)
@@ -54,7 +67,7 @@ class MessageDialog final : public DialogWindow
 {
   public:
     explicit MessageDialog(const MessageSpec& spec)
-        : spec_(spec), details_(EditLineBreaks(TrimTrailingBreaks(spec.details))), multiline_(details_.find(L'\n') != std::wstring::npos)
+        : spec_(spec), details_(MessageDetails(std::move(spec_.details))), multiline_(details_.find(L'\n') != std::wstring::npos)
     {
     }
 
@@ -147,7 +160,7 @@ class MessageDialog final : public DialogWindow
         const int text_x = TextLeft();
         const int text_width = std::max(0, width - text_x - margin);
         int y = margin;
-        const int message_height = std::max(icon_size, TextHeight(hwnd(), fonts().ui(), spec_.message, text_width, DT_WORDBREAK));
+        const int message_height = std::max(icon_size, TextHeight(hwnd(), fonts().ui(), spec_.message, text_width, DT_WORDBREAK | DT_EDITCONTROL));
         Place(message_, text_x, y, text_width, message_height);
         y += message_height + gap;
         if (details_box_)

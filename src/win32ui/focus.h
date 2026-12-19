@@ -10,6 +10,7 @@
 namespace win32ui
 {
 
+bool EnabledUpTo(HWND window, HWND top);
 bool IsTextInput(HWND window) noexcept;
 bool TextInputOwnsKey(const MSG& message) noexcept;
 HWND CyclePane(HWND window, std::span<const HWND> panes, bool forward) noexcept;

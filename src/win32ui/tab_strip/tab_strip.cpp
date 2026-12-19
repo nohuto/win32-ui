@@ -6,6 +6,7 @@
 #include "win32ui/accessible_name.h"
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
+#include "win32ui/focus.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/gdi/gdi_cache.h"
@@ -61,6 +62,7 @@ struct TabState
     int tip_tools = 0;
     std::wstring tip_text;
     LPARAM tab_changes = 0;
+    std::vector<int> accessible_closes;
     std::shared_ptr<TabState*> accessible_link;
 };
 
@@ -310,7 +312,8 @@ class TabAccessible final : public IAccessible
             return E_POINTER;
         }
         const StatePin pin(state);
-        *count = static_cast<long>(TabCtrl_GetItemCount(strip_) + ClosableTabs(strip_, state).size());
+        state->accessible_closes = ClosableTabs(strip_, state);
+        *count = static_cast<long>(TabCtrl_GetItemCount(strip_) + state->accessible_closes.size());
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_accChild(VARIANT child, IDispatch** dispatch) override
@@ -396,7 +399,7 @@ class TabAccessible final : public IAccessible
         GetClientRect(strip_, &client);
         const bool visible = IsWindowVisible(strip_) && CloseRect(strip_, state, index, &close) && IntersectRect(&shown, &close, &client);
         state_out->vt = VT_I4;
-        state_out->lVal = (visible ? 0 : STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN) | (IsWindowEnabled(strip_) ? 0 : STATE_SYSTEM_UNAVAILABLE);
+        state_out->lVal = (visible ? 0 : STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN) | (EnabledUpTo(strip_, GetAncestor(strip_, GA_ROOT)) ? 0 : STATE_SYSTEM_UNAVAILABLE);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_accHelp(VARIANT child, BSTR* help) override
@@ -518,7 +521,7 @@ class TabAccessible final : public IAccessible
         {
             return standard_.get()->accDoDefaultAction(child);
         }
-        if (!IsWindowEnabled(strip_))
+        if (!EnabledUpTo(strip_, GetAncestor(strip_, GA_ROOT)))
         {
             return E_FAIL;
         }
@@ -551,7 +554,11 @@ class TabAccessible final : public IAccessible
         {
             return -1;
         }
-        const std::vector<int> closes = ClosableTabs(strip_, state);
+        auto& closes = state->accessible_closes;
+        if (closes.empty())
+        {
+            closes = ClosableTabs(strip_, state);
+        }
         return position < static_cast<long>(closes.size()) ? closes[static_cast<size_t>(position)] : -1;
     }
     static HRESULT Nothing(BSTR* text)
@@ -569,6 +576,7 @@ class TabAccessible final : public IAccessible
 void ForgetTabs(HWND strip, TabState* state)
 {
     ++state->tab_changes;
+    state->accessible_closes.clear();
     state->hot = -1;
     state->close_hot = -1;
     if (state->close_down >= 0)
@@ -598,9 +606,16 @@ void UpdateHot(HWND strip, TabState* state, POINT point)
 
 void DrawItem(HDC hdc, HWND strip, const TabState* state, const ThemeColors& colors, int index, const RECT& item, bool selected, std::wstring* label_buffer)
 {
-    const bool hot = index == state->hot && !selected;
-    FillRect(hdc, &item, CachedBrush(selected ? colors.surface : hot ? colors.hover
-                                                                     : colors.panel));
+    const bool hot = index == state->hot;
+    COLORREF background = hot ? colors.hover : colors.panel;
+    COLORREF label = hot ? colors.text : colors.muted_text;
+    if (selected)
+    {
+        const bool highlight = colors.surface == colors.hover;
+        background = highlight ? colors.selection : colors.surface;
+        label = highlight ? colors.selection_text : colors.text;
+    }
+    FillRect(hdc, &item, CachedBrush(background));
     const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.border));
     MoveToEx(hdc, item.left, item.bottom, nullptr);
     LineTo(hdc, item.left, item.top);
@@ -610,7 +625,6 @@ void DrawItem(HDC hdc, HWND strip, const TabState* state, const ThemeColors& col
     SelectObject(hdc, old_pen);
 
     const UINT dpi = WindowDpi(strip);
-    const COLORREF label = selected || hot ? colors.text : colors.muted_text;
     RECT close = {};
     const bool has_close = CloseRect(strip, state, index, &close);
     RECT text = LabelRect(strip, state, index, item);
@@ -735,7 +749,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     if (message == CloseMessage())
     {
         // inserts and deletes can shift a posted close index, ignore those presses and disabled strips
-        if (const int index = static_cast<int>(wparam); lparam == state->tab_changes && IsWindowEnabled(strip) && index < TabCtrl_GetItemCount(strip) && CanClose(state, index))
+        if (const int index = static_cast<int>(wparam); lparam == state->tab_changes && EnabledUpTo(strip, GetAncestor(strip, GA_ROOT)) && index < TabCtrl_GetItemCount(strip) && CanClose(state, index))
         {
             ForgetTabs(strip, state);
             if (state->hooks)
@@ -933,6 +947,7 @@ void RefreshTabStrip(HWND strip)
     }
     const StatePin pin(state);
     state->installing = true;
+    state->accessible_closes.clear();
     for (int pass = 0; pass == 0 || (pass == 1 && std::exchange(state->rerun, false)); ++pass)
     {
         // renames and font changes can change rows without changing cached fit inputs

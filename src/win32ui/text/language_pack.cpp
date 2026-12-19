@@ -86,7 +86,7 @@ void ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
     bool contextual = false;
     bool plural = false;
     auto flush = [&] {
-        if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty())
+        if (!plural && !contextual && !fuzzy && !id.empty() && !str.empty() && str.find(L'\0') == std::wstring::npos)
         {
             // packs can omit format flags even for printf strings
             const auto directives = Directives(id);
@@ -146,6 +146,10 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code)
     if (g_catalog.load(std::memory_order_acquire))
     {
         return ERROR_ALREADY_INITIALIZED;
+    }
+    if (code.size() >= MAX_PATH)
+    {
+        return ERROR_INVALID_NAME;
     }
     std::wstring languages(code);
     languages.push_back(L'\0');

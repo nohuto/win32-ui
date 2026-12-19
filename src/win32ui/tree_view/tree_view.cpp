@@ -210,6 +210,16 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     const StatePin pin(state);
     switch (message)
     {
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+        state->descend = nullptr;
+        break;
+    case TVM_EXPAND:
+        if ((wparam & TVE_COLLAPSE) && reinterpret_cast<HTREEITEM>(lparam) == state->descend)
+        {
+            state->descend = nullptr;
+        }
+        break;
     case WM_KEYDOWN:
         state->skip_char = wparam == VK_ADD || wparam == VK_SUBTRACT || wparam == VK_MULTIPLY;
         // moving starts new typed text, only Right on a collapsed item descends

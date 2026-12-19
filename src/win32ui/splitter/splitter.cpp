@@ -112,6 +112,7 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
             state->size = state->start_size;
             state->dragging = true;
             SetCapture(splitter);
+            SetFocus(splitter);
         }
         return 0;
     case WM_MOUSEMOVE:
@@ -149,6 +150,12 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
         return DLGC_WANTARROWS;
     case WM_KEYDOWN:
         {
+            if (wparam == VK_ESCAPE && state->dragging)
+            {
+                state->size = state->start_size;
+                ReleaseCapture();
+                return 0;
+            }
             const bool back = state->columns ? wparam == VK_LEFT : wparam == VK_UP;
             const bool forward = state->columns ? wparam == VK_RIGHT : wparam == VK_DOWN;
             if ((back || forward) && !state->dragging && state->hooks && state->hooks->size && state->hooks->resize)
