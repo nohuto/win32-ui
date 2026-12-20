@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstring>
 #include <span>
+#include <vector>
 
 namespace win32ui
 {
@@ -46,7 +47,7 @@ int ViewFault(const EXCEPTION_RECORD* record, const BYTE* view, ULONGLONG length
 }
 
 // shell resource lookup can silently redirect to satellite files, ntdll resource walks trust every offset in the file
-DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, UniqueIcon* icon)
+DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, std::vector<BYTE>* copy, UniqueIcon* icon)
 {
     auto* base = static_cast<BYTE*>(file.view.get());
     const auto length = static_cast<ULONGLONG>(file.size.QuadPart);
@@ -86,20 +87,26 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, UniqueIcon*
         {
             return ERROR_INVALID_DATA;
         }
-        if (count <= IMAGE_DIRECTORY_ENTRY_RESOURCE || !resources.VirtualAddress)
+        const ULONGLONG sections = start + kPrefix + optional;
+        if (sections + pe32.FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER) > length)
+        {
+            return ERROR_INVALID_DATA;
+        }
+        if (count <= IMAGE_DIRECTORY_ENTRY_RESOURCE || (!resources.VirtualAddress && !resources.Size))
         {
             return ERROR_RESOURCE_NAME_NOT_FOUND;
         }
-        const ULONGLONG sections = start + kPrefix + optional;
-        // dword alignment for typed directory reads and the decoder buffer contract
+        const ULONGLONG headers = std::min<ULONGLONG>(wide ? pe64.OptionalHeader.SizeOfHeaders : pe32.OptionalHeader.SizeOfHeaders, length);
+        // dword alignment for typed directory reads
         const auto span = [&](DWORD rva, DWORD bytes) -> BYTE* {
+            if (ULONGLONG{rva} + bytes <= headers)
+            {
+                return rva % sizeof(DWORD) ? nullptr : base + rva;
+            }
             for (WORD index = 0; index < pe32.FileHeader.NumberOfSections; ++index)
             {
-                IMAGE_SECTION_HEADER section{};
-                if (!read(sections + index * sizeof(section), &section, sizeof(section)))
-                {
-                    return nullptr;
-                }
+                IMAGE_SECTION_HEADER section;
+                std::memcpy(&section, base + sections + index * sizeof(section), sizeof(section));
                 const DWORD offset = rva - section.VirtualAddress;
                 if (rva >= section.VirtualAddress && offset < section.SizeOfRawData)
                 {
@@ -112,7 +119,7 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, UniqueIcon*
         };
         const DWORD size = resources.Size;
         const BYTE* root = span(resources.VirtualAddress, size);
-        if (!root || size < sizeof(IMAGE_RESOURCE_DIRECTORY))
+        if (!resources.VirtualAddress || !root || size < sizeof(IMAGE_RESOURCE_DIRECTORY))
         {
             return ERROR_INVALID_DATA;
         }
@@ -145,7 +152,15 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, UniqueIcon*
             }
             const auto* item = reinterpret_cast<const IMAGE_RESOURCE_DATA_ENTRY*>(root + entry->OffsetToData);
             *bytes = item->Size;
-            return item->Size ? span(item->OffsetToData, item->Size) : nullptr;
+            const BYTE* bits = item->Size ? span(item->OffsetToData, item->Size) : nullptr;
+            if (!bits)
+            {
+                return nullptr;
+            }
+            // user32 swallows in-page faults in its input, copying here keeps device errors on the view fault filter
+            copy->resize(item->Size);
+            std::memcpy(copy->data(), bits, item->Size);
+            return copy->data();
         };
         const auto types = entries(0);
         const auto groups = below(find(types, reinterpret_cast<ULONG_PTR>(RT_GROUP_ICON)));
@@ -162,7 +177,7 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, UniqueIcon*
         if (languages.empty())
         {
             // callers try a companion file on 1814, a damaged directory must not look like a missing group
-            return malformed ? ERROR_INVALID_DATA : ERROR_RESOURCE_NAME_NOT_FOUND;
+            return group || malformed ? ERROR_INVALID_DATA : ERROR_RESOURCE_NAME_NOT_FOUND;
         }
         const auto* preferred = find(languages, GetThreadUILanguage());
         const auto* language = preferred ? preferred : &languages.front();
@@ -175,16 +190,21 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, UniqueIcon*
             return ERROR_INVALID_DATA;
         }
         const int id = LookupIconIdFromDirectoryEx(directory, TRUE, pixels, pixels, LR_DEFAULTCOLOR);
+        if (!id)
+        {
+            return ERROR_INVALID_DATA;
+        }
         const auto images = below(find(below(find(types, reinterpret_cast<ULONG_PTR>(RT_ICON))), id));
         const auto* image = find(images, language->Id);
         auto* bits = data(image ? image : find(images, LANG_NEUTRAL), &bytes);
-        if (!id || !bits)
+        if (!bits)
         {
             return ERROR_INVALID_DATA;
         }
         SetLastError(ERROR_SUCCESS);
         icon->reset(CreateIconFromResourceEx(bits, bytes, TRUE, 0x30000, pixels, pixels, LR_DEFAULTCOLOR));
-        return *icon ? ERROR_SUCCESS : GetLastError();
+        const DWORD error = *icon ? ERROR_SUCCESS : GetLastError();
+        return error == ERROR_RESOURCE_NAME_NOT_FOUND ? ERROR_INVALID_DATA : error;
     }
     __except (ViewFault(GetExceptionInformation()->ExceptionRecord, base, length))
     {
@@ -285,10 +305,11 @@ UniqueIcon LoadIconLocation(PCWSTR path, int selector, int pixels)
     if (!HasFileExtension(path, L".ico"))
     {
         IconFile file;
+        std::vector<BYTE> copy;
         error = file.Open(path);
         if (!error)
         {
-            error = LoadModuleIcon(file, selector, pixels, &icon);
+            error = LoadModuleIcon(file, selector, pixels, &copy, &icon);
         }
     }
     else if (selector == 0)
