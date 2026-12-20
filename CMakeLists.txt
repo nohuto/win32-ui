@@ -165,7 +165,7 @@ if (PROJECT_IS_TOP_LEVEL)
     if (MSVC AND CMAKE_CXX_FLAGS MATCHES "/fsanitize=address")
         cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH msvc_bin)
         file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/run-asan.bat"
-            CONTENT "@echo off\nsetlocal\nset \"PATH=$<SHELL_PATH:${msvc_bin}>;%PATH%\"\n%*\n"
+            CONTENT "@echo off\nsetlocal\nrem relative paths use the build directory\npushd \"%~dp0\" || exit /b 1\nset \"PATH=$<SHELL_PATH:${msvc_bin}>;%PATH%\"\n%*\npopd & exit /b %errorlevel%\n"
             NEWLINE_STYLE CRLF
         )
     endif()
