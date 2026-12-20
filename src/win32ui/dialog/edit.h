@@ -27,4 +27,4 @@ struct EditMenuCommand
 
 UINT ShowEditContextMenu(HWND edit, LPARAM screen_point, const EditMenuCommand* extra);
 
-}
+} // namespace win32ui

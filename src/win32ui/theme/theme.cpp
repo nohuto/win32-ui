@@ -557,7 +557,7 @@ LPCWSTR RoleProperty()
     return MAKEINTATOM(atom.get());
 }
 
-}
+} // namespace
 
 BOOL CALLBACK RefreshLibraryControl(HWND window, LPARAM)
 {
@@ -794,7 +794,7 @@ void PrepareDialog(HWND dialog)
 constexpr DialogTheme kPlainHooks = {ApplyDialogTheme, ThemeControlColor, ThemeCustomDraw, nullptr};
 constexpr DialogTheme kPreparedHooks = {ApplyDialogTheme, ThemeControlColor, ThemeCustomDraw, PrepareDialog};
 
-}
+} // namespace
 
 const DialogTheme* ThemeDialogHooks(bool prepare)
 {
@@ -832,4 +832,4 @@ bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles, 
     return true;
 }
 
-}
+} // namespace win32ui

@@ -280,7 +280,7 @@ bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& ut
     return FileTimeToSystemTime(&local_file, local) != FALSE;
 }
 
-}
+} // namespace
 
 std::wstring FormatDateTimeWith(const SYSTEMTIME& time, const wchar_t* date_pattern, const wchar_t* time_pattern)
 {
@@ -361,4 +361,4 @@ std::wstring FormatFileTime(const FILETIME& utc, bool with_seconds)
     return FileTimeToLocal(utc, &local) ? FormatDateTimeWith(local, nullptr, TimePattern(with_seconds).c_str()) : std::wstring();
 }
 
-}
+} // namespace win32ui

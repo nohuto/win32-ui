@@ -95,7 +95,7 @@ std::optional<std::wstring> ToWide(std::string_view text, UINT code_page, DWORD 
     return output;
 }
 
-}
+} // namespace
 
 std::wstring_view TrimView(std::wstring_view text) noexcept
 {
@@ -304,7 +304,7 @@ void AppendHexBytes(std::wstring* output, std::span<const unsigned char> data, w
     }
 }
 
-}
+} // namespace
 
 std::wstring HexBytes(std::span<const unsigned char> data, wchar_t separator, bool uppercase, size_t max_bytes)
 {
@@ -457,7 +457,7 @@ bool DecodeBase64Body(std::wstring_view text, size_t padding, std::vector<unsign
     return true;
 }
 
-}
+} // namespace
 
 bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* bytes, std::wstring* error)
 {
@@ -710,7 +710,7 @@ std::wstring NormalizeLineBreaks(std::wstring_view text, std::wstring_view separ
     return result;
 }
 
-}
+} // namespace
 
 std::wstring EditLineBreaks(std::wstring_view text)
 {
@@ -780,4 +780,4 @@ std::wstring ExpandEnvironment(const wchar_t* text)
     return expanded;
 }
 
-}
+} // namespace win32ui

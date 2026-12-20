@@ -25,4 +25,4 @@ struct PresetEditorHooks
 
 DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks);
 
-}
+} // namespace win32ui

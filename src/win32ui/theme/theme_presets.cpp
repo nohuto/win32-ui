@@ -107,7 +107,7 @@ ThemePresetResult ReadText(const std::wstring& path, std::wstring* content)
     }
 }
 
-}
+} // namespace
 
 const std::vector<ThemePreset>& BuiltInThemePresets()
 {
@@ -212,7 +212,7 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
     return finish();
 }
 
-}
+} // namespace
 
 std::wstring FormatThemePresets(const std::vector<ThemePreset>& presets)
 {
@@ -369,4 +369,4 @@ bool ParseThemeColor(std::wstring_view text, COLORREF* color)
     return true;
 }
 
-}
+} // namespace win32ui

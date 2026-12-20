@@ -125,4 +125,4 @@ void ApplySuggestedRect(HWND window, const RECT* suggested)
     }
 }
 
-}
+} // namespace win32ui

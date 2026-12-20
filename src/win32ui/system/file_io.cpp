@@ -121,7 +121,7 @@ DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> pa
     return ERROR_FILE_EXISTS;
 }
 
-}
+} // namespace
 
 DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint64_t max_bytes, const std::atomic_bool* cancel)
 {
@@ -328,4 +328,4 @@ DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncod
     return WriteParts(path, {encoding == TextEncoding::kUtf8Bom ? std::string_view("\xEF\xBB\xBF", 3) : std::string_view(), *bytes});
 }
 
-}
+} // namespace win32ui

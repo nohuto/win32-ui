@@ -15,4 +15,4 @@ HMONITOR OpeningMonitor(HWND dialog, RECT* target = nullptr);
 // a disabled owner hands over to the innermost modal dialog it owns
 HWND ModalOwner(HWND owner);
 
-}
+} // namespace win32ui

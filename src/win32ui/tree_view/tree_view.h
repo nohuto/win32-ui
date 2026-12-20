@@ -32,4 +32,4 @@ HTREEITEM FindTreeChild(HWND tree, HTREEITEM parent, std::wstring_view text);
 HTREEITEM ContextMenuTreeItem(HWND tree, LPARAM screen_point, POINT* screen);
 void SetTreeChecksBelow(HWND tree, HTREEITEM item, bool checked);
 
-}
+} // namespace win32ui

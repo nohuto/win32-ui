@@ -11,4 +11,4 @@ namespace win32ui
 LOGFONTW MenuFontLogFont(UINT dpi);
 void SetFontTree(HWND root, HFONT font);
 
-}
+} // namespace win32ui

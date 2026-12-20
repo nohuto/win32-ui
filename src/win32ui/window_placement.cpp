@@ -80,7 +80,7 @@ bool ScaledRect(HWND window, const RECT& normal, POINT offset, UINT from_dpi, RE
     return true;
 }
 
-}
+} // namespace
 
 bool CaptureNormalRect(HWND window, RECT* normal, bool* maximized)
 {
@@ -129,4 +129,4 @@ void RestoreNormalRect(HWND window, const RECT* normal, UINT saved_dpi, SIZE def
     t_restoring_window = previous;
 }
 
-}
+} // namespace win32ui

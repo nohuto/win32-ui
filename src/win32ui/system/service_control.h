@@ -16,4 +16,4 @@ DWORD QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
 // stopped service gives its win32 exit code, a service-specific one stays in the status
 DWORD StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
 
-}
+} // namespace win32ui

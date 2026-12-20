@@ -32,4 +32,4 @@ class RecentList
     std::vector<std::wstring> items_;
 };
 
-}
+} // namespace win32ui

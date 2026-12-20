@@ -14,4 +14,4 @@ DWORD ReadRegistryString(HKEY root, const wchar_t* subkey, const wchar_t* name, 
 DWORD ReadRegistryDword(HKEY root, const wchar_t* subkey, const wchar_t* name, DWORD* value) noexcept;
 DWORD WriteRegistryString(HKEY root, const wchar_t* subkey, const wchar_t* name, const wchar_t* value) noexcept;
 
-}
+} // namespace win32ui

@@ -52,7 +52,7 @@ BOOL CALLBACK FindInstanceProc(HWND window, LPARAM lparam)
     return FALSE;
 }
 
-}
+} // namespace
 
 HWND FindInstanceWindow(const wchar_t* property, DWORD wait_ms, DWORD skip_id, ULONGLONG skip_created)
 {
@@ -119,4 +119,4 @@ bool ReadInstanceText(WPARAM wparam, LPARAM lparam, size_t max_chars, ULONG_PTR*
     return true;
 }
 
-}
+} // namespace win32ui

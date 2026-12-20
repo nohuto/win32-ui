@@ -21,4 +21,4 @@ struct IconFile
     DWORD Open(PCWSTR path);
 };
 
-}
+} // namespace win32ui

@@ -81,4 +81,4 @@ void PaintColorSwatch(HDC hdc, const RECT& rect, COLORREF color)
     FrameRect(hdc, &rect, static_cast<HBRUSH>(GetStockObject(IsDarkColor(color) ? WHITE_BRUSH : BLACK_BRUSH)));
 }
 
-}
+} // namespace win32ui

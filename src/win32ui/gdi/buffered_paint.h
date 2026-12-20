@@ -13,4 +13,4 @@ LRESULT HandleFillPaint(HWND window, UINT message, WPARAM wparam, HBRUSH brush);
 void PaintIconPreview(HDC hdc, const RECT& rect, HICON icon, HBRUSH background);
 void PaintColorSwatch(HDC hdc, const RECT& rect, COLORREF color);
 
-}
+} // namespace win32ui

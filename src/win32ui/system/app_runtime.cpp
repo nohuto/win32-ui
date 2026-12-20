@@ -39,4 +39,4 @@ GuiRuntime::~GuiRuntime()
     BufferedPaintUnInit();
 }
 
-}
+} // namespace win32ui

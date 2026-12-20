@@ -28,6 +28,7 @@ class ModalScope
     ModalScope(const ModalScope&) = delete;
     ModalScope& operator=(const ModalScope&) = delete;
 };
+
 int ModalDepth();
 void CancelOpenDialogs();
 
@@ -40,6 +41,7 @@ class DialogWindow
     // the owner must route keyboard messages for modeless dialogs
     bool OpenModeless(HWND owner, const wchar_t* template_name);
     void End(INT_PTR result);
+
     HWND hwnd() const noexcept
     {
         return hwnd_;
@@ -47,30 +49,37 @@ class DialogWindow
 
   protected:
     virtual void OnCreate() = 0;
+
     virtual void OnLayout(int, int)
     {
     }
+
     virtual bool OnCommand(int id, int code, HWND control);
     virtual LRESULT OnNotify(NMHDR* header, bool* handled);
     virtual bool OnMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result);
+
     virtual HWND initial_focus() const
     {
         return nullptr;
     }
+
     // the object may delete itself here
     virtual void OnDestroyed()
     {
     }
 
     static DialogWindow* FromWindow(HWND window) noexcept;
+
     const FontSet& fonts() const noexcept
     {
         return fonts_;
     }
+
     UINT dpi() const noexcept
     {
         return fonts_.dpi();
     }
+
     int Px(int dip) const
     {
         return Scale(dip, dpi());
@@ -80,6 +89,7 @@ class DialogWindow
     {
         return Px(fonts_.Grow(dip));
     }
+
     void Relayout();
     void Anchor(std::initializer_list<AnchorRule> rules);
     friend void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules);
@@ -121,4 +131,4 @@ HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HW
 void EndDialogWindow(HWND dialog, INT_PTR result);
 void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules);
 
-}
+} // namespace win32ui

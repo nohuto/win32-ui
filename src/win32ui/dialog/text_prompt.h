@@ -21,4 +21,4 @@ struct TextPrompt
 
 DWORD PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text);
 
-}
+} // namespace win32ui

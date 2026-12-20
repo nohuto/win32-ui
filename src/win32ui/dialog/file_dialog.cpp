@@ -128,10 +128,12 @@ class ChoiceEvents final : public IFileDialogEvents
         AddRef();
         return S_OK;
     }
+
     ULONG STDMETHODCALLTYPE AddRef() override
     {
         return static_cast<ULONG>(InterlockedIncrement(&refs_));
     }
+
     ULONG STDMETHODCALLTYPE Release() override
     {
         const ULONG count = static_cast<ULONG>(InterlockedDecrement(&refs_));
@@ -141,11 +143,13 @@ class ChoiceEvents final : public IFileDialogEvents
         }
         return count;
     }
+
     HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog* dialog) override
     {
         Correct(dialog);
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog* dialog) override
     {
         const HRESULT hr = Correct(dialog);
@@ -164,22 +168,27 @@ class ChoiceEvents final : public IFileDialogEvents
                            });
         return S_FALSE;
     }
+
     HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog*, IShellItem*) override
     {
         return E_NOTIMPL;
     }
+
     HRESULT STDMETHODCALLTYPE OnFolderChange(IFileDialog*) override
     {
         return E_NOTIMPL;
     }
+
     HRESULT STDMETHODCALLTYPE OnSelectionChange(IFileDialog*) override
     {
         return E_NOTIMPL;
     }
+
     HRESULT STDMETHODCALLTYPE OnShareViolation(IFileDialog*, IShellItem*, FDE_SHAREVIOLATION_RESPONSE*) override
     {
         return E_NOTIMPL;
     }
+
     HRESULT STDMETHODCALLTYPE OnOverwrite(IFileDialog*, IShellItem*, FDE_OVERWRITE_RESPONSE*) override
     {
         return E_NOTIMPL;
@@ -380,7 +389,7 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     return ERROR_SUCCESS;
 }
 
-}
+} // namespace
 
 std::wstring DefaultExtension(const wchar_t* pattern)
 {
@@ -550,4 +559,4 @@ void SetMissingDesktopPrompt(bool (*prompt)(HWND owner, const wchar_t* path))
     g_missing_desktop_prompt = prompt;
 }
 
-}
+} // namespace win32ui

@@ -324,7 +324,7 @@ DWORD LaunchImpersonated(const wchar_t* exe, const wchar_t* arguments, bool trus
     return error;
 }
 
-}
+} // namespace
 
 DWORD ShellLaunch(HWND owner, const wchar_t* verb, const wchar_t* file, const wchar_t* parameters, const wchar_t* file_class)
 {
@@ -446,4 +446,4 @@ DWORD WaitForProcessExit(DWORD process_id, ULONGLONG creation_time, DWORD timeou
     return wait == WAIT_TIMEOUT ? WAIT_TIMEOUT : ERROR_SUCCESS;
 }
 
-}
+} // namespace win32ui

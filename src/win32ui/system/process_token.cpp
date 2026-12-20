@@ -46,6 +46,7 @@ struct PrivilegeHold
     int count = 0;
     TOKEN_PRIVILEGES previous = {};
 };
+
 std::mutex g_hold_mutex;
 std::vector<PrivilegeHold> g_holds;
 
@@ -101,7 +102,7 @@ bool GrantsWriteToNonAdmins(const std::wstring& path, const std::vector<std::vec
     return writable;
 }
 
-}
+} // namespace
 
 std::vector<BYTE> TokenInformation(HANDLE token, TOKEN_INFORMATION_CLASS type)
 {
@@ -381,4 +382,4 @@ std::wstring ShellUserDocuments()
     return token ? KnownFolderPath(FOLDERID_Documents, 0, token.get()) : std::wstring();
 }
 
-}
+} // namespace win32ui

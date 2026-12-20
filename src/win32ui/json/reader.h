@@ -84,4 +84,4 @@ class JsonReader
     std::wstring skipped_;
 };
 
-}
+} // namespace win32ui

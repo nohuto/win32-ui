@@ -41,7 +41,7 @@ bool Hex4(std::wstring_view text, std::size_t* cursor, unsigned* value)
     return true;
 }
 
-}
+} // namespace
 
 JsonReader::JsonReader(std::wstring_view text, std::wstring* error, int max_depth) noexcept
     : text_(text), error_(error), max_depth_(max_depth)
@@ -370,4 +370,4 @@ bool JsonReader::End()
     return !failed_ && (cursor_ == text_.size() || Reject(TextNoop(L"The file contains trailing content.")));
 }
 
-}
+} // namespace win32ui

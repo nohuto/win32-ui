@@ -26,7 +26,7 @@ bool Usable(HWND window, HWND pane)
     return pane && IsWindowVisible(pane) && EnabledUpTo(pane, window) && GetClientRect(pane, &area) && !IsRectEmpty(&area);
 }
 
-}
+} // namespace
 
 // disabled parent disables its children without changing their own state, top is checked too
 bool EnabledUpTo(HWND window, HWND top)
@@ -143,4 +143,4 @@ HWND ActivationFocus(HWND window, WPARAM wparam, HWND* last) noexcept
     return !HIWORD(wparam) && remembered && IsWindow(remembered) && IsChild(window, remembered) && IsWindowVisible(remembered) && EnabledUpTo(remembered, window) ? remembered : nullptr;
 }
 
-}
+} // namespace win32ui

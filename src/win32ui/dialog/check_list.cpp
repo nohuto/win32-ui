@@ -328,7 +328,7 @@ class CheckListDialog final : public DialogWindow
     UINT fit_dpi_ = 0;
 };
 
-}
+} // namespace
 
 DWORD PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* checked)
 {
@@ -345,4 +345,4 @@ DWORD PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* che
     return 0;
 }
 
-}
+} // namespace win32ui

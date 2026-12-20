@@ -40,4 +40,4 @@ class MenuBar
     std::vector<std::unique_ptr<Item>> items_;
 };
 
-}
+} // namespace win32ui

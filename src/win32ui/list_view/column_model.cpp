@@ -23,7 +23,7 @@ bool OwnerData(HWND list)
     return (GetWindowLongPtrW(list, GWL_STYLE) & LVS_OWNERDATA) != 0;
 }
 
-}
+} // namespace
 
 // headers report no length and can return their own text buffer
 std::wstring HeaderText(HWND header, int index, std::wstring_view fallback)
@@ -910,4 +910,4 @@ int* ColumnModel::NotifySubitem(NMHDR* header)
     }
 }
 
-}
+} // namespace win32ui

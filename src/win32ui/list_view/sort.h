@@ -41,4 +41,4 @@ void UpdateListSortState(int column, bool toggle, int* sort_column, bool* ascend
 bool SortListViewItems(HWND list, int column, bool toggle, int* sort_column, bool* ascending, SortKeys* earlier, ListItemCompare compare, void* context);
 void UpdateListViewSort(HWND list, int column, bool ascending);
 
-}
+} // namespace win32ui

@@ -82,6 +82,7 @@ struct RequestCloser
         delete request;
     }
 };
+
 using RequestOwner = std::unique_ptr<AsyncRequest, RequestCloser>;
 
 void CALLBACK RequestCallback(HINTERNET, DWORD_PTR context, DWORD status, void* info, DWORD length)
@@ -392,7 +393,7 @@ DWORD Download(std::wstring_view url, const wchar_t* user_agent, const HttpHostC
     }
 }
 
-}
+} // namespace
 
 DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, const HttpHostCheck& allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body)
 {
@@ -409,4 +410,4 @@ DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, const HttpHostCh
     return Download(url, user_agent, allow, max_bytes, cancel, nullptr, consume);
 }
 
-}
+} // namespace win32ui

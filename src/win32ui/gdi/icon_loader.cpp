@@ -230,7 +230,7 @@ bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
     return blank && ImageList_Add(list, blank.get(), nullptr) >= 0;
 }
 
-}
+} // namespace
 
 HICON LoadIconResource(int resource_id, UINT dpi)
 {
@@ -344,4 +344,4 @@ UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(i
     return images;
 }
 
-}
+} // namespace win32ui

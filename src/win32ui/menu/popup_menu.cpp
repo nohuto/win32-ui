@@ -37,7 +37,7 @@ bool IsMenuSeparator(HMENU menu, int position)
     return ReadMenuItem(menu, position, &item) && (item.fType & MFT_SEPARATOR) && !item.hSubMenu;
 }
 
-}
+} // namespace
 
 bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
 {
@@ -262,4 +262,4 @@ void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span
     }
 }
 
-}
+} // namespace win32ui

@@ -33,7 +33,7 @@ std::wstring ReadText(HWND window, int length)
     }
 }
 
-}
+} // namespace
 
 std::wstring WindowText(HWND window)
 {
@@ -151,4 +151,4 @@ RedrawScope::~RedrawScope()
     }
 }
 
-}
+} // namespace win32ui

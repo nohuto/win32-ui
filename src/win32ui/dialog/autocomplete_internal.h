@@ -13,4 +13,4 @@ namespace win32ui
 // call on the thread of the edit, caller owns one reference
 IEnumString* CreateSuggestSource(HWND edit, AutoCompleteSuggest suggest);
 
-}
+} // namespace win32ui

@@ -42,4 +42,4 @@ class JsonWriter
     std::vector<Container> stack_;
 };
 
-}
+} // namespace win32ui

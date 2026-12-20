@@ -12,9 +12,10 @@ using TextHook = const wchar_t* (*)(const wchar_t* english);
 
 void SetTextHook(TextHook hook) noexcept;
 const wchar_t* Text(const wchar_t* english) noexcept;
+
 constexpr const wchar_t* TextNoop(const wchar_t* english) noexcept
 {
     return english;
 }
 
-}
+} // namespace win32ui

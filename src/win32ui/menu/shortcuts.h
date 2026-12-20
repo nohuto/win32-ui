@@ -38,4 +38,4 @@ class ShortcutTable
 
 bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message));
 
-}
+} // namespace win32ui

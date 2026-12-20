@@ -136,4 +136,4 @@ void JsonWriter::End()
     out_.push_back(container.object ? L'}' : L']');
 }
 
-}
+} // namespace win32ui

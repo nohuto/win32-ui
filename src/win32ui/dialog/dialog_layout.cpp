@@ -201,7 +201,7 @@ void SetThinBorder(HWND control)
     SetWindowPos(control, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 }
 
-}
+} // namespace
 
 HWND CreateTooltip(HWND owner)
 {
@@ -360,6 +360,7 @@ void FitDialogText(HWND dialog)
         int depth = 0;
         int short_by = 0;
     };
+
     std::vector<Control> controls;
     // a group box over an equal earlier one takes its final rect, alone each would contain the other
     std::vector<std::pair<HWND, size_t>> overlays;
@@ -807,4 +808,4 @@ void CollapseSection(HWND dialog, int control_id)
     SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left, window.bottom - window.top - shift, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-}
+} // namespace win32ui

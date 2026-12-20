@@ -63,4 +63,4 @@ std::wstring SingleLineText(std::wstring_view text);
 std::wstring CsvField(std::wstring_view field);
 std::wstring ExpandEnvironment(const wchar_t* text);
 
-}
+} // namespace win32ui

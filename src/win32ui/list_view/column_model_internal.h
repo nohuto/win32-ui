@@ -75,4 +75,4 @@ class ColumnModel
 
 std::wstring HeaderText(HWND header, int index, std::wstring_view fallback = {});
 
-}
+} // namespace win32ui

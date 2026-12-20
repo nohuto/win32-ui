@@ -38,4 +38,4 @@ class Sha256Hash
 
 DWORD Sha256(std::string_view bytes, Sha256Digest* digest);
 
-}
+} // namespace win32ui

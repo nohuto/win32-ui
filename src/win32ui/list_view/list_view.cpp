@@ -74,6 +74,7 @@ struct ListState
     std::vector<ListColumn> columns;
     std::vector<int> shown_dip;
     UINT dpi = 0;
+
     // scale from the original width to avoid rounding drift on dpi round trips
     struct DpiWidth
     {
@@ -81,6 +82,7 @@ struct ListState
         UINT origin_dpi = 0;
         int set = 0;
     };
+
     std::vector<DpiWidth> dpi_widths;
     ColumnModel model;
     // nested column changes could invalidate references the model holds across native calls
@@ -181,6 +183,7 @@ class PaintBatch
         }
         state_->paint_left = std::min(state_->paint_left, left);
     }
+
     ~PaintBatch()
     {
         if (!state_ || --state_->paint_batches > 0 || !state_->paint_skipped)
@@ -195,6 +198,7 @@ class PaintBatch
         }
         InvalidateRect(list_, &area, TRUE);
     }
+
     PaintBatch(const PaintBatch&) = delete;
     PaintBatch& operator=(const PaintBatch&) = delete;
     PaintBatch(PaintBatch&&) = delete;
@@ -1429,7 +1433,7 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
     return IsWindow(list) != FALSE;
 }
 
-}
+} // namespace
 
 ULONGLONG ListAttachmentId(HWND list)
 {
@@ -2155,4 +2159,4 @@ int FindListViewItemByData(HWND list, LPARAM data)
     return list ? ListView_FindItem(list, -1, &find) : -1;
 }
 
-}
+} // namespace win32ui

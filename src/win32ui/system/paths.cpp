@@ -103,7 +103,7 @@ bool IsUsableDirectory(const wchar_t* path) noexcept
     return file && GetFileInformationByHandle(file.get(), &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
-}
+} // namespace
 
 std::wstring ModulePath(HMODULE module)
 {
@@ -395,4 +395,4 @@ DWORD ForEachFile(const wchar_t* pattern, bool (*visit)(void* context, const WIN
     return error == ERROR_NO_MORE_FILES ? ERROR_SUCCESS : error;
 }
 
-}
+} // namespace win32ui

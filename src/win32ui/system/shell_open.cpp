@@ -32,4 +32,4 @@ DWORD RevealInExplorer(const wchar_t* path)
     return Win32FromHResult(hr);
 }
 
-}
+} // namespace win32ui

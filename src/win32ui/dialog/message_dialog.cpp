@@ -353,7 +353,7 @@ LRESULT CALLBACK MessageBoxHook(int code, WPARAM wparam, LPARAM lparam)
     return CallNextHookEx(nullptr, code, wparam, lparam);
 }
 
-}
+} // namespace
 
 INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
 {
@@ -461,4 +461,4 @@ void CopyTextOrShowError(HWND owner, std::wstring_view text)
     }
 }
 
-}
+} // namespace win32ui

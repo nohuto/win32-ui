@@ -41,4 +41,4 @@ DWORD ChooseComputer(HWND owner, std::wstring* name);
 // asked once per process as SYSTEM without a Desktop folder, else file dialogs show Location is not available
 void SetMissingDesktopPrompt(bool (*prompt)(HWND owner, const wchar_t* path));
 
-}
+} // namespace win32ui

@@ -30,4 +30,4 @@ class GuiRuntime
     ComInit com_;
 };
 
-}
+} // namespace win32ui

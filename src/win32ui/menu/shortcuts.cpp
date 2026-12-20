@@ -66,4 +66,4 @@ bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, boo
     return TranslateAcceleratorW(main, table.accelerators_, message) != FALSE;
 }
 
-}
+} // namespace win32ui

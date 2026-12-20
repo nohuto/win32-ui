@@ -513,7 +513,7 @@ class PresetEditor final : public DialogWindow
     COLORREF custom_colors_[16] = {};
 };
 
-}
+} // namespace
 
 DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks)
 {
@@ -526,4 +526,4 @@ DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets,
     return result == -1 && GetLastError() ? GetLastError() : 0;
 }
 
-}
+} // namespace win32ui

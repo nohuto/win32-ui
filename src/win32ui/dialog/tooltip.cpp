@@ -44,7 +44,7 @@ LRESULT CALLBACK TipDestroyProc(HWND tip, UINT message, WPARAM wparam, LPARAM lp
     return DefSubclassProc(tip, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 HWND AddTooltip(HWND owner, HWND control, const wchar_t* text)
 {
@@ -104,4 +104,4 @@ bool PlaceTipNearCursor(HWND tip, UINT dpi)
     return SetWindowPos(tip, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE) != FALSE;
 }
 
-}
+} // namespace win32ui

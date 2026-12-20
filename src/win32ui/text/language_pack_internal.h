@@ -16,6 +16,7 @@ namespace win32ui
 struct TextHash
 {
     using is_transparent = void;
+
     size_t operator()(std::wstring_view text) const noexcept
     {
         return std::hash<std::wstring_view>{}(text);
@@ -26,4 +27,4 @@ using LanguageCatalog = std::unordered_map<std::wstring, std::wstring, TextHash,
 
 DWORD ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog);
 
-}
+} // namespace win32ui

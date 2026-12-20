@@ -280,7 +280,7 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     return DefSubclassProc(tree, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 bool AttachTreeView(HWND tree, const TreeViewHooks* hooks)
 {
@@ -390,4 +390,4 @@ void SetTreeChecksBelow(HWND tree, HTREEITEM item, bool checked)
     }
 }
 
-}
+} // namespace win32ui

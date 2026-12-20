@@ -75,7 +75,7 @@ std::optional<std::wstring> Directives(std::wstring_view text)
     return out;
 }
 
-}
+} // namespace
 
 DWORD ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
 {
@@ -239,4 +239,4 @@ const wchar_t* Translate(const wchar_t* english) noexcept
     return it == catalog->end() ? english : it->second.c_str();
 }
 
-}
+} // namespace win32ui

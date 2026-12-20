@@ -64,7 +64,7 @@ DWORD WriteAll(size_t count, Write write)
     return ERROR_SUCCESS;
 }
 
-}
+} // namespace
 
 DWORD WriteConsoleText(HANDLE console, std::wstring_view text)
 {
@@ -111,4 +111,4 @@ bool AttachTerminal()
     return Usable(GetStdHandle(STD_ERROR_HANDLE)) || AttachConsole(ATTACH_PARENT_PROCESS);
 }
 
-}
+} // namespace win32ui

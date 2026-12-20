@@ -127,7 +127,7 @@ LRESULT CALLBACK SelectOnFocusProc(HWND edit, UINT message, WPARAM wparam, LPARA
     return DefSubclassProc(edit, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 void KeepSingleLine(HWND edit)
 {
@@ -247,4 +247,4 @@ UINT ShowEditContextMenu(HWND edit, LPARAM screen_point, const EditMenuCommand* 
     return 0;
 }
 
-}
+} // namespace win32ui

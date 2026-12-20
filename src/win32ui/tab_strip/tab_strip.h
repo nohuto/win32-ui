@@ -27,4 +27,4 @@ int TabStripRowHeight(HWND strip);
 int FitTabStrip(HWND strip, int width, int max_height);
 void DrawCloseGlyph(HDC hdc, const RECT& rect, COLORREF color, UINT dpi);
 
-}
+} // namespace win32ui

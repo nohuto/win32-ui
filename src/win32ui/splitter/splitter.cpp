@@ -192,7 +192,7 @@ LRESULT CALLBACK SplitterProc(HWND splitter, UINT message, WPARAM wparam, LPARAM
     return DefWindowProcW(splitter, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 bool SplitterDragCancelled(HWND splitter)
 {
@@ -221,4 +221,4 @@ HWND CreateSplitter(HWND parent, int id, const wchar_t* name, const SplitterHook
     return splitter;
 }
 
-}
+} // namespace win32ui

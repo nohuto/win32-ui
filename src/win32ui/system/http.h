@@ -19,4 +19,4 @@ using HttpHostCheck = std::function<bool(std::wstring_view host, bool secure)>;
 DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, const HttpHostCheck& allow, size_t max_bytes, const std::atomic_bool& cancel, std::string* body);
 DWORD HttpGet(std::wstring_view url, const wchar_t* user_agent, const HttpHostCheck& allow, size_t max_bytes, const std::atomic_bool& cancel, const std::function<DWORD(std::string_view)>& consume);
 
-}
+} // namespace win32ui

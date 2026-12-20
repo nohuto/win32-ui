@@ -29,7 +29,7 @@ bool AccessKeysAlwaysShown()
     return (SystemParametersInfoW(SPI_GETKEYBOARDCUES, 0, &cues, 0) && cues) || (SystemParametersInfoW(SPI_GETKEYBOARDPREF, 0, &keyboard, 0) && keyboard);
 }
 
-}
+} // namespace
 
 struct MenuBar::Item
 {
@@ -278,4 +278,4 @@ void MenuBar::PaintSeparator() const
     }
 }
 
-}
+} // namespace win32ui

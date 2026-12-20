@@ -26,4 +26,4 @@ std::wstring DefaultExtension(const wchar_t* pattern);
 // filters must outlive the dialog
 HRESULT ConfigureFileDialog(IFileDialog* dialog, FileDialogKind kind, const FileDialogSpec& spec, const std::vector<COMDLG_FILTERSPEC>& filters);
 
-}
+} // namespace win32ui

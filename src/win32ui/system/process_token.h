@@ -52,4 +52,4 @@ UniqueHandle OpenShellToken(DWORD access);
 bool ShellUserMatchesProcess();
 std::wstring ShellUserDocuments();
 
-}
+} // namespace win32ui

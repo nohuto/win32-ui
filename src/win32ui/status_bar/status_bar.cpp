@@ -387,7 +387,7 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
     return DefSubclassProc(bar, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 HWND CreateStatusBar(HWND parent, int id, const wchar_t* name, const StatusBarHooks* hooks)
 {
@@ -517,4 +517,4 @@ void RefreshStatusBar(HWND bar)
     InvalidateRect(bar, nullptr, TRUE);
 }
 
-}
+} // namespace win32ui

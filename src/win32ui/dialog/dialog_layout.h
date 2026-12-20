@@ -38,4 +38,4 @@ void CollapseSection(HWND dialog, int control_id);
 
 void AttachThemedBorder(HWND control);
 
-}
+} // namespace win32ui

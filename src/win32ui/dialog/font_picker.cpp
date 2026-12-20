@@ -259,7 +259,7 @@ void CancelPicker(void* context)
     }
 }
 
-}
+} // namespace
 
 DWORD ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_font, FontChoice* out)
 {
@@ -293,4 +293,4 @@ DWORD ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_
     return ERROR_SUCCESS;
 }
 
-}
+} // namespace win32ui

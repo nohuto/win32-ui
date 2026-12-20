@@ -43,4 +43,4 @@ DWORD ForEachFile(const wchar_t* pattern, Visit&& visit)
     return ForEachFile(pattern, [](void* context, const WIN32_FIND_DATAW& data) -> bool { return (*static_cast<decltype(call)*>(context))(data); }, &call);
 }
 
-}
+} // namespace win32ui

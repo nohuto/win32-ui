@@ -63,7 +63,7 @@ void FitDroppedWidth(HWND combo)
     SendMessageW(combo, CB_SETDROPPEDWIDTH, static_cast<WPARAM>(std::max<int>(rect.right - rect.left, WidestItem(combo) + padding)), 0);
 }
 
-}
+} // namespace
 
 void SetComboItems(HWND combo, const std::vector<std::wstring>& items)
 {
@@ -159,4 +159,4 @@ int ComboFitWidth(HWND combo)
     return widest + beside + Scale(8, dpi);
 }
 
-}
+} // namespace win32ui

@@ -35,4 +35,4 @@ DWORD WriteFileAtomic(const wchar_t* path, std::string_view bytes);
 // unpaired surrogates give ERROR_NO_UNICODE_TRANSLATION in UTF-8, ansi isnt written
 DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncoding encoding = TextEncoding::kUtf8);
 
-}
+} // namespace win32ui

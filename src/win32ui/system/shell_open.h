@@ -11,4 +11,4 @@ namespace win32ui
 DWORD ShellOpen(HWND owner, const wchar_t* target, const wchar_t* file_class = nullptr);
 DWORD RevealInExplorer(const wchar_t* path);
 
-}
+} // namespace win32ui

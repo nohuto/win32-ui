@@ -47,6 +47,7 @@ struct ModalCancel
     void (*cancel)(void* context);
     void* context;
 };
+
 std::vector<ModalCancel> g_modal_scopes;
 
 std::vector<HWND>& OpenDialogs()
@@ -55,7 +56,7 @@ std::vector<HWND>& OpenDialogs()
     return dialogs;
 }
 
-}
+} // namespace
 
 void ApplyRegisteredTheme(HWND dialog)
 {
@@ -63,12 +64,14 @@ void ApplyRegisteredTheme(HWND dialog)
     {
         return;
     }
+
     struct Selection
     {
         HWND edit;
         DWORD start;
         DWORD end;
     };
+
     std::vector<Selection> selections;
     for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
@@ -259,7 +262,7 @@ class ProcDialog final : public DialogWindow
     HWND focus_ = nullptr;
 };
 
-}
+} // namespace
 
 bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const DialogTheme* theme, int icon)
 {
@@ -439,6 +442,7 @@ void DialogWindow::FinishControls(const std::vector<HWND>& from_template)
         HFONT font;
         const std::vector<HWND>* from_template;
     } pass = {fonts_.ui(), &from_template};
+
     EnumChildWindows(
         hwnd_,
         [](HWND child, LPARAM parameter) -> BOOL {
@@ -754,12 +758,14 @@ bool DialogWindow::OnMessage(UINT, WPARAM, LPARAM, LRESULT*)
 void DialogWindow::ApplyFonts(HFONT previous)
 {
     SendMessageW(hwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(fonts_.ui()), FALSE);
+
     struct Pass
     {
         HFONT font;
         HFONT previous;
         HFONT template_font;
     } pass = {fonts_.ui(), previous, template_font_};
+
     EnumChildWindows(
         hwnd_,
         [](HWND child, LPARAM parameter) -> BOOL {
@@ -924,4 +930,4 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     return DefDlgProcW(hwnd_, message, wparam, lparam);
 }
 
-}
+} // namespace win32ui

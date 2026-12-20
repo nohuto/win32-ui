@@ -272,7 +272,7 @@ LRESULT CALLBACK ToolbarProc(HWND toolbar, UINT message, WPARAM wparam, LPARAM l
     return DefSubclassProc(toolbar, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks* hooks, const std::vector<ToolbarButton>& buttons)
 {
@@ -425,4 +425,4 @@ bool ToolbarNotify(NMHDR* header, LRESULT* result)
     return false;
 }
 
-}
+} // namespace win32ui

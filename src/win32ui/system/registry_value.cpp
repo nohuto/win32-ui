@@ -77,4 +77,4 @@ DWORD WriteRegistryString(HKEY root, const wchar_t* subkey, const wchar_t* name,
     return static_cast<DWORD>(RegSetKeyValueW(root, subkey, name, REG_SZ, value, static_cast<DWORD>((length + 1) * sizeof(wchar_t))));
 }
 
-}
+} // namespace win32ui

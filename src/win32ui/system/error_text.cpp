@@ -31,7 +31,7 @@ std::wstring Format(DWORD flags, HMODULE module, DWORD code)
     return std::wstring(text);
 }
 
-}
+} // namespace
 
 std::wstring FormatWin32Error(DWORD code)
 {
@@ -69,4 +69,4 @@ DWORD Win32FromHResult(HRESULT hr) noexcept
     return HRESULT_FACILITY(hr) == FACILITY_WIN32 ? HRESULT_CODE(hr) : static_cast<DWORD>(hr);
 }
 
-}
+} // namespace win32ui

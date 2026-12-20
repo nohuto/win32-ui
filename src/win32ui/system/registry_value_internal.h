@@ -14,4 +14,4 @@ using RegGetValueFunction = LSTATUS(WINAPI*)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDW
 
 DWORD ReadRegistryStringWith(RegGetValueFunction get_value, HKEY root, const wchar_t* subkey, const wchar_t* name, std::wstring* value, DWORD flags);
 
-}
+} // namespace win32ui

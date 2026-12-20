@@ -93,10 +93,12 @@ class LatestTask
     using Processor = std::function<void(std::unique_ptr<Task>, const std::atomic_bool&)>;
 
     LatestTask() = default;
+
     ~LatestTask()
     {
         Stop();
     }
+
     LatestTask(const LatestTask&) = delete;
     LatestTask& operator=(const LatestTask&) = delete;
 
@@ -219,10 +221,12 @@ class DebouncedTask
     using Handler = std::function<void(Task)>;
 
     DebouncedTask() = default;
+
     ~DebouncedTask()
     {
         Stop();
     }
+
     DebouncedTask(const DebouncedTask&) = delete;
     DebouncedTask& operator=(const DebouncedTask&) = delete;
 
@@ -342,4 +346,4 @@ class DebouncedTask
     Handler handler_;
 };
 
-}
+} // namespace win32ui

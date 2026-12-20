@@ -23,4 +23,4 @@ void SetAutoCompleteEnabled(bool enabled) noexcept;
 void ApplyAutoCompleteTheme();
 std::vector<std::wstring> SuggestComboPaths(HWND combo, std::wstring_view text);
 
-}
+} // namespace win32ui

@@ -11,4 +11,4 @@ namespace win32ui
 int CompareOrdinalPieces(std::wstring_view left, std::wstring_view right, size_t piece) noexcept;
 size_t FindInsensitiveScan(std::wstring_view text, std::wstring_view needle) noexcept;
 
-}
+} // namespace win32ui

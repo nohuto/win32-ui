@@ -52,7 +52,7 @@ LRESULT CALLBACK NameProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
     return DefSubclassProc(window, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 void SetAccessibleName(HWND window, std::wstring_view name)
 {
@@ -77,4 +77,4 @@ void ReleaseAccessibility()
     g_services_tried = false;
 }
 
-}
+} // namespace win32ui

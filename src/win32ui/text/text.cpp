@@ -26,7 +26,7 @@ void TranslateWindowText(HWND window)
     }
 }
 
-}
+} // namespace
 
 void SetTextHook(TextHook hook) noexcept
 {
@@ -60,4 +60,4 @@ void TranslateWindowTexts(HWND window)
     );
 }
 
-}
+} // namespace win32ui

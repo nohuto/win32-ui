@@ -22,4 +22,4 @@ struct CheckListSpec
 
 DWORD PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* checked);
 
-}
+} // namespace win32ui

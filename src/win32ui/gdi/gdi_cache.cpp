@@ -58,7 +58,7 @@ class ObjectCache
 ObjectCache<HBRUSH> g_brushes;
 ObjectCache<HPEN> g_pens;
 
-}
+} // namespace
 
 HBRUSH CachedBrush(COLORREF color)
 {
@@ -70,4 +70,4 @@ HPEN CachedPen(COLORREF color, int width)
     return g_pens.FindOrCreate(color, width, [color, width] { return CreatePen(PS_SOLID, width, color); });
 }
 
-}
+} // namespace win32ui

@@ -178,7 +178,7 @@ class TextPromptDialog final : public DialogWindow
     HWND cancel_ = nullptr;
 };
 
-}
+} // namespace
 
 DWORD PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text)
 {
@@ -195,4 +195,4 @@ DWORD PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text)
     return 0;
 }
 
-}
+} // namespace win32ui

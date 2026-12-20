@@ -29,4 +29,4 @@ void ApplyFrame(const Hooks* hooks, HWND window)
     }
 }
 
-}
+} // namespace win32ui

@@ -34,4 +34,4 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks);
 
 void ReplaceMenuRange(HMENU popup, UINT first, UINT last, UINT before, std::span<const std::wstring> labels);
 
-}
+} // namespace win32ui

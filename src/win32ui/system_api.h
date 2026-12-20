@@ -36,4 +36,4 @@ inline const RTL_OSVERSIONINFOW& OsVersion() noexcept
     return version;
 }
 
-}
+} // namespace win32ui

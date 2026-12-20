@@ -27,22 +27,27 @@ class FontSet
 {
   public:
     void Create(UINT dpi);
+
     HFONT ui() const noexcept
     {
         return ui_.get();
     }
+
     UINT dpi() const noexcept
     {
         return dpi_;
     }
+
     int line_height() const noexcept
     {
         return line_height_;
     }
+
     int Grow(int dip) const noexcept
     {
         return MulDiv(dip, grow_percent_, 100);
     }
+
     int TextWidth(const wchar_t* text) const;
 
   private:
@@ -53,4 +58,4 @@ class FontSet
     int average_char_width_ = 7;
 };
 
-}
+} // namespace win32ui

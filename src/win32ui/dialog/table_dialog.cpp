@@ -440,7 +440,7 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
     }
 }
 
-}
+} // namespace
 
 DWORD ShowTables(HWND owner, const TablesSpec& spec)
 {
@@ -450,4 +450,4 @@ DWORD ShowTables(HWND owner, const TablesSpec& spec)
     return result == -1 && GetLastError() ? GetLastError() : 0;
 }
 
-}
+} // namespace win32ui

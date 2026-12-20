@@ -522,7 +522,7 @@ BOOL CALLBACK ThemePopup(HWND window, LPARAM)
     return TRUE;
 }
 
-}
+} // namespace
 
 IEnumString* CreateSuggestSource(HWND edit, AutoCompleteSuggest suggest)
 {
@@ -610,4 +610,4 @@ std::vector<std::wstring> SuggestComboPaths(HWND combo, std::wstring_view text)
     return items;
 }
 
-}
+} // namespace win32ui

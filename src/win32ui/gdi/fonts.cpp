@@ -65,7 +65,7 @@ UniqueFont CreateMonoFont(HFONT size_from, UINT dpi)
     return UniqueFont(CreateFontW(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, FF_MODERN, L"Consolas"));
 }
 
-}
+} // namespace
 
 void SetCustomFont(const LOGFONTW* font)
 {
@@ -197,4 +197,4 @@ void SetFontTree(HWND root, HFONT font)
     );
 }
 
-}
+} // namespace win32ui

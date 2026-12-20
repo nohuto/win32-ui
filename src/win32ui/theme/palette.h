@@ -60,4 +60,4 @@ bool ThemeMessage(UINT message, LPARAM lparam);
 const wchar_t* ThemeModeName(ThemeMode mode);
 bool ParseThemeMode(std::wstring_view name, ThemeMode* mode);
 
-}
+} // namespace win32ui

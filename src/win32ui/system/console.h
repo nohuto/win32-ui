@@ -20,4 +20,4 @@ DWORD WriteConsoleText(ConsoleStream stream, std::wstring_view text);
 DWORD WriteConsoleText(HANDLE console, std::wstring_view text);
 bool AttachTerminal();
 
-}
+} // namespace win32ui

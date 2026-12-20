@@ -15,4 +15,4 @@ bool ZoneLocalToUtc(const DYNAMIC_TIME_ZONE_INFORMATION& zone, const SYSTEMTIME&
 bool CachedZoneTimeToLocal(const DYNAMIC_TIME_ZONE_INFORMATION& zone, const FILETIME& utc, SYSTEMTIME* local) noexcept;
 std::wstring FormatDateTimeWith(const SYSTEMTIME& time, const wchar_t* date_pattern, const wchar_t* time_pattern);
 
-}
+} // namespace win32ui

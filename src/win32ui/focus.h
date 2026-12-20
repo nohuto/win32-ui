@@ -16,4 +16,4 @@ bool TextInputOwnsKey(const MSG& message) noexcept;
 HWND CyclePane(HWND window, std::span<const HWND> panes, bool forward) noexcept;
 HWND ActivationFocus(HWND window, WPARAM wparam, HWND* last) noexcept;
 
-}
+} // namespace win32ui

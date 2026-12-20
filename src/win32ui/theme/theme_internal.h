@@ -14,4 +14,4 @@ TextRole GetTextRole(HWND label);
 void SetThemeClass(HWND window, const wchar_t* dark_class = L"DarkMode_Explorer", const wchar_t* light_class = L"Explorer");
 BOOL CALLBACK RefreshLibraryControl(HWND window, LPARAM);
 
-}
+} // namespace win32ui

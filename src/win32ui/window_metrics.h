@@ -14,10 +14,12 @@ void SetDpiOverride(UINT dpi);
 UINT DpiOverride();
 
 UINT WindowDpi(HWND hwnd);
+
 inline int Scale(int dip, UINT dpi)
 {
     return MulDiv(dip, static_cast<int>(dpi), 96);
 }
+
 inline int Unscale(int pixels, UINT dpi)
 {
     return dpi ? MulDiv(pixels, 96, static_cast<int>(dpi)) : pixels;
@@ -30,4 +32,4 @@ void ClampToWorkArea(RECT* rect);
 void RaiseMinTrackSize(HWND window, MINMAXINFO* info, SIZE size_dip, UINT dpi, bool client);
 void ApplySuggestedRect(HWND window, const RECT* suggested);
 
-}
+} // namespace win32ui

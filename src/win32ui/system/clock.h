@@ -21,12 +21,14 @@ struct QpcClock
         }();
         return frequency;
     }
+
     static int64_t Now() noexcept
     {
         LARGE_INTEGER value = {};
         QueryPerformanceCounter(&value);
         return value.QuadPart;
     }
+
     static int64_t TicksToMicroseconds(int64_t ticks) noexcept
     {
         const int64_t frequency = Frequency();
@@ -36,4 +38,4 @@ struct QpcClock
     }
 };
 
-}
+} // namespace win32ui

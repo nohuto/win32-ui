@@ -37,4 +37,4 @@ struct TablesSpec
 
 DWORD ShowTables(HWND owner, const TablesSpec& spec);
 
-}
+} // namespace win32ui

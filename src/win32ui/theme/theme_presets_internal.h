@@ -42,4 +42,4 @@ std::wstring FormatThemePresets(const std::vector<ThemePreset>& presets);
 std::wstring FormatThemeColor(COLORREF color);
 bool ParseThemeColor(std::wstring_view text, COLORREF* color);
 
-}
+} // namespace win32ui

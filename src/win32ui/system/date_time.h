@@ -28,4 +28,4 @@ bool FileTimeToLocal(const FILETIME& utc, SYSTEMTIME* local) noexcept;
 bool LocalToFileTime(const SYSTEMTIME& local, FILETIME* utc) noexcept;
 std::wstring FormatFileTime(const FILETIME& utc, bool with_seconds = false);
 
-}
+} // namespace win32ui

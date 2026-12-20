@@ -28,4 +28,4 @@ DWORD ImpersonateTrustedInstaller();
 ULONGLONG ProcessCreationTime(DWORD process_id);
 DWORD WaitForProcessExit(DWORD process_id, ULONGLONG creation_time, DWORD timeout_ms);
 
-}
+} // namespace win32ui

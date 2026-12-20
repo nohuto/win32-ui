@@ -17,4 +17,4 @@ std::wstring FormatModuleError(DWORD code, const wchar_t* module);
 DWORD Win32FromNtStatus(LONG status) noexcept;
 DWORD Win32FromHResult(HRESULT hr) noexcept;
 
-}
+} // namespace win32ui

@@ -53,4 +53,4 @@ void RecentList::Assign(std::vector<std::wstring> items)
     items_ = std::move(items);
 }
 
-}
+} // namespace win32ui

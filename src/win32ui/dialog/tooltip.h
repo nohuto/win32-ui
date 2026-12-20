@@ -12,4 +12,4 @@ namespace win32ui
 HWND AddTooltip(HWND owner, HWND control, const wchar_t* text);
 bool PlaceTipNearCursor(HWND tip, UINT dpi);
 
-}
+} // namespace win32ui

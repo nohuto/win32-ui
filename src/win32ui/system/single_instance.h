@@ -19,4 +19,4 @@ DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD 
 // filters stray and foreign messages, it is no authentication
 bool ReadInstanceText(WPARAM wparam, LPARAM lparam, size_t max_chars, ULONG_PTR* id, std::wstring* text);
 
-}
+} // namespace win32ui

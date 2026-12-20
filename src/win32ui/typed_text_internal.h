@@ -49,4 +49,4 @@ struct TypedText
     }
 };
 
-}
+} // namespace win32ui

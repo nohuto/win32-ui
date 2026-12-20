@@ -19,4 +19,4 @@ void SetComboIndex(HWND combo, int index);
 bool SelectComboText(HWND combo, const wchar_t* text);
 int ComboFitWidth(HWND combo);
 
-}
+} // namespace win32ui

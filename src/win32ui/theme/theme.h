@@ -34,4 +34,4 @@ ListViewHooks DialogListHooks(bool (*row_menu)(void* context, HWND list, int row
 // hooks must outlive the list
 bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 0, std::vector<ListColumn> columns = {});
 
-}
+} // namespace win32ui

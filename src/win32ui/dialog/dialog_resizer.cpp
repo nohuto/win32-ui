@@ -99,4 +99,4 @@ void DialogResizer::Rescale(UINT from_dpi, UINT to_dpi)
     client_ = {scale(client_.cx), scale(client_.cy)};
 }
 
-}
+} // namespace win32ui

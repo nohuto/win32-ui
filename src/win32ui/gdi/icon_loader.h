@@ -22,4 +22,4 @@ UniqueIcon LoadIconLocation(PCWSTR path, int selector, int pixels);
 // null requests a blank cell, other icons are consumed even on failure
 UniqueImageList CreateIconStrip(int size, int count, const std::function<HICON(int index)>& load);
 
-}
+} // namespace win32ui

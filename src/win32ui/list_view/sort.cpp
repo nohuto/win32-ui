@@ -121,7 +121,7 @@ int CALLBACK CompareItems(LPARAM left, LPARAM right, LPARAM parameter)
     return CompareSorted(sort.column, sort.ascending, *sort.earlier, [&](int column) { return sort.compare(left, right, column, sort.context); });
 }
 
-}
+} // namespace
 
 int CompareListText(std::wstring_view left, std::wstring_view right, bool numbers)
 {
@@ -249,4 +249,4 @@ void UpdateListViewSort(HWND list, int column, bool ascending)
     }
 }
 
-}
+} // namespace win32ui

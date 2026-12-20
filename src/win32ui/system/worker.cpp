@@ -15,7 +15,7 @@ namespace
 // shared generation prevents recreated sessions from accepting old completions for the same source
 std::atomic<uint64_t> g_generation{0};
 
-}
+} // namespace
 
 DWORD NameThread(HANDLE thread, const wchar_t* name) noexcept
 {
@@ -130,4 +130,4 @@ void Session::Run(std::unique_ptr<Task> task, uint64_t generation) noexcept
     running_.store(false);
 }
 
-}
+} // namespace win32ui

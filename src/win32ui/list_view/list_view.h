@@ -69,6 +69,7 @@ struct ListSelection
     int mark = -1;
     bool all = false;
 };
+
 ListSelection CaptureListSelection(HWND list);
 void ApplyListSelection(HWND list, const ListSelection& selection);
 void SelectAllListItems(HWND list);
@@ -82,4 +83,4 @@ bool ListViewItemData(HWND list, int row, LPARAM* data);
 bool SelectedListViewData(HWND list, LPARAM* data);
 int FindListViewItemByData(HWND list, LPARAM data);
 
-}
+} // namespace win32ui

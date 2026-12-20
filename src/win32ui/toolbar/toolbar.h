@@ -36,4 +36,4 @@ int ToolbarHeight(HWND toolbar);
 void EnableToolbarButton(HWND toolbar, int command, bool enabled);
 bool ToolbarNotify(NMHDR* header, LRESULT* result);
 
-}
+} // namespace win32ui

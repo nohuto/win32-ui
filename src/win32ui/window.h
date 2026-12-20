@@ -35,4 +35,4 @@ class RedrawScope
     UINT flags_;
 };
 
-}
+} // namespace win32ui

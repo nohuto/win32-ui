@@ -19,4 +19,4 @@ std::wstring ListCellText(HWND list, int row, int subitem);
 int ColumnSubItem(HWND list, int position);
 void RecordListSort(HWND list, int subitem, int bits);
 
-}
+} // namespace win32ui

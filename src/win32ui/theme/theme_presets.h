@@ -55,4 +55,4 @@ ThemePresetResult WriteThemePresets(const std::wstring& path, const std::vector<
 
 const ThemePreset* FindThemePreset(const std::vector<ThemePreset>& presets, std::wstring_view name);
 
-}
+} // namespace win32ui

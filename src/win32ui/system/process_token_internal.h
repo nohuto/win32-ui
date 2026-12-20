@@ -24,4 +24,4 @@ inline DWORD LastError()
     return error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
 }
 
-}
+} // namespace win32ui

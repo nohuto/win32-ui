@@ -247,10 +247,12 @@ class TabAccessible final : public IAccessible
         AddRef();
         return S_OK;
     }
+
     ULONG STDMETHODCALLTYPE AddRef() override
     {
         return static_cast<ULONG>(InterlockedIncrement(&references_));
     }
+
     ULONG STDMETHODCALLTYPE Release() override
     {
         const LONG left = InterlockedDecrement(&references_);
@@ -260,6 +262,7 @@ class TabAccessible final : public IAccessible
         }
         return static_cast<ULONG>(left);
     }
+
     HRESULT STDMETHODCALLTYPE GetTypeInfoCount(UINT* count) override
     {
         if (count)
@@ -268,14 +271,17 @@ class TabAccessible final : public IAccessible
         }
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE GetTypeInfo(UINT, LCID, ITypeInfo**) override
     {
         return E_NOTIMPL;
     }
+
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*) override
     {
         return E_NOTIMPL;
     }
+
     HRESULT STDMETHODCALLTYPE Invoke(DISPID, REFIID, LCID, WORD, DISPPARAMS*, VARIANT*, EXCEPINFO*, UINT*) override
     {
         return E_NOTIMPL;
@@ -285,6 +291,7 @@ class TabAccessible final : public IAccessible
     {
         return Connected() ? standard_.get()->get_accParent(parent) : CO_E_OBJNOTCONNECTED;
     }
+
     HRESULT STDMETHODCALLTYPE get_accChildCount(long* count) override
     {
         TabState* state = *link_;
@@ -301,6 +308,7 @@ class TabAccessible final : public IAccessible
         *count = tab_count_ + static_cast<long>(closes_.size());
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE get_accChild(VARIANT child, IDispatch** dispatch) override
     {
         if (!Connected())
@@ -314,6 +322,7 @@ class TabAccessible final : public IAccessible
         *dispatch = nullptr;
         return S_FALSE;
     }
+
     HRESULT STDMETHODCALLTYPE get_accName(VARIANT child, BSTR* name) override
     {
         if (!Connected())
@@ -327,6 +336,7 @@ class TabAccessible final : public IAccessible
         *name = SysAllocString(Text(L"Close Tab"));
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE get_accValue(VARIANT child, BSTR* value) override
     {
         if (!Connected())
@@ -335,6 +345,7 @@ class TabAccessible final : public IAccessible
         }
         return CloseIndex(child) < 0 ? standard_.get()->get_accValue(child, value) : Nothing(value);
     }
+
     HRESULT STDMETHODCALLTYPE get_accDescription(VARIANT child, BSTR* description) override
     {
         if (!Connected())
@@ -351,6 +362,7 @@ class TabAccessible final : public IAccessible
         *description = SysAllocStringLen(text.data(), static_cast<UINT>(text.size()));
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE get_accRole(VARIANT child, VARIANT* role) override
     {
         if (!Connected())
@@ -365,6 +377,7 @@ class TabAccessible final : public IAccessible
         role->lVal = ROLE_SYSTEM_PUSHBUTTON;
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE get_accState(VARIANT child, VARIANT* state_out) override
     {
         TabState* state = *link_;
@@ -387,6 +400,7 @@ class TabAccessible final : public IAccessible
         state_out->lVal = (visible ? 0 : STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN) | (EnabledUpTo(strip_, GetAncestor(strip_, GA_ROOT)) ? 0 : STATE_SYSTEM_UNAVAILABLE);
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE get_accHelp(VARIANT child, BSTR* help) override
     {
         if (!Connected())
@@ -395,6 +409,7 @@ class TabAccessible final : public IAccessible
         }
         return CloseIndex(child) < 0 ? standard_.get()->get_accHelp(child, help) : Nothing(help);
     }
+
     HRESULT STDMETHODCALLTYPE get_accHelpTopic(BSTR* file, VARIANT child, long* topic) override
     {
         if (!Connected())
@@ -403,6 +418,7 @@ class TabAccessible final : public IAccessible
         }
         return CloseIndex(child) < 0 ? standard_.get()->get_accHelpTopic(file, child, topic) : S_FALSE;
     }
+
     HRESULT STDMETHODCALLTYPE get_accKeyboardShortcut(VARIANT child, BSTR* shortcut) override
     {
         if (!Connected())
@@ -411,14 +427,17 @@ class TabAccessible final : public IAccessible
         }
         return CloseIndex(child) < 0 ? standard_.get()->get_accKeyboardShortcut(child, shortcut) : Nothing(shortcut);
     }
+
     HRESULT STDMETHODCALLTYPE get_accFocus(VARIANT* child) override
     {
         return Connected() ? standard_.get()->get_accFocus(child) : CO_E_OBJNOTCONNECTED;
     }
+
     HRESULT STDMETHODCALLTYPE get_accSelection(VARIANT* children) override
     {
         return Connected() ? standard_.get()->get_accSelection(children) : CO_E_OBJNOTCONNECTED;
     }
+
     HRESULT STDMETHODCALLTYPE get_accDefaultAction(VARIANT child, BSTR* action) override
     {
         if (!Connected())
@@ -427,6 +446,7 @@ class TabAccessible final : public IAccessible
         }
         return CloseIndex(child) < 0 ? standard_.get()->get_accDefaultAction(child, action) : get_accName(child, action);
     }
+
     HRESULT STDMETHODCALLTYPE accSelect(long flags, VARIANT child) override
     {
         if (!Connected())
@@ -435,6 +455,7 @@ class TabAccessible final : public IAccessible
         }
         return CloseIndex(child) < 0 ? standard_.get()->accSelect(flags, child) : S_FALSE;
     }
+
     HRESULT STDMETHODCALLTYPE accLocation(long* left, long* top, long* width, long* height, VARIANT child) override
     {
         TabState* state = *link_;
@@ -460,6 +481,7 @@ class TabAccessible final : public IAccessible
         *height = close.bottom - close.top;
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE accNavigate(long direction, VARIANT start, VARIANT* end) override
     {
         if (!Connected())
@@ -468,6 +490,7 @@ class TabAccessible final : public IAccessible
         }
         return CloseIndex(start) < 0 ? standard_.get()->accNavigate(direction, start, end) : S_FALSE;
     }
+
     HRESULT STDMETHODCALLTYPE accHitTest(long x, long y, VARIANT* child) override
     {
         TabState* state = *link_;
@@ -502,6 +525,7 @@ class TabAccessible final : public IAccessible
         }
         return standard_.get()->accHitTest(x, y, child);
     }
+
     HRESULT STDMETHODCALLTYPE accDoDefaultAction(VARIANT child) override
     {
         TabState* state = *link_;
@@ -537,10 +561,12 @@ class TabAccessible final : public IAccessible
         }
         return E_FAIL;
     }
+
     HRESULT STDMETHODCALLTYPE put_accName(VARIANT, BSTR) override
     {
         return E_NOTIMPL;
     }
+
     HRESULT STDMETHODCALLTYPE put_accValue(VARIANT, BSTR) override
     {
         return E_NOTIMPL;
@@ -551,6 +577,7 @@ class TabAccessible final : public IAccessible
     {
         return *link_ != nullptr;
     }
+
     void SnapshotCloses(const TabState* state)
     {
         tab_changes_ = state->tab_changes;
@@ -564,6 +591,7 @@ class TabAccessible final : public IAccessible
             }
         }
     }
+
     int CloseIndex(const VARIANT& child)
     {
         TabState* state = *link_;
@@ -587,6 +615,7 @@ class TabAccessible final : public IAccessible
         const auto position = static_cast<size_t>(child.lVal - tab_count_ - 1);
         return position < closes_.size() ? closes_[position] : -1;
     }
+
     static HRESULT Nothing(BSTR* text)
     {
         *text = nullptr;
@@ -938,7 +967,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     return DefSubclassProc(strip, message, wparam, lparam);
 }
 
-}
+} // namespace
 
 HWND CreateTabStrip(HWND parent, int id, const wchar_t* name, const TabStripHooks* hooks)
 {
@@ -1070,4 +1099,4 @@ void DrawCloseGlyph(HDC hdc, const RECT& rect, COLORREF color, UINT dpi)
     SelectObject(hdc, old_pen);
 }
 
-}
+} // namespace win32ui

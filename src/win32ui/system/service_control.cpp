@@ -59,4 +59,4 @@ DWORD StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status)
     return status->dwWin32ExitCode != ERROR_SUCCESS ? status->dwWin32ExitCode : ERROR_SERVICE_NOT_ACTIVE;
 }
 
-}
+} // namespace win32ui

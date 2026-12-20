@@ -22,4 +22,4 @@ DWORD LoadLanguage(const wchar_t* folder, std::wstring_view code);
 std::vector<LanguagePack> InstalledLanguages(const wchar_t* folder);
 const wchar_t* Translate(const wchar_t* english) noexcept;
 
-}
+} // namespace win32ui

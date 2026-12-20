@@ -18,4 +18,4 @@ FARPROC UxthemeOrdinal(WORD ordinal);
 bool ThemeHighContrast();
 bool ThemeStatusBarCustom();
 
-}
+} // namespace win32ui

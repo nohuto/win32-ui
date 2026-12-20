@@ -71,4 +71,4 @@ DWORD Sha256(std::string_view bytes, Sha256Digest* digest)
     return hash.Finish(digest);
 }
 
-}
+} // namespace win32ui
