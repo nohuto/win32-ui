@@ -269,15 +269,14 @@ void Paint(HWND bar, const StatusState* state, HDC hdc, const ThemeColors& color
     if (GripShown(bar))
     {
         bool painted = false;
-        if (const HTHEME theme = OpenThemeData(bar, VSCLASS_STATUS))
+        if (const UniqueNative<HTHEME, CloseThemeData> theme{OpenThemeData(bar, VSCLASS_STATUS)})
         {
             SIZE grip = {};
-            if (SUCCEEDED(GetThemePartSize(theme, hdc, SP_GRIPPER, 0, &client, TS_DRAW, &grip)))
+            if (SUCCEEDED(GetThemePartSize(theme.get(), hdc, SP_GRIPPER, 0, &client, TS_DRAW, &grip)))
             {
                 const RECT rect = {client.right - grip.cx, client.bottom - grip.cy, client.right, client.bottom};
-                painted = SUCCEEDED(DrawThemeBackground(theme, hdc, SP_GRIPPER, 0, &rect, nullptr));
+                painted = SUCCEEDED(DrawThemeBackground(theme.get(), hdc, SP_GRIPPER, 0, &rect, nullptr));
             }
-            CloseThemeData(theme);
         }
         if (!painted)
         {

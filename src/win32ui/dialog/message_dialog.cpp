@@ -16,7 +16,6 @@
 #include "win32ui/system/strings.h"
 #include "win32ui/text/text.h"
 #include "win32ui/window.h"
-#include "win32ui/window_metrics.h"
 #include "win32ui/window_metrics_internal.h"
 
 #include <commctrl.h>
@@ -422,31 +421,32 @@ void SplitMessageText(std::wstring_view text, std::wstring* message, std::wstrin
 
 bool CopyTextToClipboard(HWND owner, std::wstring_view text)
 {
-    const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
-    void* locked = memory ? GlobalLock(memory) : nullptr;
+    UniqueNative<HGLOBAL, GlobalFree> memory(GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t)));
+    void* locked = memory ? GlobalLock(memory.get()) : nullptr;
     if (!locked)
     {
         const DWORD error = GetLastError();
-        if (memory)
-        {
-            GlobalFree(memory);
-        }
+        memory.reset();
         SetLastError(error);
         return false;
     }
     std::memcpy(locked, text.data(), text.size() * sizeof(wchar_t));
     static_cast<wchar_t*>(locked)[text.size()] = L'\0';
-    GlobalUnlock(memory);
+    GlobalUnlock(memory.get());
     const bool opened = OpenClipboard(owner) != FALSE;
-    const bool ok = opened && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+    const bool ok = opened && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory.get());
     const DWORD error = GetLastError();
     if (opened)
     {
         CloseClipboard();
     }
-    if (!ok)
+    if (ok)
     {
-        GlobalFree(memory);
+        memory.release();
+    }
+    else
+    {
+        memory.reset();
         SetLastError(error);
     }
     return ok;

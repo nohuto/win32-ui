@@ -467,14 +467,13 @@ LRESULT CALLBACK SizeBoxProc(HWND box, UINT message, WPARAM wparam, LPARAM lpara
             RECT rect = {};
             GetClientRect(box, &rect);
             FillRect(dc, &rect, ThemeBrush(ThemeFill::kSurface));
-            if (HTHEME theme = OpenThemeData(box, VSCLASS_STATUS))
+            if (const UniqueNative<HTHEME, CloseThemeData> theme{OpenThemeData(box, VSCLASS_STATUS)})
             {
                 SIZE grip = {};
-                GetThemePartSize(theme, dc, SP_GRIPPER, 0, &rect, TS_DRAW, &grip);
+                GetThemePartSize(theme.get(), dc, SP_GRIPPER, 0, &rect, TS_DRAW, &grip);
                 rect.left = rect.right - grip.cx;
                 rect.top = rect.bottom - grip.cy;
-                DrawThemeBackground(theme, dc, SP_GRIPPER, 0, &rect, nullptr);
-                CloseThemeData(theme);
+                DrawThemeBackground(theme.get(), dc, SP_GRIPPER, 0, &rect, nullptr);
             }
             EndPaint(box, &ps);
             return 0;

@@ -4,9 +4,9 @@
 #pragma once
 
 #include <windows.h>
-
 #include <commctrl.h>
 
+#include <cwchar>
 #include <string>
 
 namespace win32ui
@@ -21,6 +21,12 @@ bool ClassIs(HWND window, const wchar_t* name) noexcept;
 bool ChildRect(HWND parent, HWND child, RECT* rect) noexcept;
 bool EnsureSubclass(HWND window, SUBCLASSPROC proc, UINT_PTR id) noexcept;
 DWORD RegisterWindowClass(HINSTANCE instance, const wchar_t* name, WNDPROC proc, int icon, UINT style = 0, int window_extra = 0) noexcept;
+
+template <size_t N>
+bool ClassIs(const wchar_t (&actual)[N], const wchar_t* name) noexcept
+{
+    return _wcsicmp(actual, name) == 0;
+}
 
 class RedrawScope
 {

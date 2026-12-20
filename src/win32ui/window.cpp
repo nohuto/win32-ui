@@ -82,7 +82,7 @@ bool ClassIs(HWND window, const wchar_t* name) noexcept
 {
     // class names have up to 256 characters
     wchar_t buffer[257];
-    return window && GetClassNameW(window, buffer, static_cast<int>(std::size(buffer))) > 0 && _wcsicmp(buffer, name) == 0;
+    return window && GetClassNameW(window, buffer, static_cast<int>(std::size(buffer))) > 0 && ClassIs(buffer, name);
 }
 
 bool ChildRect(HWND parent, HWND child, RECT* rect) noexcept

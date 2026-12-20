@@ -4,6 +4,7 @@
 #include "win32ui/menu/popup_menu.h"
 
 #include "win32ui/dialog/dialog_window.h"
+#include "win32ui/handle_owner.h"
 
 #include <algorithm>
 #include <string_view>
@@ -198,13 +199,9 @@ void AppendRadioItem(HMENU menu, UINT_PTR id, const wchar_t* text, const wchar_t
 
 int TrackContextMenu(HMENU menu, POINT screen, HWND owner)
 {
-    int command = 0;
-    {
-        const ModalScope modal;
-        command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, owner, nullptr);
-    }
-    DestroyMenu(menu);
-    return command;
+    const UniqueNative<HMENU, DestroyMenu> popup(menu);
+    const ModalScope modal;
+    return TrackPopupMenu(popup.get(), TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, owner, nullptr);
 }
 
 int TrackDropdownMenu(HMENU menu, const RECT& button, HWND owner)

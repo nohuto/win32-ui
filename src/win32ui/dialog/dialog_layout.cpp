@@ -6,6 +6,7 @@
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_metrics.h"
 #include "win32ui/gdi/gdi_cache.h"
+#include "win32ui/handle_owner.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
@@ -18,7 +19,6 @@
 
 #include <algorithm>
 #include <climits>
-#include <cwchar>
 #include <iterator>
 #include <numeric>
 #include <string>
@@ -249,10 +249,10 @@ int TextFitWidth(HWND control)
 {
     wchar_t class_name[16] = {};
     GetClassNameW(control, class_name, static_cast<int>(std::size(class_name)));
-    const Kind kind = _wcsicmp(class_name, WC_BUTTONW) == 0   ? Kind::kButton
-                      : _wcsicmp(class_name, WC_LINK) == 0    ? Kind::kLink
-                      : _wcsicmp(class_name, WC_STATICW) == 0 ? Kind::kLabel
-                                                              : Kind::kOther;
+    const Kind kind = ClassIs(class_name, WC_BUTTONW)   ? Kind::kButton
+                      : ClassIs(class_name, WC_LINK)    ? Kind::kLink
+                      : ClassIs(class_name, WC_STATICW) ? Kind::kLabel
+                                                        : Kind::kOther;
     if (kind == Kind::kOther)
     {
         return 0;
@@ -373,14 +373,14 @@ void FitDialogText(HWND dialog)
         }
         wchar_t class_name[16] = {};
         GetClassNameW(child, class_name, static_cast<int>(std::size(class_name)));
-        const bool button = _wcsicmp(class_name, WC_BUTTONW) == 0;
+        const bool button = ClassIs(class_name, WC_BUTTONW);
         const LONG_PTR type = style & BS_TYPEMASK;
         Control control;
         control.hwnd = child;
         ChildRect(dialog, child, &control.rect);
         control.initial = control.rect;
         control.fit = TextFitWidth(child);
-        control.field = !button && (_wcsicmp(class_name, WC_STATICW) != 0 || GetWindowTextLengthW(child) == 0);
+        control.field = !button && (!ClassIs(class_name, WC_STATICW) || GetWindowTextLengthW(child) == 0);
         control.push = button && (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON);
         control.group = button && type == BS_GROUPBOX;
         control.option = button && (type == BS_AUTORADIOBUTTON || type == BS_RADIOBUTTON || type == BS_AUTOCHECKBOX || type == BS_CHECKBOX);
@@ -720,12 +720,11 @@ void EraseDialogBackground(HWND dialog, HDC hdc, HBRUSH background)
     {
         return;
     }
-    HTHEME theme = OpenThemeData(dialog, VSCLASS_STATUS);
-    RECT grip = SizeGripRect(dialog, theme);
+    const UniqueNative<HTHEME, CloseThemeData> theme(OpenThemeData(dialog, VSCLASS_STATUS));
+    RECT grip = SizeGripRect(dialog, theme.get());
     if (theme)
     {
-        DrawThemeBackground(theme, hdc, SP_GRIPPER, 0, &grip, nullptr);
-        CloseThemeData(theme);
+        DrawThemeBackground(theme.get(), hdc, SP_GRIPPER, 0, &grip, nullptr);
         return;
     }
     DrawFrameControl(hdc, &grip, DFC_SCROLL, DFCS_SCROLLSIZEGRIP);
@@ -737,12 +736,8 @@ bool IsOnSizeGrip(HWND dialog, LPARAM screen_point)
     {
         return false;
     }
-    HTHEME theme = OpenThemeData(dialog, VSCLASS_STATUS);
-    const RECT grip = SizeGripRect(dialog, theme);
-    if (theme)
-    {
-        CloseThemeData(theme);
-    }
+    const UniqueNative<HTHEME, CloseThemeData> theme(OpenThemeData(dialog, VSCLASS_STATUS));
+    const RECT grip = SizeGripRect(dialog, theme.get());
     POINT point = {GET_X_LPARAM(screen_point), GET_Y_LPARAM(screen_point)};
     ScreenToClient(dialog, &point);
     return PtInRect(&grip, point) != FALSE;

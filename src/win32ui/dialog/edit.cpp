@@ -13,7 +13,6 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <cwchar>
 #include <iterator>
 #include <new>
 #include <string>

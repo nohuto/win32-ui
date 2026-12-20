@@ -13,7 +13,6 @@
 #include <cerrno>
 #include <clocale>
 #include <cstdlib>
-#include <cwctype>
 #include <iterator>
 #include <string>
 #include <utility>

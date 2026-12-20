@@ -28,7 +28,6 @@
 #include <vssym32.h>
 
 #include <algorithm>
-#include <cwchar>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -109,11 +108,11 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
                                       : CBS_UNCHECKEDNORMAL;
     const int state = normal + (interaction - CBS_UNCHECKEDNORMAL);
 
-    HTHEME button_theme = OpenThemeData(draw->hdr.hwndFrom, L"Button");
+    const UniqueNative<HTHEME, CloseThemeData> button_theme(OpenThemeData(draw->hdr.hwndFrom, L"Button"));
     SIZE box_size = {};
     if (button_theme)
     {
-        GetThemePartSize(button_theme, hdc, part, state, nullptr, TS_TRUE, &box_size);
+        GetThemePartSize(button_theme.get(), hdc, part, state, nullptr, TS_TRUE, &box_size);
     }
     if (box_size.cx <= 0 || box_size.cy <= 0)
     {
@@ -130,7 +129,7 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     box.bottom = box.top + box_size.cy;
     if (button_theme)
     {
-        DrawThemeBackground(button_theme, hdc, part, state, &box, nullptr);
+        DrawThemeBackground(button_theme.get(), hdc, part, state, &box, nullptr);
     }
     else
     {
@@ -158,8 +157,7 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
         options.dwSize = sizeof(options);
         options.dwFlags = DTT_TEXTCOLOR;
         options.crText = text_color;
-        DrawThemeTextEx(button_theme, hdc, part, state, text.c_str(), -1, format, &text_rect, &options);
-        CloseThemeData(button_theme);
+        DrawThemeTextEx(button_theme.get(), hdc, part, state, text.c_str(), -1, format, &text_rect, &options);
     }
     else
     {
@@ -229,13 +227,13 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
     const COLORREF text = enabled ? colors.text : colors.muted_text;
     const COLORREF fill = hot ? colors.hover : colors.surface;
 
-    HTHEME combo_theme = OpenThemeData(combo, VSCLASS_COMBOBOX);
+    const UniqueNative<HTHEME, CloseThemeData> combo_theme(OpenThemeData(combo, VSCLASS_COMBOBOX));
     FillRect(hdc, kind == CBS_DROPDOWNLIST ? &rect : &button, CachedBrush(fill));
     if (combo_theme)
     {
         RECT arrow = button;
         OffsetRect(&arrow, 0, -1);
-        DrawThemeBackground(combo_theme, hdc, CP_DROPDOWNBUTTONRIGHT, enabled ? CBXSR_NORMAL : CBXSR_DISABLED, &arrow, nullptr);
+        DrawThemeBackground(combo_theme.get(), hdc, CP_DROPDOWNBUTTONRIGHT, enabled ? CBXSR_NORMAL : CBXSR_DISABLED, &arrow, nullptr);
     }
     else
     {
@@ -261,7 +259,7 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
             options.dwSize = sizeof(options);
             options.dwFlags = DTT_TEXTCOLOR;
             options.crText = text;
-            DrawThemeTextEx(combo_theme, hdc, CP_DROPDOWNITEM, enabled ? CBXSR_NORMAL : CBXSR_DISABLED, label.c_str(), -1, format, &text_rect, &options);
+            DrawThemeTextEx(combo_theme.get(), hdc, CP_DROPDOWNITEM, enabled ? CBXSR_NORMAL : CBXSR_DISABLED, label.c_str(), -1, format, &text_rect, &options);
         }
         else
         {
@@ -286,10 +284,6 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
     Rectangle(hdc, rect.left, rect.top, rect.right, rect.bottom);
     SelectObject(hdc, old_brush);
     SelectObject(hdc, old_pen);
-    if (combo_theme)
-    {
-        CloseThemeData(combo_theme);
-    }
     if (old_font)
     {
         SelectObject(hdc, old_font);
@@ -489,7 +483,7 @@ void ApplyControl(HWND window)
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
     const ThemeColors& colors = CurrentThemeColors();
     // keep the header sort arrow visible outside contrast mode
-    if (_wcsicmp(name, WC_HEADERW) == 0)
+    if (ClassIs(name, WC_HEADERW))
     {
         SetThemeClass(window, L"DarkMode_ItemsView", L"ItemsView");
     }
@@ -497,7 +491,7 @@ void ApplyControl(HWND window)
     {
         SetThemeClass(window);
     }
-    if (_wcsicmp(name, WC_COMBOBOXW) == 0)
+    if (ClassIs(name, WC_COMBOBOXW))
     {
         if (!GetWindowSubclass(window, ComboProc, kComboSubclassId, nullptr))
         {
@@ -514,11 +508,11 @@ void ApplyControl(HWND window)
         }
         SetThemeClass(window, L"CFD");
     }
-    else if (_wcsicmp(name, WC_EDITW) == 0)
+    else if (ClassIs(name, WC_EDITW))
     {
         RedrawWindow(window, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
     }
-    else if (_wcsicmp(name, WC_LISTVIEWW) == 0)
+    else if (ClassIs(name, WC_LISTVIEWW))
     {
         const COLORREF background = ThemeHighContrast() ? colors.background : colors.panel;
         ListView_SetBkColor(window, background);
@@ -531,7 +525,7 @@ void ApplyControl(HWND window)
             InvalidateRect(header, nullptr, TRUE);
         }
     }
-    else if (_wcsicmp(name, WC_TREEVIEWW) == 0)
+    else if (ClassIs(name, WC_TREEVIEWW))
     {
         const bool contrast = ThemeHighContrast();
         TreeView_SetBkColor(window, contrast ? CLR_NONE : colors.panel);
@@ -539,11 +533,11 @@ void ApplyControl(HWND window)
         TreeView_SetLineColor(window, contrast ? CLR_DEFAULT : colors.border);
         EnsureSubclass(window, TreeProc, kTreeSubclassId);
     }
-    else if (_wcsicmp(name, WC_BUTTONW) == 0 && (GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX)
+    else if (ClassIs(name, WC_BUTTONW) && (GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX)
     {
         EnsureSubclass(window, GroupBoxProc, kGroupBoxSubclassId);
     }
-    else if (_wcsicmp(name, TOOLBARCLASSNAMEW) == 0)
+    else if (ClassIs(name, TOOLBARCLASSNAMEW))
     {
         SetThemeClass(reinterpret_cast<HWND>(SendMessageW(window, TB_GETTOOLTIPS, 0, 0)));
     }
@@ -563,23 +557,23 @@ BOOL CALLBACK RefreshLibraryControl(HWND window, LPARAM)
 {
     wchar_t name[64] = {};
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
-    if (_wcsicmp(name, WC_LISTVIEWW) == 0)
+    if (ClassIs(name, WC_LISTVIEWW))
     {
         RefreshListView(window);
     }
-    else if (_wcsicmp(name, TOOLBARCLASSNAMEW) == 0)
+    else if (ClassIs(name, TOOLBARCLASSNAMEW))
     {
         RefreshToolbar(window);
     }
-    else if (_wcsicmp(name, STATUSCLASSNAMEW) == 0)
+    else if (ClassIs(name, STATUSCLASSNAMEW))
     {
         RefreshStatusBar(window);
     }
-    else if (_wcsicmp(name, WC_TABCONTROLW) == 0)
+    else if (ClassIs(name, WC_TABCONTROLW))
     {
         RefreshTabStrip(window);
     }
-    else if (_wcsicmp(name, L"win32ui.Splitter") == 0)
+    else if (ClassIs(name, L"win32ui.Splitter"))
     {
         InvalidateRect(window, nullptr, FALSE);
     }
