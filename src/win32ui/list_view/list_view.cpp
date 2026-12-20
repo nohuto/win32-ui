@@ -1245,7 +1245,7 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         break;
     // the vista target hides the dpi notification sent before the parent resizes
     case 0x02E2:
-        RememberWidths(list, state);
+        RefreshListView(list);
         break;
     case WM_SETFOCUS:
     case WM_KILLFOCUS:

@@ -349,7 +349,7 @@ HWND ModalOwner(HWND owner)
             return *open;
         }
     }
-    return root_owner;
+    return GetLastActivePopup(root_owner);
 }
 
 HMONITOR OpeningMonitor(HWND dialog, RECT* target)

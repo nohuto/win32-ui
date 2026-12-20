@@ -534,7 +534,7 @@ class TabAccessible final : public IAccessible
             return CO_E_OBJNOTCONNECTED;
         }
         const StatePin pin(state);
-        if (tab_count_ >= 0 && tab_changes_ != state->tab_changes)
+        if (tab_count_ >= 0 && tab_changes_ != state->tab_changes && child.vt == VT_I4 && child.lVal > tab_count_)
         {
             return E_FAIL;
         }
@@ -633,7 +633,6 @@ class TabAccessible final : public IAccessible
 
 void ForgetTabs(HWND strip, TabState* state)
 {
-    ++state->tab_changes;
     state->hot = -1;
     state->close_hot = -1;
     if (state->close_down >= 0)
@@ -933,6 +932,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     case TCM_INSERTITEMW:
     case TCM_DELETEITEM:
     case TCM_DELETEALLITEMS:
+        ++state->tab_changes;
         ForgetTabs(strip, state);
         state->row_height = 0;
         break;
