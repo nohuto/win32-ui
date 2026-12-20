@@ -480,16 +480,22 @@ class TabAccessible final : public IAccessible
         ScreenToClient(strip_, &point);
         RECT client = {};
         GetClientRect(strip_, &client);
-        if (PtInRect(&client, point))
+        if (PtInRect(&client, point) && (tab_count_ < 0 || tab_changes_ == state->tab_changes))
         {
-            SnapshotCloses(state);
-            for (size_t position = 0; position < closes_.size(); ++position)
+            TCHITTESTINFO hit = {point};
+            const int index = TabCtrl_HitTest(strip_, &hit);
+            RECT close = {};
+            if (CloseRect(strip_, state, index, &close) && PtInRect(&close, point))
             {
-                RECT close = {};
-                if (CloseRect(strip_, state, closes_[position], &close) && PtInRect(&close, point))
+                if (tab_count_ < 0)
+                {
+                    SnapshotCloses(state);
+                }
+                const auto position = std::find(closes_.begin(), closes_.end(), index);
+                if (position != closes_.end())
                 {
                     child->vt = VT_I4;
-                    child->lVal = tab_count_ + static_cast<long>(position) + 1;
+                    child->lVal = tab_count_ + static_cast<long>(position - closes_.begin()) + 1;
                     return S_OK;
                 }
             }
