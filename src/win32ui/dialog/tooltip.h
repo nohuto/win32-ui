@@ -8,8 +8,8 @@
 namespace win32ui
 {
 
-// text copied
-HWND AddTooltip(HWND owner, HWND control, const wchar_t* text);
+// text copied, use the parent rect for disabled controls
+HWND AddTooltip(HWND owner, HWND control, const wchar_t* text, bool parent_rect = false);
 bool PlaceTipNearCursor(HWND tip, UINT dpi);
 
 } // namespace win32ui
