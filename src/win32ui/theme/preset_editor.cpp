@@ -126,8 +126,13 @@ class PresetEditor final : public DialogWindow
         RefreshPresets();
     }
 
-    bool OnCommand(int id, int, HWND) override
+    bool OnCommand(int id, int, HWND control) override
     {
+        if (id == IDOK && control && GetFocus() == color_list_ && ListView_GetSelectedCount(color_list_) > 0)
+        {
+            EditColor();
+            return true;
+        }
         switch (id)
         {
         case kPresetNewId:
@@ -202,7 +207,19 @@ class PresetEditor final : public DialogWindow
                 SyncSelection();
             }
         }
-        else if (header->hwndFrom == color_list_ && header->code == NM_DBLCLK)
+        else if (header->hwndFrom == preset_list_ && header->code == LVN_KEYDOWN && GetFocus() == preset_list_)
+        {
+            const WORD key = reinterpret_cast<NMLVKEYDOWN*>(header)->wVKey;
+            if (key == VK_F2 || key == VK_DELETE)
+            {
+                OnCommand(key == VK_F2 ? kPresetRenameId : kPresetDeleteId, 0, nullptr);
+            }
+        }
+        else if (header->hwndFrom == color_list_ && header->code == LVN_ITEMCHANGED)
+        {
+            EnableWindow(GetDlgItem(hwnd(), kPresetEditColorId), CanEditColor());
+        }
+        else if (header->hwndFrom == color_list_ && header->code == LVN_ITEMACTIVATE)
         {
             EditColor();
         }
@@ -222,6 +239,11 @@ class PresetEditor final : public DialogWindow
     bool CanDelete()
     {
         return Selected() && presets_.size() > 1;
+    }
+
+    bool CanEditColor()
+    {
+        return Selected() && ListView_GetSelectedCount(color_list_) == 1;
     }
 
     static std::wstring AvailableName(const std::wstring& base, const auto& taken)
@@ -348,7 +370,7 @@ class PresetEditor final : public DialogWindow
     {
         ThemePreset* preset = Selected();
         LPARAM field = -1;
-        if (!preset || !SelectedListViewData(color_list_, &field) || field < 0 || static_cast<size_t>(field) >= std::size(kColorFields))
+        if (!CanEditColor() || !SelectedListViewData(color_list_, &field) || field < 0 || static_cast<size_t>(field) >= std::size(kColorFields))
         {
             return;
         }
@@ -403,33 +425,35 @@ class PresetEditor final : public DialogWindow
     void SyncSelection()
     {
         const ThemePreset* preset = Selected();
-        LPARAM field = -1;
-        const bool had_field = SelectedListViewData(color_list_, &field);
-        ListView_DeleteAllItems(color_list_);
-        if (preset)
+        if (!preset)
+        {
+            ListView_DeleteAllItems(color_list_);
+        }
+        else
         {
             for (size_t index = 0; index < std::size(kColorFields); ++index)
             {
                 const std::wstring hex = FormatThemeColor(preset->colors.*kColorFields[index].member);
-                LVITEMW item = {};
-                item.mask = LVIF_TEXT | LVIF_PARAM;
-                item.iItem = static_cast<int>(index);
-                item.pszText = const_cast<wchar_t*>(Text(kColorFields[index].label));
-                item.lParam = static_cast<LPARAM>(index);
-                const int row = ListView_InsertItem(color_list_, &item);
+                int row = FindListViewItemByData(color_list_, static_cast<LPARAM>(index));
+                if (row < 0)
+                {
+                    LVITEMW item = {};
+                    item.mask = LVIF_TEXT | LVIF_PARAM;
+                    item.iItem = static_cast<int>(index);
+                    item.pszText = const_cast<wchar_t*>(Text(kColorFields[index].label));
+                    item.lParam = static_cast<LPARAM>(index);
+                    row = ListView_InsertItem(color_list_, &item);
+                }
                 ListView_SetItemText(color_list_, row, 1, const_cast<wchar_t*>(hex.c_str()));
             }
             if (sort_column_ >= 0)
             {
                 SortListViewItems(color_list_, sort_column_, false, &sort_column_, &sort_ascending_, &sort_earlier_, CompareColors, this);
             }
-            if (had_field)
-            {
-                SelectOnlyListRow(color_list_, FindListViewItemByData(color_list_, field));
-            }
         }
         Button_SetCheck(dark_check_, preset && preset->colors.dark ? BST_CHECKED : BST_UNCHECKED);
-        for (const int id : {kPresetDuplicateId, kPresetRenameId, kPresetEditColorId, kPresetDarkId, kPresetApplyTemplateId})
+        EnableWindow(GetDlgItem(hwnd(), kPresetEditColorId), CanEditColor());
+        for (const int id : {kPresetDuplicateId, kPresetRenameId, kPresetDarkId, kPresetApplyTemplateId})
         {
             EnableWindow(GetDlgItem(hwnd(), id), preset != nullptr);
         }
@@ -448,21 +472,20 @@ class PresetEditor final : public DialogWindow
         {
             return true;
         }
-        const bool row = ListView_GetSelectedCount(list) > 0;
-        const UINT row_flags = MF_STRING | (row ? 0 : MF_GRAYED);
         if (list == preset_list_)
         {
+            const UINT row_flags = MF_STRING | (Selected() ? 0 : MF_GRAYED);
             AppendMenuItem(menu, MF_STRING, kPresetNewId, Text(L"New..."));
             AppendMenuItem(menu, row_flags, kPresetDuplicateId, Text(L"Duplicate"));
-            AppendMenuItem(menu, row_flags, kPresetRenameId, Text(L"Rename..."));
-            AppendMenuItem(menu, MF_STRING | (CanDelete() ? 0 : MF_GRAYED), kPresetDeleteId, Text(L"Delete"));
+            AppendMenuItem(menu, row_flags, kPresetRenameId, Text(L"Rename..."), L"F2");
+            AppendMenuItem(menu, MF_STRING | (CanDelete() ? 0 : MF_GRAYED), kPresetDeleteId, Text(L"Delete"), L"Del");
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuItem(menu, MF_STRING, kPresetImportId, Text(L"Import..."));
             AppendMenuItem(menu, MF_STRING, kPresetExportId, Text(L"Export..."));
         }
         else
         {
-            AppendMenuItem(menu, row_flags, kPresetEditColorId, Text(L"Edit Color..."));
+            AppendMenuItem(menu, MF_STRING | (CanEditColor() ? 0 : MF_GRAYED), kPresetEditColorId, Text(L"Edit Color..."), L"Enter");
         }
 
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
