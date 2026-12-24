@@ -126,6 +126,7 @@ class DialogWindow
 };
 
 using ProcDialogLayout = void (*)(HWND dialog, int width, int height, const FontSet& fonts);
+// param is in DWLP_USER before WM_INITDIALOG
 INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout = nullptr);
 HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HWND place_on);
 void EndDialogWindow(HWND dialog, INT_PTR result);

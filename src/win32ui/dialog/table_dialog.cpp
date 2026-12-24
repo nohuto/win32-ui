@@ -321,8 +321,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
     auto* state = reinterpret_cast<State*>(GetWindowLongPtrW(dialog, DWLP_USER));
     if (message == WM_INITDIALOG)
     {
-        state = reinterpret_cast<State*>(lparam);
-        SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(state));
         const TablesSpec& spec = *state->spec;
         SetWindowTextW(dialog, std::wstring(spec.title).c_str());
         SetDlgItemTextW(dialog, kIdentifierId, std::wstring(spec.identifier).c_str());

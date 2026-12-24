@@ -202,6 +202,7 @@ class ProcDialog final : public DialogWindow
   protected:
     void OnCreate() override
     {
+        SetWindowLongPtrW(hwnd(), DWLP_USER, param_);
         if (proc_(hwnd(), WM_INITDIALOG, reinterpret_cast<WPARAM>(GetNextDlgTabItem(hwnd(), nullptr, FALSE)), param_))
         {
             focus_ = GetNextDlgTabItem(hwnd(), nullptr, FALSE);
