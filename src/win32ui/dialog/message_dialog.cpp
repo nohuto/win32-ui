@@ -15,7 +15,6 @@
 #include "win32ui/system/shell_open.h"
 #include "win32ui/system/strings.h"
 #include "win32ui/text/text.h"
-#include "win32ui/theme/theme.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics_internal.h"
 
@@ -324,7 +323,7 @@ class AboutDialog final : public DialogWindow
     HWND ok_ = nullptr;
 };
 
-// only the native box has this class, library dialogs have their own
+// the font picker and the file dialog share this class, a cancel closes them too
 BOOL CALLBACK CancelMessageBox(HWND window, LPARAM)
 {
     if (ClassIs(window, L"#32770"))
