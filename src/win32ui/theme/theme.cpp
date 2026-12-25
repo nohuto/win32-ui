@@ -37,6 +37,7 @@ namespace
 constexpr UINT_PTR kComboSubclassId = 1;
 constexpr UINT_PTR kGroupBoxSubclassId = 2;
 constexpr UINT_PTR kTreeSubclassId = 3;
+constexpr UINT_PTR kLabelEditSubclassId = 4;
 constexpr int kCheckPaddingDip = 4;
 constexpr int kGroupTextInsetDip = 7;
 
@@ -444,6 +445,23 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     return DefSubclassProc(tree, message, wparam, lparam);
 }
 
+// lists and trees leave their rename box in the window color
+LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
+{
+    if (message == WM_CTLCOLOREDIT && !ThemeHighContrast())
+    {
+        const HDC hdc = reinterpret_cast<HDC>(wparam);
+        SetTextColor(hdc, CurrentThemeColors().text);
+        SetBkColor(hdc, CurrentThemeColors().panel);
+        return reinterpret_cast<LRESULT>(ThemeBrush(ThemeFill::kPanel));
+    }
+    if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(owner, LabelEditProc, kLabelEditSubclassId);
+    }
+    return DefSubclassProc(owner, message, wparam, lparam);
+}
+
 void ApplyControl(HWND window)
 {
     wchar_t name[64] = {};
@@ -479,6 +497,7 @@ void ApplyControl(HWND window)
         ListView_SetTextBkColor(window, background);
         ListView_SetTextColor(window, colors.text);
         SetThemeClass(ListView_GetToolTips(window));
+        EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
     }
     else if (ClassIs(name, WC_TREEVIEWW))
     {
@@ -487,6 +506,7 @@ void ApplyControl(HWND window)
         TreeView_SetTextColor(window, contrast ? CLR_NONE : colors.text);
         TreeView_SetLineColor(window, contrast ? CLR_DEFAULT : colors.border);
         EnsureSubclass(window, TreeProc, kTreeSubclassId);
+        EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
     }
     else if (ClassIs(name, WC_BUTTONW) && (GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX)
     {
