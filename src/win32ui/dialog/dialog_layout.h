@@ -13,15 +13,6 @@
 namespace win32ui
 {
 
-// app owns the theme
-struct DialogTheme
-{
-    void (*apply)(HWND dialog) = nullptr;
-    HBRUSH (*control_color)(UINT message, HDC hdc, HWND control) = nullptr;
-    bool (*custom_draw)(NMHDR* header, LRESULT* result) = nullptr;
-    void (*prepare)(HWND dialog) = nullptr;
-};
-
 HWND CreateControl(HWND parent, const wchar_t* class_name, const wchar_t* text, DWORD style, int id);
 void Place(HWND control, int x, int y, int width, int height);
 

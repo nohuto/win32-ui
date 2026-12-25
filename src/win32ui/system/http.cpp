@@ -88,10 +88,6 @@ using RequestOwner = std::unique_ptr<AsyncRequest, RequestCloser>;
 void CALLBACK RequestCallback(HINTERNET, DWORD_PTR context, DWORD status, void* info, DWORD length)
 {
     auto* request = reinterpret_cast<AsyncRequest*>(context);
-    if (!request)
-    {
-        return;
-    }
     switch (status)
     {
     case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:

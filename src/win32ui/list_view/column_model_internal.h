@@ -32,7 +32,6 @@ class ColumnModel
     std::wstring Title(int subitem) const;
     void RecordSort(int subitem, int bits);
     LRESULT Direct(HWND list, UINT message, WPARAM wparam, LPARAM lparam) const;
-    bool Local() const;
 
   private:
     struct Column
@@ -69,7 +68,6 @@ class ColumnModel
     Pending pending_;
     const NMHDR* raw_notify_ = nullptr;
     WNDPROC native_ = nullptr;
-    DWORD thread_ = 0;
 };
 
 std::wstring HeaderText(HWND header, int index, std::wstring_view fallback = {});

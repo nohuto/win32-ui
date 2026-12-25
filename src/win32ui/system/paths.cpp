@@ -355,7 +355,7 @@ std::wstring KnownFolderPath(const GUID& folder, DWORD flags, HANDLE token)
     return path.get();
 }
 
-DWORD ForEachFile(const wchar_t* pattern, bool (*visit)(void* context, const WIN32_FIND_DATAW& data), void* context)
+DWORD ForEachFile(const wchar_t* pattern, const std::function<bool(const WIN32_FIND_DATAW&)>& visit)
 {
     const std::wstring_view search(pattern);
     std::wstring extended;
@@ -386,7 +386,7 @@ DWORD ForEachFile(const wchar_t* pattern, bool (*visit)(void* context, const WIN
         {
             continue;
         }
-        if (!visit(context, data))
+        if (!visit(data))
         {
             return ERROR_SUCCESS;
         }

@@ -77,12 +77,7 @@ LRESULT ColumnModel::Native(HWND list, UINT message, WPARAM wparam, LPARAM lpara
 // class procedure past the subclass layers, only on the list thread
 LRESULT ColumnModel::Direct(HWND list, UINT message, WPARAM wparam, LPARAM lparam) const
 {
-    return Local() ? CallWindowProcW(native_, list, message, wparam, lparam) : SendMessageW(list, message, wparam, lparam);
-}
-
-bool ColumnModel::Local() const
-{
-    return native_ && thread_ == GetCurrentThreadId();
+    return CallWindowProcW(native_, list, message, wparam, lparam);
 }
 
 bool ColumnModel::TakeNative(UINT message, WPARAM wparam, LPARAM lparam)
@@ -117,7 +112,6 @@ void ColumnModel::Rebuild()
 void ColumnModel::Load(HWND list)
 {
     native_ = reinterpret_cast<WNDPROC>(GetClassLongPtrW(list, GCLP_WNDPROC));
-    thread_ = GetWindowThreadProcessId(list, nullptr);
     HWND header = ListView_GetHeader(list);
     const int count = header ? Header_GetItemCount(header) : 0;
     if (count <= 0 || !columns_.empty())

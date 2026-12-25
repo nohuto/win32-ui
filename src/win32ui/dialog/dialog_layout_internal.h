@@ -6,8 +6,6 @@
 #include <windows.h>
 
 #include <cstddef>
-#include <string>
-#include <string_view>
 
 namespace win32ui
 {
@@ -17,16 +15,8 @@ void FitDialogHeight(HWND dialog, int client_height);
 
 int TextHeight(HWND window, HFONT font, const wchar_t* text, size_t length, int width, UINT format);
 
+void DrawSizeGrip(HWND window, HDC hdc);
 void EraseDialogBackground(HWND dialog, HDC hdc, HBRUSH background);
 bool IsOnSizeGrip(HWND dialog, LPARAM screen_point);
-
-template <typename Hooks>
-void ApplyFrame(const Hooks* hooks, HWND window)
-{
-    if (window && hooks && hooks->frame && hooks->frame->apply)
-    {
-        hooks->frame->apply(window);
-    }
-}
 
 } // namespace win32ui

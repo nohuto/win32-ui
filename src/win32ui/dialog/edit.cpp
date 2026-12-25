@@ -160,10 +160,7 @@ void AddSelectAllShortcut(HWND window)
 
 void SelectAllOnFocus(HWND edit)
 {
-    if (edit)
-    {
-        EnsureSubclass(edit, SelectOnFocusProc, kSelectOnFocusSubclassId);
-    }
+    EnsureSubclass(edit, SelectOnFocusProc, kSelectOnFocusSubclassId);
 }
 
 void SetEditPadding(HWND edit)
@@ -239,7 +236,7 @@ UINT ShowEditContextMenu(HWND edit, LPARAM screen_point, const EditMenuCommand* 
     {
         SendMessageW(edit, EM_SETSEL, 0, -1);
     }
-    else if (command == WM_UNDO || command == WM_CUT || command == WM_COPY || command == WM_PASTE || command == WM_CLEAR)
+    else if (command)
     {
         SendMessageW(edit, command, 0, 0);
     }

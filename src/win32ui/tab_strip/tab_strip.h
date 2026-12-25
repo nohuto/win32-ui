@@ -8,11 +8,8 @@
 namespace win32ui
 {
 
-struct DialogTheme;
-
 struct TabStripHooks
 {
-    const DialogTheme* frame = nullptr;
     bool (*closable)(void* context, int index) = nullptr;
     void (*close)(void* context, int index) = nullptr;
     void* context = nullptr;

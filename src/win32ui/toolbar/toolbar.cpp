@@ -5,11 +5,11 @@
 
 #include "win32ui/accessible_name.h"
 #include "win32ui/dialog/dialog_layout.h"
-#include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/gdi/icon_loader.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/theme/palette.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
 
@@ -156,18 +156,10 @@ LRESULT ItemPrepaint(HWND toolbar, ToolbarState* state, const ThemeColors& color
 // stock arrow is dark gray on dark backgrounds and light blue when pressed
 LRESULT DrawDropdownArrow(HWND toolbar, const ToolbarState* state, const ThemeColors& colors, NMTBCUSTOMDRAW* draw)
 {
-    const int index = static_cast<int>(SendMessageW(toolbar, TB_COMMANDTOINDEX, draw->nmcd.dwItemSpec, 0));
-    if (index < 0)
-    {
-        return CDRF_DODEFAULT;
-    }
+    const LRESULT index = SendMessageW(toolbar, TB_COMMANDTOINDEX, draw->nmcd.dwItemSpec, 0);
     RECT arrow = {};
-    if (!SendMessageW(toolbar, TB_GETITEMDROPDOWNRECT, index, reinterpret_cast<LPARAM>(&arrow)))
-    {
-        return CDRF_DODEFAULT;
-    }
     RECT item = {};
-    if (!SendMessageW(toolbar, TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(&item)))
+    if (index < 0 || !SendMessageW(toolbar, TB_GETITEMDROPDOWNRECT, index, reinterpret_cast<LPARAM>(&arrow)) || !SendMessageW(toolbar, TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(&item)))
     {
         return CDRF_DODEFAULT;
     }
@@ -323,8 +315,8 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
     SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     // toolbar does not retain window text
     SetAccessibleName(toolbar, name ? name : L"");
-    ApplyFrame(state->hooks, toolbar);
-    ApplyFrame(state->hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
+    ApplyThemeToWindow(toolbar);
+    ApplyThemeToWindow(reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     return toolbar;
 }
 
@@ -341,8 +333,8 @@ void RefreshToolbar(HWND toolbar)
         LoadIcons(toolbar, state);
         SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     }
-    ApplyFrame(state->hooks, toolbar);
-    ApplyFrame(state->hooks, reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
+    ApplyThemeToWindow(toolbar);
+    ApplyThemeToWindow(reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     InvalidateRect(toolbar, nullptr, TRUE);
 }
 

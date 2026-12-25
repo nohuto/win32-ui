@@ -12,8 +12,6 @@
 namespace win32ui
 {
 
-struct DialogTheme;
-
 struct StatusPart
 {
     std::wstring sample;
@@ -25,7 +23,6 @@ struct StatusPart
 
 struct StatusBarHooks
 {
-    const DialogTheme* frame = nullptr;
     std::wstring (*part_tip)(void* context, int part) = nullptr;
     void (*message_ended)(void* context) = nullptr;
     void* context = nullptr;

@@ -159,7 +159,7 @@ target_compile_features(win32ui PUBLIC cxx_std_20)
 target_compile_definitions(win32ui PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0600 WINVER=0x0600)
 include(cmake/Win32uiApp.cmake)
 target_compile_options(win32ui PRIVATE ${WIN32UI_COMPILE_OPTIONS} $<$<BOOL:${PROJECT_IS_TOP_LEVEL}>:/WX>)
-target_link_libraries(win32ui PRIVATE comctl32 comdlg32 uxtheme dwmapi oleacc shell32 ole32 userenv wtsapi32 winhttp bcrypt crypt32 shlwapi ntdll)
+target_link_libraries(win32ui PRIVATE comctl32 comdlg32 uxtheme dwmapi oleacc shell32 ole32 userenv wtsapi32 winhttp bcrypt shlwapi ntdll)
 
 if (PROJECT_IS_TOP_LEVEL)
     if (MSVC AND CMAKE_CXX_FLAGS MATCHES "/fsanitize=address")

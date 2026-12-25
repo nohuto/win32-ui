@@ -171,7 +171,7 @@ class CheckListDialog final : public DialogWindow
             wheel_ -= notches * WHEEL_DELTA;
             ScrollTo(top_row_ - notches * static_cast<int>(std::min<UINT>(lines, static_cast<UINT>(visible_rows_))));
         }
-        else if (message == WM_VSCROLL && scroll_ && reinterpret_cast<HWND>(lparam) == scroll_)
+        else if (message == WM_VSCROLL && reinterpret_cast<HWND>(lparam) == scroll_)
         {
             SCROLLINFO info = {sizeof(info), SIF_TRACKPOS};
             GetScrollInfo(scroll_, SB_CTL, &info);

@@ -12,8 +12,6 @@
 namespace win32ui
 {
 
-struct DialogTheme;
-
 enum class TextRole
 {
     kNormal,
@@ -28,9 +26,6 @@ HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control);
 bool ThemeCustomDraw(NMHDR* header, LRESULT* result);
 void SetTextRole(HWND label, TextRole role);
 
-// returns static storage
-const DialogTheme* ThemeDialogHooks(bool prepare = false);
-ListViewHooks DialogListHooks(bool (*row_menu)(void* context, HWND list, int row, POINT screen) = nullptr);
 // hooks must outlive the list
 bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 0, std::vector<ListColumn> columns = {});
 

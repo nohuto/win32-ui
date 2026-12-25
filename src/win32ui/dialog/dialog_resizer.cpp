@@ -14,10 +14,6 @@ void DialogResizer::Attach(HWND dialog, const std::vector<AnchorRule>& rules)
 {
     items_.clear();
     client_ = {};
-    if (!dialog)
-    {
-        return;
-    }
 
     RECT client = {};
     if (!GetClientRect(dialog, &client))
@@ -40,7 +36,7 @@ void DialogResizer::Attach(HWND dialog, const std::vector<AnchorRule>& rules)
 
 void DialogResizer::Apply(HWND dialog) const
 {
-    if (!dialog || items_.empty() || client_.cx <= 0 || client_.cy <= 0)
+    if (items_.empty() || client_.cx <= 0 || client_.cy <= 0)
     {
         return;
     }
@@ -87,7 +83,7 @@ void DialogResizer::Apply(HWND dialog) const
 
 void DialogResizer::Rescale(UINT from_dpi, UINT to_dpi)
 {
-    if (from_dpi == 0 || from_dpi == to_dpi)
+    if (from_dpi == to_dpi)
     {
         return;
     }

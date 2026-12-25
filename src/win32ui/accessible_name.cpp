@@ -24,17 +24,12 @@ const MSAAPROPID kNameProperties[] = {PROPID_ACC_NAME};
 
 // no owner type, its static destructor would release after CoUninitialize unloaded the server
 IAccPropServices* g_services = nullptr;
-bool g_services_tried = false;
 
 IAccPropServices* Services()
 {
-    if (!g_services_tried)
+    if (!g_services)
     {
-        g_services_tried = true;
-        if (FAILED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_services))))
-        {
-            g_services = nullptr;
-        }
+        CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_services));
     }
     return g_services;
 }
@@ -71,10 +66,9 @@ void ReleaseAccessibility()
     if (g_services)
     {
         g_services->Release();
+        // next call on a thread with COM recreates the services
         g_services = nullptr;
     }
-    // next call on a thread with COM recreates the services
-    g_services_tried = false;
 }
 
 } // namespace win32ui

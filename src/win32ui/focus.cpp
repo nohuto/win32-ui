@@ -99,21 +99,14 @@ HWND CyclePane(HWND window, std::span<const HWND> panes, bool forward) noexcept
     const HWND focus = GetFocus();
     const size_t count = panes.size();
     const auto found = std::ranges::find_if(panes, [window, focus](HWND pane) {
-        return focus && Usable(window, pane) && (pane == focus || IsChild(pane, focus));
+        return Usable(window, pane) && (pane == focus || IsChild(pane, focus));
     });
-    const size_t current = static_cast<size_t>(found - panes.begin());
+    // without a focused pane the first step reaches the first or the last one
+    const size_t current = found != panes.end() ? static_cast<size_t>(found - panes.begin()) : (forward ? count - 1 : 0);
     // focused pane that is the only usable one comes back to itself
     for (size_t step = 1; step <= count; ++step)
     {
-        size_t index = 0;
-        if (current == count)
-        {
-            index = forward ? step - 1 : count - step;
-        }
-        else
-        {
-            index = forward ? (current + step) % count : (current + count - step) % count;
-        }
+        const size_t index = (forward ? current + step : current + count - step) % count;
         if (Usable(window, panes[index]))
         {
             SendMessageW(window, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS), 0);
@@ -132,7 +125,7 @@ HWND ActivationFocus(HWND window, WPARAM wparam, HWND* last) noexcept
     if (LOWORD(wparam) == WA_INACTIVE)
     {
         const HWND focus = GetFocus();
-        if (focus && IsChild(window, focus))
+        if (IsChild(window, focus))
         {
             *last = focus;
         }
@@ -140,7 +133,7 @@ HWND ActivationFocus(HWND window, WPARAM wparam, HWND* last) noexcept
     }
     // like DefWindowProc, a minimized window gets no focus
     const HWND remembered = *last;
-    return !HIWORD(wparam) && remembered && IsWindow(remembered) && IsChild(window, remembered) && IsWindowVisible(remembered) && EnabledUpTo(remembered, window) ? remembered : nullptr;
+    return !HIWORD(wparam) && IsChild(window, remembered) && IsWindowVisible(remembered) && EnabledUpTo(remembered, window) ? remembered : nullptr;
 }
 
 } // namespace win32ui

@@ -10,7 +10,6 @@
 #include "win32ui/theme/theme_presets_internal.h"
 
 #include <algorithm>
-#include <limits>
 #include <set>
 
 namespace win32ui
@@ -204,10 +203,7 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
         }
         const size_t newline = content[end] == L'\r' && end + 1 < content.size() && content[end + 1] == L'\n' ? 2 : 1;
         content.remove_prefix(end + newline);
-        if (line_number < std::numeric_limits<int>::max())
-        {
-            ++line_number;
-        }
+        ++line_number;
     }
     return finish();
 }
@@ -250,10 +246,6 @@ ThemePresetResult ReadThemePresets(const std::wstring& path, std::vector<ThemePr
 ThemePresetResult WriteThemePresets(const std::wstring& path, const std::vector<ThemePreset>& presets)
 {
     const std::wstring content = FormatThemePresets(presets);
-    if (content.size() > kMaxFileBytes)
-    {
-        return {ThemePresetError::kTooLarge};
-    }
     const std::optional<std::string> bytes = WideToUtf8(content);
     if (!bytes)
     {

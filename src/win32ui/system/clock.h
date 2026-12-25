@@ -17,7 +17,7 @@ struct QpcClock
         static const int64_t frequency = [] {
             LARGE_INTEGER value = {};
             QueryPerformanceFrequency(&value);
-            return value.QuadPart > 0 ? value.QuadPart : 1;
+            return value.QuadPart;
         }();
         return frequency;
     }

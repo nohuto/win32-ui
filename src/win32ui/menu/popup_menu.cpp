@@ -150,11 +150,12 @@ void RemoveMenuCommands(HMENU menu, std::span<const int> commands)
 
 int SubMenuWithCommand(HMENU menu, UINT command)
 {
-    const int count = menu ? GetMenuItemCount(menu) : 0;
+    // the count of a null menu is -1
+    const int count = GetMenuItemCount(menu);
     for (int position = 0; position < count; ++position)
     {
         HMENU sub = GetSubMenu(menu, position);
-        const int sub_count = sub ? GetMenuItemCount(sub) : 0;
+        const int sub_count = GetMenuItemCount(sub);
         for (int index = 0; index < sub_count; ++index)
         {
             MENUITEMINFOW item = {};
@@ -169,7 +170,7 @@ int SubMenuWithCommand(HMENU menu, UINT command)
 
 bool MenuContains(HMENU root, HMENU menu)
 {
-    const int count = root && menu ? GetMenuItemCount(root) : 0;
+    const int count = GetMenuItemCount(root);
     for (int position = 0; position < count; ++position)
     {
         HMENU child = GetSubMenu(root, position);

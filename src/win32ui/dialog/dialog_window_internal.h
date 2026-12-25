@@ -8,7 +8,6 @@
 namespace win32ui
 {
 
-void ApplyRegisteredTheme(HWND dialog);
 void ReapplyThemeToDialogs();
 // the monitor under the center of the owner, else of the window the dialog opens over, else of the primary work area
 HMONITOR OpeningMonitor(HWND dialog, RECT* target = nullptr);

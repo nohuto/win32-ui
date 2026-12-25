@@ -13,6 +13,7 @@
 #include "win32ui/handle_owner.h"
 #include "win32ui/text/text.h"
 #include "win32ui/theme/palette.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/window_metrics.h"
 
 #include <commctrl.h>
@@ -125,7 +126,7 @@ bool CloseRect(HWND strip, const TabState* state, int index, RECT* rect)
     rect->left = rect->right - size;
     rect->top = item.top + (height - size) / 2;
     rect->bottom = rect->top + size;
-    return rect->left < rect->right;
+    return true;
 }
 
 // padding applies to every tab, so the x space comes from an item image
@@ -943,7 +944,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         // single row scroll arrows appear dynamically and need the theme
         if (LOWORD(wparam) == WM_CREATE)
         {
-            ApplyFrame(state->hooks, reinterpret_cast<HWND>(lparam));
+            ApplyThemeToWindow(reinterpret_cast<HWND>(lparam));
         }
         break;
     case WM_NCDESTROY:
@@ -1016,11 +1017,11 @@ void RefreshTabStrip(HWND strip)
         ReserveCloseRoom(strip, state, dpi);
         TabCtrl_SetPadding(strip, Scale(kPadXDip, dpi), Scale(kPadYDip, dpi));
         SendMessageW(strip, TCM_SETMINTABWIDTH, 0, Scale(kTabMinWidthDip, dpi));
-        ApplyFrame(state->hooks, strip);
-        ApplyFrame(state->hooks, FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));
+        ApplyThemeToWindow(strip);
+        ApplyThemeToWindow(FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));
         if (state->tip)
         {
-            ApplyFrame(state->hooks, state->tip);
+            ApplyThemeToWindow(state->tip);
             SendMessageW(state->tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, dpi));
         }
     }

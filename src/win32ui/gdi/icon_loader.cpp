@@ -230,30 +230,22 @@ bool ImageListAddOrBlank(HIMAGELIST list, HICON icon, int size)
     return blank && ImageList_Add(list, blank.get(), nullptr) >= 0;
 }
 
+HICON LoadSmallIcon(HINSTANCE module, PCWSTR name, UINT dpi)
+{
+    const int scaled = IconSize(kIconDip, dpi);
+    HICON icon = LoadScaledDown(module, name, scaled);
+    return icon ? icon : LoadIconImage(module, name, scaled);
+}
+
 } // namespace
 
 HICON LoadIconResource(int resource_id, UINT dpi)
 {
-    if (resource_id == 0)
-    {
-        return nullptr;
-    }
-    HINSTANCE instance = GetModuleHandleW(nullptr);
-    const int scaled = IconSize(kIconDip, dpi);
-    HICON icon = LoadScaledDown(instance, MAKEINTRESOURCEW(resource_id), scaled);
-    if (!icon)
-    {
-        icon = LoadIconImage(instance, MAKEINTRESOURCEW(resource_id), scaled);
-    }
-    return icon;
+    return resource_id ? LoadSmallIcon(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource_id), dpi) : nullptr;
 }
 
 HICON LoadSystemIcon(PCWSTR id, int size, UINT dpi)
 {
-    if (!id || size <= 0)
-    {
-        return nullptr;
-    }
     HICON icon = LoadScaledDown(nullptr, id, IconSize(size, dpi));
     if (!icon)
     {
@@ -268,17 +260,7 @@ HICON LoadSystemIcon(PCWSTR id, int size, UINT dpi)
 
 HICON LoadIconFromFile(PCWSTR path, UINT dpi)
 {
-    if (!path || !*path)
-    {
-        return nullptr;
-    }
-    const int scaled = IconSize(kIconDip, dpi);
-    HICON icon = LoadScaledDown(nullptr, path, scaled);
-    if (!icon)
-    {
-        icon = LoadIconImage(nullptr, path, scaled);
-    }
-    return icon;
+    return path && *path ? LoadSmallIcon(nullptr, path, dpi) : nullptr;
 }
 
 DWORD IconFile::Open(PCWSTR path)

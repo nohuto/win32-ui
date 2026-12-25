@@ -145,14 +145,14 @@ bool Resizable(HWND dialog)
     return (GetWindowLongPtrW(dialog, GWL_STYLE) & WS_THICKFRAME) != 0;
 }
 
-RECT SizeGripRect(HWND dialog, HTHEME theme)
+RECT SizeGripRect(HWND window, HTHEME theme)
 {
     RECT rect = {};
-    GetClientRect(dialog, &rect);
+    GetClientRect(window, &rect);
     SIZE grip = {};
     if (!theme || FAILED(GetThemePartSize(theme, nullptr, SP_GRIPPER, 0, nullptr, TS_TRUE, &grip)) || grip.cx <= 0 || grip.cy <= 0)
     {
-        grip.cx = grip.cy = SystemMetricForDpi(SM_CXVSCROLL, WindowDpi(dialog));
+        grip.cx = grip.cy = SystemMetricForDpi(SM_CXVSCROLL, WindowDpi(window));
     }
     rect.left = rect.right - grip.cx;
     rect.top = rect.bottom - grip.cy;
@@ -192,10 +192,6 @@ LRESULT CALLBACK ComboHeightProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
 
 void SetThinBorder(HWND control)
 {
-    if (!control)
-    {
-        return;
-    }
     SetWindowLongPtrW(control, GWL_EXSTYLE, GetWindowLongPtrW(control, GWL_EXSTYLE) & ~WS_EX_CLIENTEDGE);
     SetWindowLongPtrW(control, GWL_STYLE, GetWindowLongPtrW(control, GWL_STYLE) | WS_BORDER);
     SetWindowPos(control, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
@@ -321,7 +317,7 @@ void FitDialogHeight(HWND dialog, int client_height)
         return;
     }
     RECT want = {0, 0, client.right - client.left, client_height};
-    AdjustWindowRectForDpi(&want, static_cast<DWORD>(GetWindowLongPtrW(dialog, GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(dialog, GWL_EXSTYLE)), DpiForWindow(dialog));
+    AdjustWindowRectForDpi(&want, dialog, DpiForWindow(dialog));
     SetWindowPos(dialog, nullptr, 0, 0, want.right - want.left, want.bottom - want.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
@@ -455,7 +451,7 @@ void FitDialogText(HWND dialog)
         OffsetRect(&control.rect, dx, 0);
         for (Control& child : controls)
         {
-            if (control.group && inside(child, control))
+            if (inside(child, control))
             {
                 OffsetRect(&child.rect, dx, 0);
             }
@@ -472,7 +468,7 @@ void FitDialogText(HWND dialog)
         {
             if (child.container == &control)
             {
-                right = std::max(right, child.rect.left + std::max(width(child.rect), child.fit) + std::clamp(control.initial.right - child.initial.right, 0L, static_cast<LONG>(gap)));
+                right = std::max(right, child.rect.left + std::max(width(child.rect), child.fit) + std::min(control.initial.right - child.initial.right, static_cast<LONG>(gap)));
                 short_by = std::max(short_by, child.short_by);
             }
         }
@@ -671,7 +667,7 @@ void FitDialogText(HWND dialog)
     for (Control& control : controls)
     {
         const LONG margin = control.container ? control.container->initial.right - control.initial.right : 0;
-        if (control.field && control.container && margin >= 0 && margin <= 3 * gap)
+        if (control.field && control.container && margin <= 3 * gap)
         {
             control.rect.right = std::max(control.rect.right, control.container->rect.right - margin);
         }
@@ -711,23 +707,25 @@ void AttachThemedBorder(HWND control)
     }
 }
 
+void DrawSizeGrip(HWND window, HDC hdc)
+{
+    const UniqueNative<HTHEME, CloseThemeData> theme(OpenThemeData(window, VSCLASS_STATUS));
+    RECT grip = SizeGripRect(window, theme.get());
+    if (!theme || FAILED(DrawThemeBackground(theme.get(), hdc, SP_GRIPPER, 0, &grip, nullptr)))
+    {
+        DrawFrameControl(hdc, &grip, DFC_SCROLL, DFCS_SCROLLSIZEGRIP);
+    }
+}
+
 void EraseDialogBackground(HWND dialog, HDC hdc, HBRUSH background)
 {
     RECT rect = {};
     GetClientRect(dialog, &rect);
     FillRect(hdc, &rect, background);
-    if (!Resizable(dialog))
+    if (Resizable(dialog))
     {
-        return;
+        DrawSizeGrip(dialog, hdc);
     }
-    const UniqueNative<HTHEME, CloseThemeData> theme(OpenThemeData(dialog, VSCLASS_STATUS));
-    RECT grip = SizeGripRect(dialog, theme.get());
-    if (theme)
-    {
-        DrawThemeBackground(theme.get(), hdc, SP_GRIPPER, 0, &grip, nullptr);
-        return;
-    }
-    DrawFrameControl(hdc, &grip, DFC_SCROLL, DFCS_SCROLLSIZEGRIP);
 }
 
 bool IsOnSizeGrip(HWND dialog, LPARAM screen_point)

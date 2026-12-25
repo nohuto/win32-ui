@@ -88,31 +88,16 @@ class PresetEditor final : public DialogWindow
         color_list_ = GetDlgItem(hwnd(), kPresetColorsId);
         dark_check_ = GetDlgItem(hwnd(), kPresetDarkId);
         template_combo_ = GetDlgItem(hwnd(), kPresetTemplateId);
-        static const ListViewHooks list_hooks = DialogListHooks([](void*, HWND list, int, POINT screen) {
+        static const ListViewHooks list_hooks{.row_menu = [](void*, HWND list, int, POINT screen) {
             auto* editor = static_cast<PresetEditor*>(DialogWindow::FromWindow(GetParent(list)));
             return editor && editor->ShowMenu(list, screen);
-        });
-        if (!AttachDialogListView(preset_list_, &list_hooks))
+        }};
+        if (!AttachDialogListView(preset_list_, &list_hooks) || !SetListColumns(preset_list_, {{L"", 120, 120}}) ||
+            !SetupDialogList(color_list_, &list_hooks, 0, {{Text(L"Color"), 150, 150}, {Text(L"Hex"), 90, 90}}))
         {
             End(-1);
             return;
         }
-        if (!SetListColumns(preset_list_, {{L"", 120, 120}}))
-        {
-            End(-1);
-            return;
-        }
-        if (!AttachDialogListView(color_list_, &list_hooks))
-        {
-            End(-1);
-            return;
-        }
-        if (!SetListColumns(color_list_, {{Text(L"Color"), 150, 150}, {Text(L"Hex"), 90, 90}}))
-        {
-            End(-1);
-            return;
-        }
-        ShowListGridButton(color_list_);
         std::vector<std::wstring> names;
         names.reserve(templates_.size());
         for (const ThemePreset& preset : templates_)
@@ -370,7 +355,7 @@ class PresetEditor final : public DialogWindow
     {
         ThemePreset* preset = Selected();
         LPARAM field = -1;
-        if (!CanEditColor() || !SelectedListViewData(color_list_, &field) || field < 0 || static_cast<size_t>(field) >= std::size(kColorFields))
+        if (!CanEditColor() || !SelectedListViewData(color_list_, &field))
         {
             return;
         }
@@ -403,16 +388,12 @@ class PresetEditor final : public DialogWindow
     void RefreshPresets()
     {
         const RedrawScope redraw(preset_list_, RDW_INVALIDATE | RDW_ERASE);
-        ListView_DeleteAllItems(preset_list_);
-        for (size_t index = 0; index < presets_.size(); ++index)
+        TextRows rows;
+        for (const ThemePreset& preset : presets_)
         {
-            LVITEMW item = {};
-            item.mask = LVIF_TEXT | LVIF_PARAM;
-            item.iItem = static_cast<int>(index);
-            item.pszText = const_cast<wchar_t*>(presets_[index].name.c_str());
-            item.lParam = static_cast<LPARAM>(index);
-            ListView_InsertItem(preset_list_, &item);
+            rows.push_back({preset.name});
         }
+        SetListRows(preset_list_, rows);
         if (selected_ < 0 || static_cast<size_t>(selected_) >= presets_.size())
         {
             selected_ = presets_.empty() ? -1 : 0;
@@ -503,10 +484,6 @@ class PresetEditor final : public DialogWindow
     {
         auto* editor = static_cast<PresetEditor*>(context);
         const ThemePreset* preset = editor->Selected();
-        if (!preset || left < 0 || right < 0 || static_cast<size_t>(left) >= std::size(kColorFields) || static_cast<size_t>(right) >= std::size(kColorFields))
-        {
-            return 0;
-        }
         if (column == 0)
         {
             return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, Text(kColorFields[static_cast<size_t>(left)].label), -1, Text(kColorFields[static_cast<size_t>(right)].label), -1, nullptr, nullptr, 0) - CSTR_EQUAL;

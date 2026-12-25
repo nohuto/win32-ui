@@ -11,8 +11,6 @@
 namespace win32ui
 {
 
-struct DialogTheme;
-
 struct ToolbarButton
 {
     int command = 0;
@@ -22,7 +20,6 @@ struct ToolbarButton
 
 struct ToolbarHooks
 {
-    const DialogTheme* frame = nullptr;
     HICON (*icon)(void* context, int command, UINT dpi) = nullptr;
     std::wstring (*tip)(void* context, int command) = nullptr;
     const wchar_t* (*shortcut)(int command) = nullptr;

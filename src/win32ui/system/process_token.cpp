@@ -31,7 +31,7 @@ std::vector<BYTE> CurrentTokenInformation(TOKEN_INFORMATION_CLASS type)
 
 PSID UserSid(const std::vector<BYTE>& buffer)
 {
-    return buffer.empty() ? nullptr : reinterpret_cast<const TOKEN_USER*>(buffer.data())->User.Sid;
+    return reinterpret_cast<const TOKEN_USER*>(buffer.data())->User.Sid;
 }
 
 std::wstring SidText(const std::vector<BYTE>& user)
@@ -239,7 +239,7 @@ PrivilegeScope::~PrivilegeScope()
     for (const LUID& luid : std::views::reverse(enabled_))
     {
         const auto hold = FindHold(luid);
-        if (hold == g_holds.end() || --hold->count > 0)
+        if (--hold->count > 0)
         {
             continue;
         }
@@ -352,7 +352,7 @@ UniqueHandle OpenShellToken(DWORD access)
 {
     DWORD shell_pid = 0;
     UniqueHandle token;
-    if (!GetWindowThreadProcessId(GetShellWindow(), &shell_pid) || shell_pid == 0)
+    if (!GetWindowThreadProcessId(GetShellWindow(), &shell_pid))
     {
         SetLastError(ERROR_NOT_FOUND);
         return token;

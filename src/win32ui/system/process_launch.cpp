@@ -352,7 +352,7 @@ std::vector<std::wstring> CommandLineArgs(DWORD* error)
     {
         *error = argv ? ERROR_SUCCESS : LastError();
     }
-    return argv ? std::vector<std::wstring>(argv.get() + (count > 0 ? 1 : 0), argv.get() + count) : std::vector<std::wstring>();
+    return argv ? std::vector<std::wstring>(argv.get() + 1, argv.get() + count) : std::vector<std::wstring>();
 }
 
 void AppendArgument(std::wstring* arguments, std::wstring_view argument)

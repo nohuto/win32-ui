@@ -59,7 +59,7 @@ class TextPromptDialog final : public DialogWindow
             SetWindowLongPtrW(hwnd(), GWL_STYLE, GetWindowLongPtrW(hwnd(), GWL_STYLE) | WS_THICKFRAME);
         }
         RECT frame = {0, 0, Px(prompt_.multiline ? kMultilineWidthDip : kOneLineWidthDip), Px(prompt_.multiline ? kMultilineHeightDip : metrics::kControlHeight)};
-        AdjustWindowRectForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_EXSTYLE)), dpi());
+        AdjustWindowRectForDpi(&frame, hwnd(), dpi());
         SetWindowPos(hwnd(), nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
         label_box_ = CreateControl(hwnd(), WC_STATICW, label_.c_str(), SS_NOPREFIX, kLabelId);

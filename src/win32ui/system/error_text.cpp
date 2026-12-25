@@ -23,7 +23,7 @@ std::wstring Format(DWORD flags, HMODULE module, DWORD code)
 {
     UniqueLocal<wchar_t*> buffer;
     const DWORD length = FormatMessageW(flags | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS, module, code, 0, reinterpret_cast<wchar_t*>(buffer.put()), 0, nullptr);
-    std::wstring_view text(buffer.get(), buffer ? length : 0);
+    std::wstring_view text(buffer.get(), length);
     while (!text.empty() && iswspace(text.back()))
     {
         text.remove_suffix(1);

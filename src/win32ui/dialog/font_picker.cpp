@@ -47,7 +47,7 @@ void UpdateSample(HWND dialog, PickerState* state)
 {
     HWND size_combo = GetDlgItem(dialog, cmb3);
     HWND sample = GetDlgItem(dialog, stc5);
-    if (!state || !size_combo || !sample)
+    if (!size_combo || !sample)
     {
         return;
     }

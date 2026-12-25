@@ -107,7 +107,7 @@ void RestoreNormalRect(HWND window, const RECT* normal, UINT saved_dpi, SIZE def
     const bool tool = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
     RECT rect = {};
     // saved rects follow the real DPI, an override scales only the default size
-    if (!normal || IsRectEmpty(normal) || !ScaledRect(window, *normal, tool ? POINT{} : WorkspaceOffset(*normal), saved_dpi, &rect))
+    if (!normal || !ScaledRect(window, *normal, tool ? POINT{} : WorkspaceOffset(*normal), saved_dpi, &rect))
     {
         MONITORINFO info = {sizeof(info)};
         if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &info))

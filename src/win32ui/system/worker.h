@@ -191,15 +191,12 @@ class LatestTask
                 task = std::move(pending_);
                 superseded_.store(false);
             }
-            if (processor_)
+            try
             {
-                try
-                {
-                    processor_(std::move(task), superseded_);
-                }
-                catch (...)
-                {
-                }
+                processor_(std::move(task), superseded_);
+            }
+            catch (...)
+            {
             }
         }
     }
@@ -323,10 +320,7 @@ class DebouncedTask
             lock.unlock();
             try
             {
-                if (handler_)
-                {
-                    handler_(std::move(*task));
-                }
+                handler_(std::move(*task));
             }
             catch (...)
             {

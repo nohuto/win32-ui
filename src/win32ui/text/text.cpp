@@ -42,7 +42,7 @@ const wchar_t* Text(const wchar_t* english) noexcept
 
 void TranslateWindowTexts(HWND window)
 {
-    if (!window || !g_hook.load(std::memory_order_acquire))
+    if (!g_hook.load(std::memory_order_acquire))
     {
         return;
     }

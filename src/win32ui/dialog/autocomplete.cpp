@@ -4,6 +4,7 @@
 #include "win32ui/dialog/autocomplete.h"
 
 #include "win32ui/dialog/autocomplete_internal.h"
+#include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
@@ -15,8 +16,6 @@
 #include <commctrl.h>
 #include <shldisp.h>
 #include <shlobj.h>
-#include <uxtheme.h>
-#include <vssym32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -247,7 +246,6 @@ class SuggestSource final : public IEnumString, public IACList
     {
         // the provider source can change between enumerations of the same text
         last_.reset();
-        index_ = 0;
         return Refresh();
     }
 
@@ -258,25 +256,7 @@ class SuggestSource final : public IEnumString, public IACList
             return E_POINTER;
         }
         *out = nullptr;
-        UniqueCom<SuggestSource> clone(new (std::nothrow) SuggestSource(edit_, suggest_));
-        if (!clone)
-        {
-            return E_OUTOFMEMORY;
-        }
-        try
-        {
-            clone.get()->suggestions_ = suggestions_;
-            clone.get()->last_ = last_;
-            clone.get()->expand_ = expand_;
-        }
-        catch (const std::bad_alloc&)
-        {
-            return E_OUTOFMEMORY;
-        }
-        clone.get()->index_ = index_;
-        clone.get()->current_ = current_;
-        *out = clone.release();
-        return S_OK;
+        return E_NOTIMPL;
     }
 
     HRESULT STDMETHODCALLTYPE Expand(PCWSTR text) noexcept override
@@ -467,14 +447,7 @@ LRESULT CALLBACK SizeBoxProc(HWND box, UINT message, WPARAM wparam, LPARAM lpara
             RECT rect = {};
             GetClientRect(box, &rect);
             FillRect(dc, &rect, ThemeBrush(ThemeFill::kSurface));
-            if (const UniqueNative<HTHEME, CloseThemeData> theme{OpenThemeData(box, VSCLASS_STATUS)})
-            {
-                SIZE grip = {};
-                GetThemePartSize(theme.get(), dc, SP_GRIPPER, 0, &rect, TS_DRAW, &grip);
-                rect.left = rect.right - grip.cx;
-                rect.top = rect.bottom - grip.cy;
-                DrawThemeBackground(theme.get(), dc, SP_GRIPPER, 0, &rect, nullptr);
-            }
+            DrawSizeGrip(box, dc);
             EndPaint(box, &ps);
             return 0;
         }

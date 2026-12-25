@@ -6,10 +6,13 @@
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
+#include "win32ui/dialog/edit.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/system_api.h"
+#include "win32ui/text/text_internal.h"
 #include "win32ui/theme/palette.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/theme/theme_internal.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics_internal.h"
@@ -38,7 +41,7 @@ constexpr int kObjectOffset = (DLGWINDOWEXTRA + 7) & ~7;
 std::wstring g_class_name;
 ATOM g_class_atom = 0;
 HINSTANCE g_class_instance = nullptr;
-const DialogTheme* g_theme = nullptr;
+bool g_prepare = false;
 bool g_caption_icon = false;
 DialogWindow* g_creating = nullptr;
 
@@ -56,15 +59,29 @@ std::vector<HWND>& OpenDialogs()
     return dialogs;
 }
 
-} // namespace
-
-void ApplyRegisteredTheme(HWND dialog)
+void PrepareDialog(HWND dialog)
 {
-    if (!g_theme || !g_theme->apply)
+    TranslateWindowTexts(dialog);
+    for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
-        return;
+        if (ClassIs(child, WC_COMBOBOXW))
+        {
+            SendMessageW(child, CB_LIMITTEXT, 0, 0);
+        }
+        else if (ClassIs(child, WC_EDITW))
+        {
+            SendMessageW(child, EM_SETLIMITTEXT, 0, 0);
+            const LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
+            if ((style & ES_MULTILINE) && !(style & ES_READONLY))
+            {
+                KeepSingleLine(child);
+            }
+        }
     }
+}
 
+void ApplyThemeToDialog(HWND dialog)
+{
     struct Selection
     {
         HWND edit;
@@ -83,15 +100,13 @@ void ApplyRegisteredTheme(HWND dialog)
             selections.push_back(selection);
         }
     }
-    g_theme->apply(dialog);
+    ApplyThemeToWindow(dialog);
+    AddSelectAllShortcut(dialog);
     for (const Selection& selection : selections)
     {
         SendMessageW(selection.edit, EM_SETSEL, selection.start, selection.end);
     }
 }
-
-namespace
-{
 
 // leave control return to the edit
 bool PressDefaultOnReturn(HWND dialog, const MSG& message)
@@ -265,7 +280,7 @@ class ProcDialog final : public DialogWindow
 
 } // namespace
 
-bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const DialogTheme* theme, int icon)
+bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool prepare, int icon)
 {
     if (g_class_atom)
     {
@@ -296,7 +311,7 @@ bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const Di
     g_class_name = class_name;
     g_class_atom = atom;
     g_class_instance = instance;
-    g_theme = theme;
+    g_prepare = prepare;
     return true;
 }
 
@@ -382,7 +397,7 @@ void ReapplyThemeToDialogs()
         {
             continue;
         }
-        ApplyRegisteredTheme(dialog);
+        ApplyThemeToDialog(dialog);
         // direct child lists can have a toolbar or tooltip outside their subtree
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
@@ -423,7 +438,7 @@ void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules)
 {
     if (DialogWindow* window = DialogWindow::FromWindow(dialog))
     {
-        window->Anchor(rules);
+        window->anchors_.assign(rules.begin(), rules.end());
     }
 }
 
@@ -516,9 +531,9 @@ void DialogWindow::InitTemplate()
     ScaleControls(DpiForWindow(hwnd_), fonts_.dpi());
     template_font_ = reinterpret_cast<HFONT>(SendMessageW(hwnd_, WM_GETFONT, 0, 0));
     ApplyFonts(nullptr);
-    if (g_theme && g_theme->prepare)
+    if (g_prepare)
     {
-        g_theme->prepare(hwnd_);
+        PrepareDialog(hwnd_);
     }
     // fit template controls before the dialog can hide them
     FitDialogText(hwnd_);
@@ -544,7 +559,7 @@ void DialogWindow::InitTemplate()
         GetSystemMenu(hwnd_, TRUE);
     }
     FinishControls(from_template);
-    ApplyRegisteredTheme(hwnd_);
+    ApplyThemeToDialog(hwnd_);
     Relayout();
     if ((GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME) && min_width_dip_ == 0 && min_height_dip_ == 0)
     {
@@ -559,7 +574,7 @@ void DialogWindow::InitTemplate()
 
 void DialogWindow::ScaleControls(UINT from_dpi, UINT to_dpi)
 {
-    if (from_dpi == 0 || from_dpi == to_dpi)
+    if (from_dpi == to_dpi)
     {
         return;
     }
@@ -581,7 +596,7 @@ void DialogWindow::ScaleControls(UINT from_dpi, UINT to_dpi)
         RECT client = {};
         GetClientRect(hwnd_, &client);
         RECT frame = {0, 0, scale(client.right), scale(client.bottom)};
-        AdjustWindowRectForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_EXSTYLE)), to_dpi);
+        AdjustWindowRectForDpi(&frame, hwnd_, to_dpi);
         SetWindowPos(hwnd_, nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
@@ -735,19 +750,13 @@ void DialogWindow::End(INT_PTR result)
     PostMessageW(hwnd_, WM_NULL, 0, 0);
 }
 
-void DialogWindow::Anchor(std::initializer_list<AnchorRule> rules)
-{
-    anchors_.assign(rules.begin(), rules.end());
-}
-
 bool DialogWindow::OnCommand(int, int, HWND)
 {
     return false;
 }
 
-LRESULT DialogWindow::OnNotify(NMHDR*, bool* handled)
+LRESULT DialogWindow::OnNotify(NMHDR*, bool*)
 {
-    *handled = false;
     return 0;
 }
 
@@ -862,9 +871,7 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             bool handled = false;
             auto* header = reinterpret_cast<NMHDR*>(lparam);
             LRESULT result = OnNotify(header, &handled);
-            if (handled ||
-                (g_theme && g_theme->custom_draw && g_theme->custom_draw(header, &result)) ||
-                DrawDialogListView(header, &result))
+            if (handled || ThemeCustomDraw(header, &result) || DrawDialogListView(header, &result))
             {
                 return result;
             }
@@ -887,11 +894,7 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_CTLCOLORBTN:
     case WM_CTLCOLORLISTBOX:
     case WM_CTLCOLORDLG:
-        if (g_theme && g_theme->control_color)
-        {
-            return reinterpret_cast<LRESULT>(g_theme->control_color(message, reinterpret_cast<HDC>(wparam), reinterpret_cast<HWND>(lparam)));
-        }
-        break;
+        return reinterpret_cast<LRESULT>(ThemeControlColor(message, reinterpret_cast<HDC>(wparam), reinterpret_cast<HWND>(lparam)));
     case WM_SIZE:
         if (!created_)
         {

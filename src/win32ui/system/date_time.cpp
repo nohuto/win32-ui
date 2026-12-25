@@ -94,7 +94,6 @@ struct OffsetCache
     std::mutex lock;
     DYNAMIC_TIME_ZONE_INFORMATION current = {};
     bool current_dynamic = false;
-    bool current_read = false;
     LONGLONG current_read_at = 0;
     DYNAMIC_TIME_ZONE_INFORMATION zone = {};
     YearOffsets years[kCachedYears];
@@ -246,11 +245,10 @@ bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& ut
     {
         const int64_t frequency = QpcClock::Frequency();
         const int64_t now = QpcClock::Now();
-        if (!cache.current_read || now - t_last_conversion > frequency / kSeriesGapPerSecond || now - cache.current_read_at > frequency)
+        if (now - t_last_conversion > frequency / kSeriesGapPerSecond || now - cache.current_read_at > frequency)
         {
             cache.current = {};
             cache.current_dynamic = DynamicZone(&cache.current);
-            cache.current_read = true;
             cache.current_read_at = now;
         }
         t_last_conversion = now;

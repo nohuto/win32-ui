@@ -22,7 +22,7 @@ bool RunsThisExe(DWORD process_id)
     static const std::wstring own_image = ProcessImagePath(GetCurrentProcessId());
     DWORD own_session = 0;
     DWORD session = 0;
-    if (process_id == 0 || process_id == GetCurrentProcessId() || own_image.empty() ||
+    if (process_id == GetCurrentProcessId() || own_image.empty() ||
         !ProcessIdToSessionId(GetCurrentProcessId(), &own_session) || !ProcessIdToSessionId(process_id, &session) || session != own_session)
     {
         return false;

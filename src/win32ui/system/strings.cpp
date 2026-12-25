@@ -7,8 +7,6 @@
 #include "win32ui/system_api.h"
 #include "win32ui/text/text.h"
 
-#include <wincrypt.h>
-
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -414,46 +412,35 @@ size_t PaddingOf(std::wstring_view text) noexcept
     return padding;
 }
 
-bool DecodeBase64Body(std::wstring_view text, size_t padding, std::vector<unsigned char>* bytes, std::wstring* error)
+bool DecodeBase64Body(std::wstring_view unpadded, std::vector<unsigned char>* bytes, std::wstring* error)
 {
-    const size_t body = text.size() - padding;
-    for (size_t index = 0; index < body; ++index)
+    bytes->reserve(unpadded.size() / 4 * 3 + 2);
+    uint32_t bits = 0;
+    int count = 0;
+    for (size_t index = 0; index < unpadded.size(); ++index)
     {
-        if (Base64Index(text[index]) < 0)
+        const int value = Base64Index(unpadded[index]);
+        if (value < 0)
         {
+            bytes->clear();
             *error = AtOffset(Text(L"Invalid Base64 character."), index);
             return false;
         }
+        bits = bits << 6 | static_cast<uint32_t>(value);
+        count += 6;
+        if (count >= 8)
+        {
+            count -= 8;
+            bytes->push_back(static_cast<unsigned char>(bits >> count));
+        }
     }
     // unused padding bits must be zero
-    if ((padding == 2 && (Base64Index(text[body - 1]) & 0x0F) != 0) || (padding == 1 && (Base64Index(text[body - 1]) & 0x03) != 0))
+    if ((bits & ((1u << count) - 1)) != 0)
     {
+        bytes->clear();
         *error = Text(L"Invalid Base64 padding bits.");
         return false;
     }
-    if (text.empty())
-    {
-        return true;
-    }
-    if (text.size() > MAXDWORD)
-    {
-        *error = Text(L"Input is too large to decode.");
-        return false;
-    }
-    DWORD size = 0;
-    if (!CryptStringToBinaryW(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, nullptr, &size, nullptr, nullptr))
-    {
-        *error = Text(L"The text couldn't be decoded.");
-        return false;
-    }
-    bytes->resize(size);
-    if (size != 0 && !CryptStringToBinaryW(text.data(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, bytes->data(), &size, nullptr, nullptr))
-    {
-        bytes->clear();
-        *error = Text(L"The text couldn't be decoded.");
-        return false;
-    }
-    bytes->resize(size);
     return true;
 }
 
@@ -462,11 +449,6 @@ bool DecodeBase64Body(std::wstring_view text, size_t padding, std::vector<unsign
 bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* bytes, std::wstring* error)
 {
     bytes->clear();
-    if (text.size() > MAXDWORD)
-    {
-        *error = Text(L"Input is too large to decode.");
-        return false;
-    }
     if (!url)
     {
         if (text.size() % 4 != 0)
@@ -474,10 +456,10 @@ bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* 
             *error = Text(L"Base64 length isn't a multiple of four.");
             return false;
         }
-        return DecodeBase64Body(text, PaddingOf(text), bytes, error);
+        return DecodeBase64Body(text.substr(0, text.size() - PaddingOf(text)), bytes, error);
     }
     std::wstring normalized;
-    normalized.reserve(text.size() + 2);
+    normalized.reserve(text.size());
     for (size_t index = 0; index < text.size(); ++index)
     {
         const wchar_t character = text[index];
@@ -489,7 +471,7 @@ bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* 
         *error = AtOffset(Text(L"Invalid Base64URL character."), index);
         return false;
     }
-    size_t padding = PaddingOf(normalized);
+    const size_t padding = PaddingOf(normalized);
     if (const size_t first = normalized.find(L'='); first != std::wstring::npos && first != normalized.size() - padding)
     {
         *error = Text(L"Base64URL padding isn't at the end.");
@@ -501,17 +483,13 @@ bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* 
         *error = Text(L"Base64URL length isn't valid.");
         return false;
     }
-    if (remainder != 0)
+    if (remainder != 0 && padding != 0)
     {
-        if (padding != 0)
-        {
-            *error = Text(L"Base64URL padding is incomplete.");
-            return false;
-        }
-        padding = 4 - remainder;
-        normalized.append(padding, L'=');
+        *error = Text(L"Base64URL padding is incomplete.");
+        return false;
     }
-    return DecodeBase64Body(normalized, padding, bytes, error);
+    normalized.resize(normalized.size() - padding);
+    return DecodeBase64Body(normalized, bytes, error);
 }
 
 bool DecodePercent(std::wstring_view text, std::vector<unsigned char>* bytes, std::wstring* error)
@@ -634,19 +612,12 @@ std::optional<std::wstring> Utf8ToWide(std::string_view text)
 std::vector<std::wstring> SplitLines(std::wstring_view text)
 {
     std::vector<std::wstring> lines;
-    size_t start = 0;
-    while (start < text.size())
+    for (const std::wstring_view view : LineViews(text))
     {
-        size_t end = text.find_first_of(L"\r\n", start);
-        if (end == std::wstring_view::npos)
-        {
-            end = text.size();
-        }
-        if (const std::wstring_view line = TrimView(text.substr(start, end - start)); !line.empty())
+        if (const std::wstring_view line = TrimView(view); !line.empty())
         {
             lines.emplace_back(line);
         }
-        start = end + 1;
     }
     return lines;
 }

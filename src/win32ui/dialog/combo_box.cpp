@@ -52,10 +52,6 @@ int WidestItem(HWND combo)
 
 void FitDroppedWidth(HWND combo)
 {
-    if (!combo)
-    {
-        return;
-    }
     RECT rect = {};
     GetWindowRect(combo, &rect);
     const UINT dpi = DpiForWindow(combo);

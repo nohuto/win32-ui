@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -34,13 +35,6 @@ bool OnFixedDrive(std::wstring_view path) noexcept;
 DWORD EnsureDirectory(const wchar_t* path);
 std::wstring KnownFolderPath(const GUID& folder, DWORD flags = 0, HANDLE token = nullptr);
 
-DWORD ForEachFile(const wchar_t* pattern, bool (*visit)(void* context, const WIN32_FIND_DATAW& data), void* context);
-
-template <typename Visit>
-DWORD ForEachFile(const wchar_t* pattern, Visit&& visit)
-{
-    auto call = [&visit](const WIN32_FIND_DATAW& data) -> bool { return visit(data); };
-    return ForEachFile(pattern, [](void* context, const WIN32_FIND_DATAW& data) -> bool { return (*static_cast<decltype(call)*>(context))(data); }, &call);
-}
+DWORD ForEachFile(const wchar_t* pattern, const std::function<bool(const WIN32_FIND_DATAW&)>& visit);
 
 } // namespace win32ui

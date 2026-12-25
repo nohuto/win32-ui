@@ -53,14 +53,17 @@ UINT DpiForWindow(HWND window)
     return caps > 0 ? static_cast<UINT>(caps) : 96;
 }
 
-bool AdjustWindowRectForDpi(RECT* rect, DWORD style, DWORD ex_style, UINT dpi, bool menu)
+void AdjustWindowRectForDpi(RECT* rect, HWND window, UINT dpi)
 {
-    if (!rect)
-    {
-        return false;
-    }
     static const auto adjust_for_dpi = ImportProc<BOOL(WINAPI*)(RECT*, DWORD, BOOL, DWORD, UINT)>(L"user32.dll", "AdjustWindowRectExForDpi");
-    return (adjust_for_dpi && adjust_for_dpi(rect, style, menu, ex_style, dpi)) || AdjustWindowRectEx(rect, style, menu, ex_style) != FALSE;
+    const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
+    const auto ex_style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
+    // GetMenu is only meaningful for top level windows
+    const BOOL menu = !(style & WS_CHILD) && GetMenu(window);
+    if (!adjust_for_dpi || !adjust_for_dpi(rect, style, menu, ex_style, dpi))
+    {
+        AdjustWindowRectEx(rect, style, menu, ex_style);
+    }
 }
 
 int SystemMetricForDpi(int index, UINT dpi)
@@ -81,7 +84,7 @@ void ClampToWorkArea(RECT* rect, HMONITOR monitor)
 {
     RECT work = {};
     MONITORINFO info = {sizeof(info)};
-    if (monitor && GetMonitorInfoW(monitor, &info))
+    if (GetMonitorInfoW(monitor, &info))
     {
         work = info.rcWork;
     }
@@ -109,9 +112,7 @@ void RaiseMinTrackSize(HWND window, MINMAXINFO* info, SIZE size_dip, UINT dpi, b
     RECT rect = {0, 0, Scale(size_dip.cx, dpi), Scale(size_dip.cy, dpi)};
     if (client)
     {
-        // GetMenu is only meaningful for top level windows
-        const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
-        AdjustWindowRectForDpi(&rect, style, static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE)), dpi, !(style & WS_CHILD) && GetMenu(window));
+        AdjustWindowRectForDpi(&rect, window, dpi);
     }
     info->ptMinTrackSize.x = std::max(info->ptMinTrackSize.x, rect.right - rect.left);
     info->ptMinTrackSize.y = std::max(info->ptMinTrackSize.y, rect.bottom - rect.top);

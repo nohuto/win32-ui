@@ -36,7 +36,6 @@ struct MessageSpec
     int cancel_id = IDCANCEL;
     PCWSTR icon = nullptr;
     std::wstring copy_text;
-    int width_dip = 460;
     int outer_width_dip = 0;
     bool wrap_details = false;
 };

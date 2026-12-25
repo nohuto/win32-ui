@@ -6,6 +6,7 @@
 #include "win32ui/system/strings.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace win32ui
@@ -13,24 +14,10 @@ namespace win32ui
 
 void RecentList::Add(std::wstring_view item)
 {
-    if (item.empty() || maximum_ == 0)
-    {
-        return;
-    }
-    const auto existing = std::ranges::find_if(items_, [&](const std::wstring& entry) { return EqualsInsensitive(entry, item); });
-    if (existing != items_.end())
-    {
-        existing->assign(item);
-        std::rotate(items_.begin(), existing, existing + 1);
-        return;
-    }
-    // item can view the entry that drops out
-    std::wstring text(item);
-    if (items_.size() >= maximum_)
-    {
-        items_.resize(maximum_ - 1);
-    }
-    items_.insert(items_.begin(), std::move(text));
+    // item can view an entry, it is copied before the entries move
+    std::vector<std::wstring> items = {std::wstring(item)};
+    items.insert(items.end(), std::make_move_iterator(items_.begin()), std::make_move_iterator(items_.end()));
+    Assign(std::move(items));
 }
 
 void RecentList::Assign(std::vector<std::wstring> items)

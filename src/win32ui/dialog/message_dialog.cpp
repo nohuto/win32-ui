@@ -15,6 +15,7 @@
 #include "win32ui/system/shell_open.h"
 #include "win32ui/system/strings.h"
 #include "win32ui/text/text.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics_internal.h"
 
@@ -31,6 +32,7 @@ namespace
 {
 
 constexpr int kMessageIconId = 2004;
+constexpr int kMessageWidthDip = 460;
 constexpr int kMaxDetailLines = 10;
 constexpr int kIconSize = 32;
 constexpr int kBoxTextInset = 10;
@@ -58,7 +60,7 @@ void SetClientWidth(HWND dialog, int width, UINT dpi)
     RECT client = {};
     GetClientRect(dialog, &client);
     RECT frame = {0, 0, width, client.bottom};
-    AdjustWindowRectForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(dialog, GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(dialog, GWL_EXSTYLE)), dpi);
+    AdjustWindowRectForDpi(&frame, dialog, dpi);
     SetWindowPos(dialog, nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
@@ -77,10 +79,10 @@ class MessageDialog final : public DialogWindow
         const auto client_width = [this]() -> int {
             if (spec_.outer_width_dip <= 0)
             {
-                return Px(spec_.width_dip);
+                return Px(kMessageWidthDip);
             }
             RECT frame = {};
-            AdjustWindowRectForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_STYLE)), static_cast<DWORD>(GetWindowLongPtrW(hwnd(), GWL_EXSTYLE)), dpi());
+            AdjustWindowRectForDpi(&frame, hwnd(), dpi());
             return Px(spec_.outer_width_dip) - (frame.right - frame.left);
         };
         multiline_ = multiline_ || (spec_.wrap_details && DetailLines(client_width() - TextLeft() - Px(metrics::kDialogContentMargin)) > 1);
@@ -111,7 +113,7 @@ class MessageDialog final : public DialogWindow
                 tooltip_ = win32ui::AddTooltip(hwnd(), details_box_, details_.c_str());
                 if (tooltip_)
                 {
-                    ApplyRegisteredTheme(tooltip_);
+                    ApplyThemeToWindow(tooltip_);
                 }
             }
             if (!spec_.copy_text.empty())
@@ -290,7 +292,6 @@ class AboutDialog final : public DialogWindow
 
     LRESULT OnNotify(NMHDR* header, bool* handled) override
     {
-        *handled = false;
         if ((header->code != NM_CLICK && header->code != NM_RETURN) || std::find(rows_.begin(), rows_.end(), header->hwndFrom) == rows_.end())
         {
             return 0;

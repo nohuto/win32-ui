@@ -42,8 +42,6 @@ struct State
     SortKeys sorts;
     int title_height = 0;
     UINT layout_dpi = 0;
-    int right_margin_dip = 0;
-    int bottom_offset_dip = 0;
     int min_width_dip = 0;
     int min_height_dip = 0;
     bool ready = false;
@@ -102,10 +100,6 @@ bool CheckRowMenu(void*, HWND list, int row, POINT screen)
 {
     const HWND dialog = GetParent(list);
     const auto* state = reinterpret_cast<const State*>(GetWindowLongPtrW(dialog, DWLP_USER));
-    if (!state)
-    {
-        return false;
-    }
     const auto found = std::find(state->lists.begin(), state->lists.end(), list);
     if (found == state->lists.end() || !HasChecks(*state, static_cast<size_t>(found - state->lists.begin())))
     {
@@ -164,12 +158,9 @@ int Gap(HWND dialog)
     return Scale(metrics::kBlockGap, DpiForWindow(dialog)) / 2;
 }
 
-void Layout(HWND dialog, State* state)
+void Layout(HWND dialog, int, int, const FontSet&)
 {
-    if (!state->layout_dpi)
-    {
-        return;
-    }
+    auto* state = reinterpret_cast<State*>(GetWindowLongPtrW(dialog, DWLP_USER));
     const UINT dpi = DpiForWindow(dialog);
     if (state->layout_dpi != dpi)
     {
@@ -180,13 +171,8 @@ void Layout(HWND dialog, State* state)
         }
         state->layout_dpi = dpi;
     }
-    RECT client = {};
-    GetClientRect(dialog, &client);
-    RECT top = ControlRect(dialog, kIdentifierId);
-    RECT bottom = ControlRect(dialog, IDOK);
-    // anchors apply after the procedure handles WM_SIZE
-    top.right = client.right - Scale(state->right_margin_dip, dpi);
-    bottom.top = client.bottom - Scale(state->bottom_offset_dip, dpi);
+    const RECT top = ControlRect(dialog, kIdentifierId);
+    const RECT bottom = ControlRect(dialog, IDOK);
     const int gap = Gap(dialog);
     const size_t count = state->lists.size();
     const int space = bottom.top - top.bottom - gap - static_cast<int>(count) * (state->title_height + gap);
@@ -243,7 +229,7 @@ bool CreateLists(HWND dialog, State* state)
     int content_width = 0;
     int content_height = 0;
     int least_list = 0;
-    static const ListViewHooks hooks = DialogListHooks(CheckRowMenu);
+    static const ListViewHooks hooks = {.row_menu = CheckRowMenu};
     for (const TextTable& table : state->spec->tables)
     {
         HWND title = CreateControl(dialog, WC_STATICW, table.title.c_str(), SS_LEFT | SS_NOPREFIX, -1);
@@ -340,8 +326,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
         RECT client = {};
         GetClientRect(dialog, &client);
         state->layout_dpi = DpiForWindow(dialog);
-        state->right_margin_dip = Unscale(client.right - ControlRect(dialog, kIdentifierId).right, state->layout_dpi);
-        state->bottom_offset_dip = Unscale(client.bottom - ControlRect(dialog, IDOK).top, state->layout_dpi);
         state->min_width_dip = Unscale(client.right, state->layout_dpi);
         state->min_height_dip = Unscale(client.bottom, state->layout_dpi);
         if (!CreateLists(dialog, state))
@@ -349,7 +333,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             EndDialogWindow(dialog, -1);
             return TRUE;
         }
-        Layout(dialog, state);
         state->ready = true;
         if (!state->lists.empty())
         {
@@ -359,11 +342,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
     }
     if (!state)
     {
-        return FALSE;
-    }
-    if (message == WM_SIZE)
-    {
-        Layout(dialog, state);
         return FALSE;
     }
     if (message == WM_GETMINMAXINFO && state->min_width_dip > 0)
@@ -444,7 +422,7 @@ DWORD ShowTables(HWND owner, const TablesSpec& spec)
 {
     State state;
     state.spec = &spec;
-    const INT_PTR result = RunProcDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state));
+    const INT_PTR result = RunProcDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state), Layout);
     return result == -1 && GetLastError() ? GetLastError() : 0;
 }
 

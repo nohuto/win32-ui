@@ -16,11 +16,8 @@
 namespace win32ui
 {
 
-struct DialogTheme;
-
 struct ListViewHooks
 {
-    const DialogTheme* frame = nullptr;
     void (*columns_changed)(void* context, HWND list) = nullptr;
     bool (*cell_text)(void* context, HWND list, int row, int subitem, std::wstring* text) = nullptr;
     bool (*row_menu)(void* context, HWND list, int row, POINT screen) = nullptr;
@@ -74,7 +71,7 @@ ListSelection CaptureListSelection(HWND list);
 void ApplyListSelection(HWND list, const ListSelection& selection);
 void SelectAllListItems(HWND list);
 void InvertListSelection(HWND list);
-bool SelectOnlyListRow(HWND list, int row, bool ensure_visible = true);
+bool SelectOnlyListRow(HWND list, int row);
 int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen);
 void AppendListRowCommands(HMENU menu, HWND list);
 bool RunListRowCommand(HWND list, UINT command);

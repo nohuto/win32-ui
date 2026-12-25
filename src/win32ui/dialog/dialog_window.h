@@ -15,9 +15,8 @@
 namespace win32ui
 {
 
-struct DialogTheme;
-
-bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const DialogTheme* theme, int icon);
+// prepare translates template texts, lifts text limits and keeps editable template fields to one line
+bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool prepare, int icon);
 
 // ui thread only, cancellation must not pump messages
 class ModalScope
@@ -91,7 +90,6 @@ class DialogWindow
     }
 
     void Relayout();
-    void Anchor(std::initializer_list<AnchorRule> rules);
     friend void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules);
 
     int min_width_dip_ = 320;
@@ -99,7 +97,7 @@ class DialogWindow
     HWND place_on_ = nullptr;
 
   private:
-    friend bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, const DialogTheme* theme, int icon);
+    friend bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool prepare, int icon);
     friend void EndDialogWindow(HWND dialog, INT_PTR result);
     friend HWND ModalOwner(HWND owner);
     friend HMONITOR OpeningMonitor(HWND dialog, RECT* target);

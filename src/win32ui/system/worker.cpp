@@ -119,10 +119,7 @@ void Session::Run(std::unique_ptr<Task> task, uint64_t generation) noexcept
 {
     try
     {
-        if (*task)
-        {
-            (*task)(generation, cancel_);
-        }
+        (*task)(generation, cancel_);
     }
     catch (...)
     {

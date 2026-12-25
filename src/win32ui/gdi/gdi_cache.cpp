@@ -34,15 +34,6 @@ class ObjectCache
             }
         }
 
-        for (Entry& entry : entries_)
-        {
-            if (!entry.handle)
-            {
-                entry = {color, width, UniqueGdiObject<Handle>(factory())};
-                return entry.handle.get();
-            }
-        }
-
         Entry& entry = entries_[next_];
         entry.handle.reset();
         entry = {color, width, UniqueGdiObject<Handle>(factory())};

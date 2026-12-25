@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "win32ui/handle_owner.h"
+
 #include <windows.h>
 
 #include <span>
@@ -23,17 +25,12 @@ const wchar_t* ShortcutText(std::span<const Shortcut> shortcuts, int command);
 class ShortcutTable
 {
   public:
-    ShortcutTable() = default;
-    ~ShortcutTable();
-    ShortcutTable(const ShortcutTable&) = delete;
-    ShortcutTable& operator=(const ShortcutTable&) = delete;
-
     DWORD Create(std::span<const Shortcut> shortcuts);
 
   private:
     friend bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message));
 
-    HACCEL accelerators_ = nullptr;
+    UniqueNative<HACCEL, DestroyAcceleratorTable> accelerators_;
 };
 
 bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message));

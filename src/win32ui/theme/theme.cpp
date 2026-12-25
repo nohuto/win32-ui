@@ -3,9 +3,7 @@
 
 #include "win32ui/theme/theme.h"
 
-#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_window_internal.h"
-#include "win32ui/dialog/edit.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
@@ -14,7 +12,6 @@
 #include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/status_bar/status_bar.h"
 #include "win32ui/tab_strip/tab_strip.h"
-#include "win32ui/text/text_internal.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/theme/palette_internal.h"
 #include "win32ui/theme/theme_internal.h"
@@ -29,7 +26,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <memory>
 #include <string>
 
 namespace win32ui
@@ -47,7 +43,7 @@ constexpr int kGroupTextInsetDip = 7;
 void AllowDarkForWindow(HWND window, bool dark)
 {
     static const auto allow = reinterpret_cast<BOOL(WINAPI*)(HWND, BOOL)>(UxthemeOrdinal(133));
-    if (window && allow)
+    if (allow)
     {
         allow(window, dark ? TRUE : FALSE);
     }
@@ -184,12 +180,7 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     return CDRF_SKIPDEFAULT;
 }
 
-struct ComboState
-{
-    bool hot = false;
-};
-
-void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
+void PaintComboBox(HWND combo, HDC hdc, bool hover)
 {
     RECT rect = {};
     GetClientRect(combo, &rect);
@@ -199,7 +190,7 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
     }
     const ThemeColors& colors = CurrentThemeColors();
     const bool enabled = IsWindowEnabled(combo) != FALSE;
-    const bool hot = state && state->hot && enabled;
+    const bool hot = hover && enabled;
     const auto font = reinterpret_cast<HFONT>(SendMessageW(combo, WM_GETFONT, 0, 0));
     const HGDIOBJ old_font = font ? SelectObject(hdc, font) : nullptr;
     SetBkMode(hdc, TRANSPARENT);
@@ -237,7 +228,7 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
     }
     else
     {
-        const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(text, 1));
+        const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(text));
         const HGDIOBJ old_brush = SelectObject(hdc, CachedBrush(text));
         const int mid_x = (button.left + button.right) / 2;
         const int mid_y = (button.top + button.bottom) / 2;
@@ -271,15 +262,13 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
             DrawFocusRect(hdc, &info.rcItem);
         }
     }
-    else
+
+    const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(border));
+    if (kind != CBS_DROPDOWNLIST)
     {
         const POINT edge[] = {{button.left - 1, button.top}, {button.left - 1, button.bottom}};
-        const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(border, 1));
         Polyline(hdc, edge, static_cast<int>(std::size(edge)));
-        SelectObject(hdc, old_pen);
     }
-
-    const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(border, 1));
     const HGDIOBJ old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
     Rectangle(hdc, rect.left, rect.top, rect.right, rect.bottom);
     SelectObject(hdc, old_brush);
@@ -290,9 +279,8 @@ void PaintComboBox(HWND combo, HDC hdc, const ComboState* state)
     }
 }
 
-LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
+LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR hot)
 {
-    auto* state = reinterpret_cast<ComboState*>(data);
     // owner drawn items can store data in place of text
     const LONG_PTR combo_style = GetWindowLongPtrW(combo, GWL_STYLE);
     const bool paint = !ThemeHighContrast() && (combo_style & CBS_DROPDOWNLIST) != CBS_SIMPLE && !(combo_style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE));
@@ -300,7 +288,6 @@ LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lpara
     {
     case WM_NCDESTROY:
         RemoveWindowSubclass(combo, ComboProc, kComboSubclassId);
-        delete state;
         break;
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLOREDIT:
@@ -311,18 +298,18 @@ LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lpara
         }
         break;
     case WM_MOUSEMOVE:
-        if (!state->hot)
+        if (!hot)
         {
-            state->hot = true;
+            SetWindowSubclass(combo, ComboProc, kComboSubclassId, TRUE);
             TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, combo, 0};
             TrackMouseEvent(&track);
             InvalidateRect(combo, nullptr, FALSE);
         }
         break;
     case WM_MOUSELEAVE:
-        if (state->hot)
+        if (hot)
         {
-            state->hot = false;
+            SetWindowSubclass(combo, ComboProc, kComboSubclassId, FALSE);
             InvalidateRect(combo, nullptr, FALSE);
         }
         break;
@@ -340,7 +327,7 @@ LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lpara
     case WM_PRINTCLIENT:
         if (paint)
         {
-            PaintComboBox(combo, reinterpret_cast<HDC>(wparam), state);
+            PaintComboBox(combo, reinterpret_cast<HDC>(wparam), hot != 0);
             return 0;
         }
         break;
@@ -348,13 +335,13 @@ LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lpara
         if (paint)
         {
             // editable combo text paints over the buffer
-            if ((GetWindowLongPtrW(combo, GWL_STYLE) & CBS_DROPDOWNLIST) != CBS_DROPDOWN)
+            if ((combo_style & CBS_DROPDOWNLIST) != CBS_DROPDOWN)
             {
                 PaintBuffered(combo);
                 return 0;
             }
             PAINTSTRUCT paint_struct = {};
-            PaintComboBox(combo, BeginPaint(combo, &paint_struct), state);
+            PaintComboBox(combo, BeginPaint(combo, &paint_struct), hot != 0);
             EndPaint(combo, &paint_struct);
             return 0;
         }
@@ -392,7 +379,7 @@ void PaintGroupBox(HWND group, HDC hdc)
     {
         ExcludeClipRect(hdc, text_rect.left, text_rect.top, text_rect.right, text_rect.bottom);
     }
-    const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.border, 1));
+    const HGDIOBJ old_pen = SelectObject(hdc, CachedPen(colors.border));
     const HGDIOBJ old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
     Rectangle(hdc, frame.left, frame.top, frame.right, frame.bottom);
     SelectObject(hdc, old_brush);
@@ -493,14 +480,7 @@ void ApplyControl(HWND window)
     }
     if (ClassIs(name, WC_COMBOBOXW))
     {
-        if (!GetWindowSubclass(window, ComboProc, kComboSubclassId, nullptr))
-        {
-            auto combo_state = std::make_unique<ComboState>();
-            if (SetWindowSubclass(window, ComboProc, kComboSubclassId, reinterpret_cast<DWORD_PTR>(combo_state.get())))
-            {
-                combo_state.release();
-            }
-        }
+        EnsureSubclass(window, ComboProc, kComboSubclassId);
         COMBOBOXINFO info = {sizeof(info)};
         if (GetComboBoxInfo(window, &info))
         {
@@ -519,11 +499,6 @@ void ApplyControl(HWND window)
         ListView_SetTextBkColor(window, background);
         ListView_SetTextColor(window, colors.text);
         SetThemeClass(ListView_GetToolTips(window));
-        if (HWND header = ListView_GetHeader(window))
-        {
-            SetThemeClass(header, L"DarkMode_ItemsView", L"ItemsView");
-            InvalidateRect(header, nullptr, TRUE);
-        }
     }
     else if (ClassIs(name, WC_TREEVIEWW))
     {
@@ -647,12 +622,14 @@ void ReapplyTheme(HWND top_level)
 
 void ReapplyFonts(HWND root, HFONT font)
 {
-    SetFontTree(root, font);
-    if (root)
+    // a null window would enumerate every top level window
+    if (!root)
     {
-        RefreshLibraryControl(root, 0);
-        EnumChildWindows(root, RefreshLibraryControl, 0);
+        return;
     }
+    SetFontTree(root, font);
+    RefreshLibraryControl(root, 0);
+    EnumChildWindows(root, RefreshLibraryControl, 0);
 }
 
 HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)
@@ -755,57 +732,11 @@ TextRole GetTextRole(HWND label)
     return value ? static_cast<TextRole>(value - 1) : TextRole::kNormal;
 }
 
-namespace
-{
-
-void ApplyDialogTheme(HWND dialog)
-{
-    ApplyThemeToWindow(dialog);
-    AddSelectAllShortcut(dialog);
-}
-
-void PrepareDialog(HWND dialog)
-{
-    TranslateWindowTexts(dialog);
-    for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
-    {
-        if (ClassIs(child, WC_COMBOBOXW))
-        {
-            SendMessageW(child, CB_LIMITTEXT, 0, 0);
-        }
-        else if (ClassIs(child, WC_EDITW))
-        {
-            SendMessageW(child, EM_SETLIMITTEXT, 0, 0);
-            const LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
-            if ((style & ES_MULTILINE) && !(style & ES_READONLY))
-            {
-                KeepSingleLine(child);
-            }
-        }
-    }
-}
-
-constexpr DialogTheme kPlainHooks = {ApplyDialogTheme, ThemeControlColor, ThemeCustomDraw, nullptr};
-constexpr DialogTheme kPreparedHooks = {ApplyDialogTheme, ThemeControlColor, ThemeCustomDraw, PrepareDialog};
-
-} // namespace
-
-const DialogTheme* ThemeDialogHooks(bool prepare)
-{
-    return prepare ? &kPreparedHooks : &kPlainHooks;
-}
-
-ListViewHooks DialogListHooks(bool (*row_menu)(void* context, HWND list, int row, POINT screen))
-{
-    return {.frame = ThemeDialogHooks(), .row_menu = row_menu};
-}
-
 bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles, std::vector<ListColumn> columns)
 {
-    static const ListViewHooks defaults = DialogListHooks();
     // state images follow the theme of the list when check boxes are enabled
     ApplyThemeToWindow(list);
-    if (!AttachDialogListView(list, hooks ? hooks : &defaults, extra_styles))
+    if (!AttachDialogListView(list, hooks, extra_styles))
     {
         return false;
     }

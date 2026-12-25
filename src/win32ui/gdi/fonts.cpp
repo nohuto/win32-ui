@@ -21,20 +21,9 @@ namespace
 
 std::optional<LOGFONTW> g_custom_font;
 
-int SystemFontDpi()
-{
-    HDC dc = GetDC(nullptr);
-    const int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
-    if (dc)
-    {
-        ReleaseDC(nullptr, dc);
-    }
-    return dpi > 0 ? dpi : 96;
-}
-
 LOGFONTW NonClientFont(UINT dpi, LOGFONTW NONCLIENTMETRICSW::* member)
 {
-    dpi = dpi ? dpi : static_cast<UINT>(SystemFontDpi());
+    dpi = dpi ? dpi : DpiForWindow(nullptr);
     static const auto metrics_for_dpi = ImportProc<BOOL(WINAPI*)(UINT, UINT, PVOID, UINT, UINT)>(L"user32.dll", "SystemParametersInfoForDpi");
     NONCLIENTMETRICSW metrics = {};
     metrics.cbSize = sizeof(metrics);
@@ -46,7 +35,7 @@ LOGFONTW NonClientFont(UINT dpi, LOGFONTW NONCLIENTMETRICSW::* member)
     else if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0))
     {
         font = metrics.*member;
-        font.lfHeight = MulDiv(font.lfHeight, static_cast<int>(dpi), SystemFontDpi());
+        font.lfHeight = MulDiv(font.lfHeight, static_cast<int>(dpi), static_cast<int>(DpiForWindow(nullptr)));
     }
     else
     {
@@ -99,12 +88,12 @@ int FontPointSize(const LOGFONTW& font, int zero_height_fallback)
     {
         return zero_height_fallback;
     }
-    return MulDiv(-font.lfHeight, 72, SystemFontDpi());
+    return MulDiv(-font.lfHeight, 72, static_cast<int>(DpiForWindow(nullptr)));
 }
 
 int FontHeight(int point_size, UINT dpi)
 {
-    return -MulDiv(point_size, dpi ? static_cast<int>(dpi) : SystemFontDpi(), 72);
+    return -MulDiv(point_size, static_cast<int>(dpi ? dpi : DpiForWindow(nullptr)), 72);
 }
 
 void FontSet::Create(UINT dpi)
@@ -182,10 +171,6 @@ TEXTMETRICW FontMetrics(HFONT font, HWND window)
 
 void SetFontTree(HWND root, HFONT font)
 {
-    if (!root)
-    {
-        return;
-    }
     SendMessageW(root, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
     EnumChildWindows(
         root,

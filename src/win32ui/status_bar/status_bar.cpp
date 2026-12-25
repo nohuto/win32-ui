@@ -9,14 +9,13 @@
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/gdi/gdi_cache.h"
-#include "win32ui/handle_owner.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/theme/palette_internal.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/window_metrics.h"
 
 #include <commctrl.h>
 #include <uxtheme.h>
-#include <vsstyle.h>
 
 #include <algorithm>
 #include <memory>
@@ -94,13 +93,13 @@ void ThemeProgress(const StatusState* state)
     SendMessageW(state->progress, PBM_SETBARCOLOR, 0, custom ? colors.accent : CLR_DEFAULT);
     if (!custom)
     {
-        ApplyFrame(state->hooks, state->progress);
+        ApplyThemeToWindow(state->progress);
     }
 }
 
 std::wstring_view PartText(const StatusState* state, int part)
 {
-    return part >= 0 && static_cast<size_t>(part) < state->texts.size() ? std::wstring_view(state->texts[static_cast<size_t>(part)]) : std::wstring_view();
+    return static_cast<size_t>(part) < state->texts.size() ? std::wstring_view(state->texts[static_cast<size_t>(part)]) : std::wstring_view();
 }
 
 std::vector<int> TextWidths(HWND bar, HFONT font, const std::vector<std::wstring_view>& texts)
@@ -268,22 +267,7 @@ void Paint(HWND bar, const StatusState* state, HDC hdc, const ThemeColors& color
     }
     if (GripShown(bar))
     {
-        bool painted = false;
-        if (const UniqueNative<HTHEME, CloseThemeData> theme{OpenThemeData(bar, VSCLASS_STATUS)})
-        {
-            SIZE grip = {};
-            if (SUCCEEDED(GetThemePartSize(theme.get(), hdc, SP_GRIPPER, 0, &client, TS_DRAW, &grip)))
-            {
-                const RECT rect = {client.right - grip.cx, client.bottom - grip.cy, client.right, client.bottom};
-                painted = SUCCEEDED(DrawThemeBackground(theme.get(), hdc, SP_GRIPPER, 0, &rect, nullptr));
-            }
-        }
-        if (!painted)
-        {
-            const UINT dpi = WindowDpi(bar);
-            RECT rect = {client.right - SystemMetricForDpi(SM_CXVSCROLL, dpi), client.bottom - SystemMetricForDpi(SM_CYHSCROLL, dpi), client.right, client.bottom};
-            DrawFrameControl(hdc, &rect, DFC_SCROLL, DFCS_SCROLLSIZEGRIP);
-        }
+        DrawSizeGrip(bar, hdc);
     }
     MoveToEx(hdc, client.left, client.top, nullptr);
     LineTo(hdc, client.right, client.top);
@@ -372,10 +356,7 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
         break;
     case WM_NCDESTROY:
         // top level tooltip would otherwise outlive the bar
-        if (state->tip && IsWindow(state->tip))
-        {
-            DestroyWindow(state->tip);
-        }
+        DestroyWindow(state->tip);
         RemoveWindowSubclass(bar, StatusProc, kStatusSubclassId);
         state->hooks = nullptr;
         --state->pins;
@@ -401,10 +382,6 @@ HWND CreateStatusBar(HWND parent, int id, const wchar_t* name, const StatusBarHo
 
 bool AttachStatusBar(HWND bar, const wchar_t* name, const StatusBarHooks* hooks)
 {
-    if (!bar)
-    {
-        return false;
-    }
     StatusState* state = StateOf(bar);
     if (!state)
     {
@@ -508,8 +485,8 @@ void RefreshStatusBar(HWND bar)
         return;
     }
     const StatePin pin(state);
-    ApplyFrame(state->hooks, bar);
-    ApplyFrame(state->hooks, state->tip);
+    ApplyThemeToWindow(bar);
+    ApplyThemeToWindow(state->tip);
     ThemeProgress(state);
     SendMessageW(state->tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(bar)));
     SetMinHeight(bar);

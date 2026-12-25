@@ -15,14 +15,6 @@ const wchar_t* ShortcutText(std::span<const Shortcut> shortcuts, int command)
     return match == shortcuts.end() ? nullptr : match->text;
 }
 
-ShortcutTable::~ShortcutTable()
-{
-    if (accelerators_)
-    {
-        DestroyAcceleratorTable(accelerators_);
-    }
-}
-
 DWORD ShortcutTable::Create(std::span<const Shortcut> shortcuts)
 {
     std::vector<ACCEL> table;
@@ -49,11 +41,7 @@ DWORD ShortcutTable::Create(std::span<const Shortcut> shortcuts)
             return GetLastError();
         }
     }
-    if (accelerators_)
-    {
-        DestroyAcceleratorTable(accelerators_);
-    }
-    accelerators_ = created;
+    accelerators_.reset(created);
     return ERROR_SUCCESS;
 }
 
@@ -63,7 +51,7 @@ bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, boo
     {
         return false;
     }
-    return TranslateAcceleratorW(main, table.accelerators_, message) != FALSE;
+    return TranslateAcceleratorW(main, table.accelerators_.get(), message) != FALSE;
 }
 
 } // namespace win32ui
