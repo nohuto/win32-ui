@@ -13,7 +13,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <new>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -102,7 +101,8 @@ class LatestTask
     LatestTask(const LatestTask&) = delete;
     LatestTask& operator=(const LatestTask&) = delete;
 
-    void Start(const wchar_t* name, Processor processor)
+    // with a delay the processor gets the newest task once nothing new came for that long
+    void Start(const wchar_t* name, Processor processor, std::chrono::milliseconds delay = {})
     {
         Stop();
         {
@@ -116,6 +116,7 @@ class LatestTask
                 return;
             }
             processor_ = std::move(processor);
+            delay_ = delay;
             stopping_.store(false);
             superseded_.store(false);
         }
@@ -184,12 +185,15 @@ class LatestTask
             {
                 std::unique_lock<std::mutex> lock(mutex_);
                 ready_.wait(lock, [this]() { return stopping_.load() || pending_ != nullptr; });
+                do
+                {
+                    superseded_.store(false);
+                } while (!stopping_.load() && delay_.count() && ready_.wait_for(lock, delay_, [this]() { return superseded_.load(); }));
                 if (stopping_.load())
                 {
                     return;
                 }
                 task = std::move(pending_);
-                superseded_.store(false);
             }
             try
             {
@@ -206,138 +210,9 @@ class LatestTask
     std::thread thread_;
     std::atomic_bool stopping_{true};
     std::atomic_bool superseded_{false};
-    std::unique_ptr<Task> pending_;
-    Processor processor_;
-};
-
-// one thread calls Start and Stop, never the handler, Submit comes from any thread
-template <typename Task>
-class DebouncedTask
-{
-  public:
-    using Handler = std::function<void(Task)>;
-
-    DebouncedTask() = default;
-
-    ~DebouncedTask()
-    {
-        Stop();
-    }
-
-    DebouncedTask(const DebouncedTask&) = delete;
-    DebouncedTask& operator=(const DebouncedTask&) = delete;
-
-    void Start(const wchar_t* name, std::chrono::milliseconds delay, Handler handler)
-    {
-        Stop();
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            try
-            {
-                thread_ = std::thread([this]() { Run(); });
-            }
-            catch (const std::exception&)
-            {
-                return;
-            }
-            delay_ = delay;
-            handler_ = std::move(handler);
-            stopping_ = false;
-            revision_ = 0;
-        }
-        NameThread(thread_.native_handle(), name);
-    }
-
-    void Submit(Task task)
-    {
-        std::unique_ptr<Task> displaced;
-        try
-        {
-            displaced = std::make_unique<Task>(std::move(task));
-        }
-        catch (const std::bad_alloc&)
-        {
-            return;
-        }
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (stopping_)
-            {
-                return;
-            }
-            pending_.swap(displaced);
-            ++revision_;
-        }
-        changed_.notify_one();
-    }
-
-    void Stop() noexcept
-    {
-        std::unique_ptr<Task> dropped;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stopping_ = true;
-            dropped.swap(pending_);
-        }
-        changed_.notify_one();
-        if (thread_.joinable())
-        {
-            thread_.join();
-        }
-        handler_ = {};
-    }
-
-    bool running() const noexcept
-    {
-        return thread_.joinable();
-    }
-
-  private:
-    void Run()
-    {
-        std::unique_lock<std::mutex> lock(mutex_);
-        for (;;)
-        {
-            changed_.wait(lock, [this]() { return stopping_ || pending_ != nullptr; });
-            if (stopping_)
-            {
-                return;
-            }
-
-            uint64_t observed = revision_;
-            auto deadline = std::chrono::steady_clock::now() + delay_;
-            while (changed_.wait_until(lock, deadline, [this, observed]() { return stopping_ || revision_ != observed; }))
-            {
-                if (stopping_)
-                {
-                    return;
-                }
-                observed = revision_;
-                deadline = std::chrono::steady_clock::now() + delay_;
-            }
-
-            std::unique_ptr<Task> task = std::move(pending_);
-            lock.unlock();
-            try
-            {
-                handler_(std::move(*task));
-            }
-            catch (...)
-            {
-            }
-            task.reset();
-            lock.lock();
-        }
-    }
-
-    mutable std::mutex mutex_;
-    std::condition_variable changed_;
-    std::thread thread_;
-    bool stopping_ = true;
-    uint64_t revision_ = 0;
     std::chrono::milliseconds delay_{0};
     std::unique_ptr<Task> pending_;
-    Handler handler_;
+    Processor processor_;
 };
 
 } // namespace win32ui

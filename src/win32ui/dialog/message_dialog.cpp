@@ -55,15 +55,6 @@ std::wstring MessageDetails(std::wstring text)
     return EditLineBreaks(text);
 }
 
-void SetClientWidth(HWND dialog, int width, UINT dpi)
-{
-    RECT client = {};
-    GetClientRect(dialog, &client);
-    RECT frame = {0, 0, width, client.bottom};
-    AdjustWindowRectForDpi(&frame, dialog, dpi);
-    SetWindowPos(dialog, nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-}
-
 class MessageDialog final : public DialogWindow
 {
   public:
@@ -90,7 +81,8 @@ class MessageDialog final : public DialogWindow
         {
             SetWindowLongPtrW(hwnd(), GWL_STYLE, GetWindowLongPtrW(hwnd(), GWL_STYLE) | WS_THICKFRAME);
         }
-        SetClientWidth(hwnd(), client_width(), dpi());
+        // the first layout sets the height
+        SetClientSize(hwnd(), client_width(), 0, dpi());
         if (spec_.icon)
         {
             icon_.reset(LoadSystemIcon(spec_.icon, kIconSize, dpi()));
@@ -111,10 +103,6 @@ class MessageDialog final : public DialogWindow
             if (!multiline_)
             {
                 tooltip_ = win32ui::AddTooltip(hwnd(), details_box_, details_.c_str());
-                if (tooltip_)
-                {
-                    ApplyThemeToWindow(tooltip_);
-                }
             }
             if (!spec_.copy_text.empty())
             {
@@ -274,7 +262,7 @@ class AboutDialog final : public DialogWindow
     void OnCreate() override
     {
         SetWindowTextW(hwnd(), spec_.title.c_str());
-        SetClientWidth(hwnd(), Px(460), dpi());
+        SetClientSize(hwnd(), Px(460), 0, dpi());
         for (const auto& row : spec_.rows)
         {
             const bool link = row.find(L"<a ") != std::wstring::npos;
@@ -336,21 +324,14 @@ class AboutDialog final : public DialogWindow
     HWND ok_ = nullptr;
 };
 
-thread_local HWND* t_message_box = nullptr;
-
-LRESULT CALLBACK MessageBoxHook(int code, WPARAM wparam, LPARAM lparam)
+// only the native box has this class, library dialogs have their own
+BOOL CALLBACK CancelMessageBox(HWND window, LPARAM)
 {
-    const HWND window = reinterpret_cast<HWND>(wparam);
-    if (t_message_box && code == HCBT_CREATEWND && !*t_message_box && ClassIs(window, L"#32770"))
+    if (ClassIs(window, L"#32770"))
     {
-        *t_message_box = window;
+        PostMessageW(window, WM_COMMAND, IDCANCEL, 0);
     }
-    else if (t_message_box && code == HCBT_DESTROYWND && *t_message_box == window)
-    {
-        *t_message_box = nullptr;
-        t_message_box = nullptr;
-    }
-    return CallNextHookEx(nullptr, code, wparam, lparam);
+    return TRUE;
 }
 
 } // namespace
@@ -381,20 +362,8 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
         {
             box_owner = GetLastActivePopup(box_owner);
         }
-        HWND box = nullptr;
-        const ModalScope modal(
-            [](void* context) {
-                if (const HWND window = *static_cast<HWND*>(context))
-                {
-                    PostMessageW(window, WM_COMMAND, IDCANCEL, 0);
-                }
-            },
-            &box
-        );
-        const UniqueNative<HHOOK, UnhookWindowsHookEx> hook(SetWindowsHookExW(WH_CBT, MessageBoxHook, nullptr, GetCurrentThreadId()));
-        HWND* previous = std::exchange(t_message_box, &box);
+        const ModalScope modal([](void*) { EnumThreadWindows(GetCurrentThreadId(), CancelMessageBox, 0); });
         MessageBoxW(box_owner, text.c_str(), spec.title.c_str(), MB_OK | icon);
-        t_message_box = previous;
     }
     // a question that cant be shown must not count as yes or no
     return result == -1 ? IDCANCEL : result;

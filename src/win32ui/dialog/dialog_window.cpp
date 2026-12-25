@@ -15,7 +15,6 @@
 #include "win32ui/theme/theme.h"
 #include "win32ui/theme/theme_internal.h"
 #include "win32ui/window.h"
-#include "win32ui/window_metrics_internal.h"
 
 #include <commctrl.h>
 
@@ -53,11 +52,7 @@ struct ModalCancel
 
 std::vector<ModalCancel> g_modal_scopes;
 
-std::vector<HWND>& OpenDialogs()
-{
-    static std::vector<HWND> dialogs;
-    return dialogs;
-}
+std::vector<HWND> g_open_dialogs;
 
 void PrepareDialog(HWND dialog)
 {
@@ -332,7 +327,7 @@ int ModalDepth()
 
 void CancelOpenDialogs()
 {
-    for (HWND dialog : OpenDialogs())
+    for (HWND dialog : g_open_dialogs)
     {
         PostMessageW(dialog, WM_CLOSE, 0, 0);
     }
@@ -354,7 +349,7 @@ HWND ModalOwner(HWND owner)
     {
         return root_owner;
     }
-    for (auto open = OpenDialogs().rbegin(); open != OpenDialogs().rend(); ++open)
+    for (auto open = g_open_dialogs.rbegin(); open != g_open_dialogs.rend(); ++open)
     {
         HWND chain = DialogWindow::FromWindow(*open)->modeless_ ? nullptr : GetWindow(*open, GW_OWNER);
         for (; chain && chain != root_owner; chain = GetWindow(chain, GW_OWNER))
@@ -390,7 +385,7 @@ HMONITOR OpeningMonitor(HWND dialog, RECT* target)
 void ReapplyThemeToDialogs()
 {
     // dialogs may close or open others during theme changes
-    const std::vector<HWND> dialogs = OpenDialogs();
+    const std::vector<HWND> dialogs = g_open_dialogs;
     for (HWND dialog : dialogs)
     {
         if (!IsWindow(dialog))
@@ -512,7 +507,7 @@ bool DialogWindow::CreateTemplateWindow(HWND root_owner, const wchar_t* template
 
 void DialogWindow::InitTemplate()
 {
-    OpenDialogs().push_back(hwnd_);
+    g_open_dialogs.push_back(hwnd_);
     if (const LONG_PTR ex_style = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE); g_caption_icon && (ex_style & WS_EX_DLGMODALFRAME))
     {
         SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex_style & ~static_cast<LONG_PTR>(WS_EX_DLGMODALFRAME));
@@ -595,9 +590,7 @@ void DialogWindow::ScaleControls(UINT from_dpi, UINT to_dpi)
     {
         RECT client = {};
         GetClientRect(hwnd_, &client);
-        RECT frame = {0, 0, scale(client.right), scale(client.bottom)};
-        AdjustWindowRectForDpi(&frame, hwnd_, to_dpi);
-        SetWindowPos(hwnd_, nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetClientSize(hwnd_, scale(client.right), scale(client.bottom), to_dpi);
     }
 }
 
@@ -823,7 +816,7 @@ LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam
     {
         LRESULT ignored = 0;
         self->OnMessage(message, wparam, lparam, &ignored);
-        std::erase(OpenDialogs(), hwnd);
+        std::erase(g_open_dialogs, hwnd);
         const LRESULT result = DefDlgProcW(hwnd, message, wparam, lparam);
         SetWindowLongPtrW(hwnd, kObjectOffset, 0);
         self->hwnd_ = nullptr;

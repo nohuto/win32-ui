@@ -5,7 +5,6 @@
 
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
-#include "win32ui/system_api.h"
 
 #include <shlobj.h>
 
@@ -181,17 +180,9 @@ std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
         return std::wstring(right);
     }
     std::wstring path(left);
-    // PathCchCombine only takes backslash separators
     if (path.back() == L'/')
     {
         path.back() = L'\\';
-    }
-    // PathCchCombine caps at MAX_PATH, drops \\?\ and reads the dot of \\.\ as a folder, those paths join below
-    static const auto combine = ImportProc<HRESULT(WINAPI*)(PWSTR, size_t, PCWSTR, PCWSTR)>(L"kernelbase.dll", "PathCchCombine");
-    wchar_t combined[MAX_PATH];
-    if (combine && !IsDevicePath(left) && SUCCEEDED(combine(combined, MAX_PATH, path.c_str(), std::wstring(right).c_str())))
-    {
-        return combined;
     }
     if (right.empty())
     {

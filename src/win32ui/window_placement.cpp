@@ -92,7 +92,8 @@ bool CaptureNormalRect(HWND window, RECT* normal, bool* maximized)
     *normal = placement.rcNormalPosition;
     if (maximized)
     {
-        *maximized = placement.showCmd == SW_SHOWMAXIMIZED || IsZoomed(window);
+        // the flag stays set on a normal window that was maximized before
+        *maximized = IsZoomed(window) || (placement.showCmd == SW_SHOWMINIMIZED && (placement.flags & WPF_RESTORETOMAXIMIZED));
     }
     return true;
 }

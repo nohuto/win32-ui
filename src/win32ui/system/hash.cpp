@@ -14,25 +14,17 @@ namespace win32ui
 
 DWORD Sha256Hash::Start()
 {
-    if (!algorithm_)
+    if (const DWORD error = Win32FromNtStatus(BCryptOpenAlgorithmProvider(algorithm_.put(), BCRYPT_SHA256_ALGORITHM, nullptr, 0)))
     {
-        const NTSTATUS status = BCryptOpenAlgorithmProvider(algorithm_.put(), BCRYPT_SHA256_ALGORITHM, nullptr, 0);
-        if (!BCRYPT_SUCCESS(status))
-        {
-            return Win32FromNtStatus(status);
-        }
+        return error;
     }
-    if (object_.empty())
+    DWORD size = 0;
+    ULONG written = 0;
+    if (const DWORD error = Win32FromNtStatus(BCryptGetProperty(algorithm_.get(), BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&size), sizeof(size), &written, 0)))
     {
-        DWORD size = 0;
-        ULONG written = 0;
-        const NTSTATUS status = BCryptGetProperty(algorithm_.get(), BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&size), sizeof(size), &written, 0);
-        if (!BCRYPT_SUCCESS(status))
-        {
-            return Win32FromNtStatus(status);
-        }
-        object_.resize(size);
+        return error;
     }
+    object_.resize(size);
     return Win32FromNtStatus(BCryptCreateHash(algorithm_.get(), hash_.put(), object_.data(), static_cast<ULONG>(object_.size()), nullptr, 0, 0));
 }
 
@@ -42,10 +34,9 @@ DWORD Sha256Hash::Update(std::string_view bytes)
     while (!bytes.empty())
     {
         const ULONG count = static_cast<ULONG>(std::min<size_t>(bytes.size(), 0x40000000));
-        const NTSTATUS status = BCryptHashData(hash_.get(), reinterpret_cast<PUCHAR>(const_cast<char*>(bytes.data())), count, 0);
-        if (!BCRYPT_SUCCESS(status))
+        if (const DWORD error = Win32FromNtStatus(BCryptHashData(hash_.get(), reinterpret_cast<PUCHAR>(const_cast<char*>(bytes.data())), count, 0)))
         {
-            return Win32FromNtStatus(status);
+            return error;
         }
         bytes.remove_prefix(count);
     }

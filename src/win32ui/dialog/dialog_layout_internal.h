@@ -5,15 +5,12 @@
 
 #include <windows.h>
 
-#include <cstddef>
-
 namespace win32ui
 {
 
 HWND CreateTooltip(HWND owner);
+void SetClientSize(HWND dialog, int width, int height, UINT dpi);
 void FitDialogHeight(HWND dialog, int client_height);
-
-int TextHeight(HWND window, HFONT font, const wchar_t* text, size_t length, int width, UINT format);
 
 void DrawSizeGrip(HWND window, HDC hdc);
 void EraseDialogBackground(HWND dialog, HDC hdc, HBRUSH background);

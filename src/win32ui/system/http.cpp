@@ -5,13 +5,14 @@
 
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/error_text.h"
+#include "win32ui/system/strings.h"
 #include "win32ui/system_api.h"
 
 #include <shlwapi.h>
 #include <winhttp.h>
 
-#include <climits>
 #include <memory>
+#include <optional>
 
 namespace win32ui
 {
@@ -188,26 +189,9 @@ DWORD ContentLength(HINTERNET request, unsigned long long* length)
         const DWORD error = GetLastError();
         return error == ERROR_WINHTTP_HEADER_NOT_FOUND ? ERROR_SUCCESS : error;
     }
-    if (size == 0)
-    {
-        return ERROR_INVALID_DATA;
-    }
-    unsigned long long value = 0;
-    for (const wchar_t c : std::wstring_view(text, size / sizeof(wchar_t)))
-    {
-        if (c < L'0' || c > L'9')
-        {
-            return ERROR_INVALID_DATA;
-        }
-        const unsigned digit = static_cast<unsigned>(c - L'0');
-        if (value > (ULLONG_MAX - digit) / 10)
-        {
-            return ERROR_INVALID_DATA;
-        }
-        value = value * 10 + digit;
-    }
-    *length = value;
-    return ERROR_SUCCESS;
+    const std::optional<uint64_t> value = ParseUnsigned(std::wstring_view(text, size / sizeof(wchar_t)));
+    *length = value.value_or(0);
+    return value ? ERROR_SUCCESS : ERROR_INVALID_DATA;
 }
 
 // tls 1.2 is off by default on windows 7 and 8.0, windows 7 has it with KB3140245, other systems keep their defaults

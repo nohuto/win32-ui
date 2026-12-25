@@ -40,10 +40,7 @@ struct ToolbarState
     bool installing = false;
     bool rerun = false;
     DWORD_PTR hover_item = static_cast<DWORD_PTR>(-1);
-    std::wstring tip;
 };
-
-std::vector<HWND> g_toolbars;
 
 LRESULT CALLBACK ToolbarProc(HWND toolbar, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data);
 
@@ -51,14 +48,6 @@ ToolbarState* StateOf(HWND toolbar)
 {
     DWORD_PTR data = 0;
     return toolbar && GetWindowSubclass(toolbar, ToolbarProc, kToolbarSubclassId, &data) ? reinterpret_cast<ToolbarState*>(data) : nullptr;
-}
-
-HWND ToolbarOfTip(HWND tip)
-{
-    // a tooltip query can close a toolbar and erase it from the registry
-    const std::vector<HWND> toolbars = g_toolbars;
-    const auto found = std::ranges::find_if(toolbars, [tip](HWND toolbar) { return reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)) == tip; });
-    return found == toolbars.end() ? nullptr : *found;
 }
 
 bool LoadIcons(HWND toolbar, ToolbarState* state)
@@ -253,7 +242,6 @@ LRESULT CALLBACK ToolbarProc(HWND toolbar, UINT message, WPARAM wparam, LPARAM l
         SendMessageW(toolbar, TB_SETHOTITEM, static_cast<WPARAM>(-1), 0);
         break;
     case WM_NCDESTROY:
-        std::erase(g_toolbars, toolbar);
         RemoveWindowSubclass(toolbar, ToolbarProc, kToolbarSubclassId);
         state->hooks = nullptr;
         --state->pins;
@@ -281,7 +269,6 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
     }
     ToolbarState* state = created.release();
     const StatePin pin(state);
-    g_toolbars.push_back(toolbar);
     state->hooks = hooks;
     SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
     // keep button names for accessibility without drawing them
@@ -316,7 +303,6 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
     // toolbar does not retain window text
     SetAccessibleName(toolbar, name ? name : L"");
     ApplyThemeToWindow(toolbar);
-    ApplyThemeToWindow(reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     return toolbar;
 }
 
@@ -334,7 +320,6 @@ void RefreshToolbar(HWND toolbar)
         SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
     }
     ApplyThemeToWindow(toolbar);
-    ApplyThemeToWindow(reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0)));
     InvalidateRect(toolbar, nullptr, TRUE);
 }
 
@@ -345,11 +330,7 @@ int ToolbarHeight(HWND toolbar)
 
 void EnableToolbarButton(HWND toolbar, int command, bool enabled)
 {
-    const LRESULT state = SendMessageW(toolbar, TB_GETSTATE, command, 0);
-    if (state != -1 && ((state & TBSTATE_ENABLED) != 0) != enabled)
-    {
-        SendMessageW(toolbar, TB_ENABLEBUTTON, command, MAKELPARAM(enabled ? TRUE : FALSE, 0));
-    }
+    SendMessageW(toolbar, TB_ENABLEBUTTON, command, MAKELPARAM(enabled ? TRUE : FALSE, 0));
 }
 
 bool ToolbarNotify(NMHDR* header, LRESULT* result)
@@ -358,42 +339,28 @@ bool ToolbarNotify(NMHDR* header, LRESULT* result)
     {
         return false;
     }
-    const bool tooltip = header->code == TTN_GETDISPINFOW;
-    HWND toolbar = tooltip ? ToolbarOfTip(header->hwndFrom) : header->hwndFrom;
+    HWND toolbar = header->hwndFrom;
     ToolbarState* state = StateOf(toolbar);
     if (!state)
     {
         return false;
     }
     const StatePin pin(state);
-    if (tooltip)
+    if (header->code == TBN_GETINFOTIPW)
     {
-        auto* info = reinterpret_cast<NMTTDISPINFOW*>(header);
-        const int command = static_cast<int>(info->hdr.idFrom);
-        std::wstring tip = state->hooks && state->hooks->tip ? state->hooks->tip(state->hooks->context, command) : std::wstring();
-        if (tip.empty())
-        {
-            // a subclass can lengthen the text after the length read
-            const int length = static_cast<int>(SendMessageW(toolbar, TB_GETBUTTONTEXTW, command, 0));
-            tip.resize(static_cast<size_t>(std::max(length, 0)) + 1);
-            TBBUTTONINFOW button = {sizeof(button), TBIF_TEXT};
-            button.pszText = tip.data();
-            button.cchText = static_cast<int>(tip.size());
-            SendMessageW(toolbar, TB_GETBUTTONINFOW, command, reinterpret_cast<LPARAM>(&button));
-            tip.resize(wcsnlen(tip.data(), tip.size()));
-        }
-        const wchar_t* shortcut = state->hooks && state->hooks->shortcut ? state->hooks->shortcut(command) : nullptr;
-        if (shortcut && *shortcut)
+        const auto* info = reinterpret_cast<const NMTBGETINFOTIPW*>(header);
+        std::wstring tip = state->hooks && state->hooks->tip ? state->hooks->tip(state->hooks->context, info->iItem) : std::wstring();
+        const wchar_t* shortcut = state->hooks && state->hooks->shortcut ? state->hooks->shortcut(info->iItem) : nullptr;
+        if (!tip.empty() && shortcut && *shortcut)
         {
             tip.append(L" (").append(shortcut).append(L")");
         }
-        // the pin can free a closed toolbar before the tooltip copies the text
+        // the hook can close the toolbar, which owns the text buffer
         if (!IsWindow(toolbar))
         {
             return false;
         }
-        state->tip = std::move(tip);
-        info->lpszText = state->tip.data();
+        wcsncpy_s(info->pszText, static_cast<size_t>(info->cchTextMax), tip.c_str(), _TRUNCATE);
         *result = 0;
         return true;
     }

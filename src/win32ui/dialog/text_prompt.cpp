@@ -11,7 +11,6 @@
 #include "win32ui/dialog/edit.h"
 #include "win32ui/text/text.h"
 #include "win32ui/window.h"
-#include "win32ui/window_metrics_internal.h"
 
 #include <commctrl.h>
 
@@ -58,9 +57,7 @@ class TextPromptDialog final : public DialogWindow
         {
             SetWindowLongPtrW(hwnd(), GWL_STYLE, GetWindowLongPtrW(hwnd(), GWL_STYLE) | WS_THICKFRAME);
         }
-        RECT frame = {0, 0, Px(prompt_.multiline ? kMultilineWidthDip : kOneLineWidthDip), Px(prompt_.multiline ? kMultilineHeightDip : metrics::kControlHeight)};
-        AdjustWindowRectForDpi(&frame, hwnd(), dpi());
-        SetWindowPos(hwnd(), nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        SetClientSize(hwnd(), Px(prompt_.multiline ? kMultilineWidthDip : kOneLineWidthDip), Px(prompt_.multiline ? kMultilineHeightDip : metrics::kControlHeight), dpi());
 
         label_box_ = CreateControl(hwnd(), WC_STATICW, label_.c_str(), SS_NOPREFIX, kLabelId);
         const DWORD style = WS_TABSTOP | (prompt_.multiline ? ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL : ES_AUTOHSCROLL);

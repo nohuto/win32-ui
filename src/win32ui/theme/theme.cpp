@@ -137,7 +137,6 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     const std::wstring text = WindowText(draw->hdr.hwndFrom);
     RECT text_rect = {left_text ? rect.left : box.right, rect.top, left_text ? box.left : rect.right, rect.bottom};
     InflateRect(&text_rect, -padding, 0);
-    const COLORREF text_color = disabled ? colors.muted_text : colors.text;
     const bool multiline = (style & BS_MULTILINE) != 0;
     const UINT format = (multiline ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS) | (show_cues ? 0 : DT_HIDEPREFIX);
     if (multiline)
@@ -147,20 +146,11 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
         DrawTextW(hdc, text.c_str(), -1, &measured, format | DT_CALCRECT);
         text_rect.top += std::max(0, static_cast<int>((text_rect.bottom - text_rect.top) - (measured.bottom - measured.top)) / 2);
     }
-    if (button_theme)
-    {
-        DTTOPTS options = {};
-        options.dwSize = sizeof(options);
-        options.dwFlags = DTT_TEXTCOLOR;
-        options.crText = text_color;
-        DrawThemeTextEx(button_theme.get(), hdc, part, state, text.c_str(), -1, format, &text_rect, &options);
-    }
-    else
-    {
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, text_color);
-        DrawTextW(hdc, text.c_str(), -1, &text_rect, format);
-    }
+    SetBkMode(hdc, TRANSPARENT);
+    const COLORREF old_color = SetTextColor(hdc, disabled ? colors.muted_text : colors.text);
+    DrawTextW(hdc, text.c_str(), -1, &text_rect, format);
+    // the dots of a focus rect depend on the text color
+    SetTextColor(hdc, old_color);
 
     if (focused && show_cues)
     {
@@ -244,19 +234,9 @@ void PaintComboBox(HWND combo, HDC hdc, bool hover)
         RECT text_rect = info.rcItem;
         InflateRect(&text_rect, -2, 0);
         const UINT format = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
-        if (combo_theme)
-        {
-            DTTOPTS options = {};
-            options.dwSize = sizeof(options);
-            options.dwFlags = DTT_TEXTCOLOR;
-            options.crText = text;
-            DrawThemeTextEx(combo_theme.get(), hdc, CP_DROPDOWNITEM, enabled ? CBXSR_NORMAL : CBXSR_DISABLED, label.c_str(), -1, format, &text_rect, &options);
-        }
-        else
-        {
-            SetTextColor(hdc, text);
-            DrawTextW(hdc, label.c_str(), -1, &text_rect, format);
-        }
+        const COLORREF old_color = SetTextColor(hdc, text);
+        DrawTextW(hdc, label.c_str(), -1, &text_rect, format);
+        SetTextColor(hdc, old_color);
         if (enabled && focused && SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0) == FALSE)
         {
             DrawFocusRect(hdc, &info.rcItem);

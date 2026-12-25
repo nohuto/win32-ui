@@ -218,10 +218,7 @@ UINT_PTR CALLBACK HookProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     switch (msg)
     {
     case WM_INITDIALOG:
-        if (auto* choose = reinterpret_cast<CHOOSEFONTW*>(lparam))
-        {
-            InitDialog(hwnd, reinterpret_cast<PickerState*>(choose->lCustData));
-        }
+        InitDialog(hwnd, reinterpret_cast<PickerState*>(reinterpret_cast<const CHOOSEFONTW*>(lparam)->lCustData));
         return 0;
     case kUpdatePreviewMessage:
         UpdateSample(hwnd, state);

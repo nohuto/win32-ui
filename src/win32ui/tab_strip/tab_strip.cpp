@@ -548,19 +548,7 @@ class TabAccessible final : public IAccessible
         {
             return E_FAIL;
         }
-        long ordinal = child.lVal - tab_count_;
-        for (int tab = 0; tab <= index; ++tab)
-        {
-            if (CanClose(state, tab) && --ordinal == 0)
-            {
-                if (tab != index)
-                {
-                    return E_FAIL;
-                }
-                return PostMessageW(strip_, CloseMessage(), static_cast<WPARAM>(index), tab_changes_) ? S_OK : E_FAIL;
-            }
-        }
-        return E_FAIL;
+        return CanClose(state, index) && PostMessageW(strip_, CloseMessage(), static_cast<WPARAM>(index), tab_changes_) ? S_OK : E_FAIL;
     }
 
     HRESULT STDMETHODCALLTYPE put_accName(VARIANT, BSTR) override
@@ -1018,7 +1006,6 @@ void RefreshTabStrip(HWND strip)
         TabCtrl_SetPadding(strip, Scale(kPadXDip, dpi), Scale(kPadYDip, dpi));
         SendMessageW(strip, TCM_SETMINTABWIDTH, 0, Scale(kTabMinWidthDip, dpi));
         ApplyThemeToWindow(strip);
-        ApplyThemeToWindow(FindWindowExW(strip, nullptr, UPDOWN_CLASSW, nullptr));
         if (state->tip)
         {
             ApplyThemeToWindow(state->tip);

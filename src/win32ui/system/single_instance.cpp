@@ -92,8 +92,7 @@ DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD 
     SetLastError(ERROR_SUCCESS);
     if (!SendMessageTimeoutW(window, WM_COPYDATA, reinterpret_cast<WPARAM>(sender.get()), reinterpret_cast<LPARAM>(&copy), SMTO_ABORTIFHUNG, timeout_ms, &accepted))
     {
-        const DWORD error = GetLastError();
-        return error == ERROR_SUCCESS ? ERROR_GEN_FAILURE : error;
+        return LastError();
     }
     return accepted ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
 }

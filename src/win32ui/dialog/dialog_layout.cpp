@@ -8,6 +8,7 @@
 #include "win32ui/gdi/gdi_cache.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/theme/palette.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
 #include "win32ui/window_metrics_internal.h"
@@ -201,17 +202,14 @@ void SetThinBorder(HWND control)
 
 HWND CreateTooltip(HWND owner)
 {
-    return CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, owner, nullptr, nullptr, nullptr);
+    HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, owner, nullptr, nullptr, nullptr);
+    ApplyThemeToWindow(tip);
+    return tip;
 }
 
 int TextHeight(HWND window, HFONT font, std::wstring_view text, int width, UINT format)
 {
-    return TextHeight(window, font, text.data(), text.size(), width, format);
-}
-
-int TextHeight(HWND window, HFONT font, const wchar_t* text, size_t length, int width, UINT format)
-{
-    if (length > INT_MAX)
+    if (text.size() > INT_MAX)
     {
         return 0;
     }
@@ -222,7 +220,7 @@ int TextHeight(HWND window, HFONT font, const wchar_t* text, size_t length, int 
     }
     HGDIOBJ old = SelectObject(dc, font);
     RECT rect = {0, 0, std::max(1, width), 0};
-    DrawTextW(dc, text, static_cast<int>(length), &rect, DT_CALCRECT | DT_NOPREFIX | format);
+    DrawTextW(dc, text.data(), static_cast<int>(text.size()), &rect, DT_CALCRECT | DT_NOPREFIX | format);
     SelectObject(dc, old);
     ReleaseDC(window, dc);
     return rect.bottom;
@@ -305,20 +303,20 @@ bool GrowDialogWidth(HWND dialog, int client_width)
     return GetClientRect(dialog, &client) && client.right > before;
 }
 
+void SetClientSize(HWND dialog, int width, int height, UINT dpi)
+{
+    RECT frame = {0, 0, width, height};
+    AdjustWindowRectForDpi(&frame, dialog, dpi);
+    SetWindowPos(dialog, nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 void FitDialogHeight(HWND dialog, int client_height)
 {
-    if (!dialog || client_height <= 0)
-    {
-        return;
-    }
     RECT client = {};
-    if (!GetClientRect(dialog, &client) || client.bottom - client.top == client_height)
+    if (GetClientRect(dialog, &client) && client.bottom != client_height)
     {
-        return;
+        SetClientSize(dialog, client.right, client_height, DpiForWindow(dialog));
     }
-    RECT want = {0, 0, client.right - client.left, client_height};
-    AdjustWindowRectForDpi(&want, dialog, DpiForWindow(dialog));
-    SetWindowPos(dialog, nullptr, 0, 0, want.right - want.left, want.bottom - want.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 std::vector<int> ShareSpace(std::span<const int> wanted, int total, int minimum)

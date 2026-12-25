@@ -89,8 +89,6 @@ struct ListState
     TypedText typed;
     HWND grid_button = nullptr;
     UniqueImageList grid_images;
-    bool grid_loading = false;
-    bool grid_reload = false;
     std::vector<int> grid_edges;
     bool grid_rows = false;
     HWND tip = nullptr;
@@ -184,8 +182,6 @@ class PaintBatch
 
     PaintBatch(const PaintBatch&) = delete;
     PaintBatch& operator=(const PaintBatch&) = delete;
-    PaintBatch(PaintBatch&&) = delete;
-    PaintBatch& operator=(PaintBatch&&) = delete;
 
   private:
     HWND list_;
@@ -643,30 +639,18 @@ void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)
 
 void LoadGridIcon(HWND list, ListState* state)
 {
-    // a nested load would install a list this call then adopts and frees, requests during the load get one replay
-    if (state->grid_loading)
+    const UINT dpi = WindowDpi(list);
+    const int id = g_grid_icons[ThemeLightGlyphs() ? 1 : 0];
+    UniqueImageList images = CreateIconStrip(Scale(kGridGlyphSize, dpi), 1, [&](int) { return id ? LoadIconResource(id, dpi) : nullptr; });
+    if (!images)
     {
-        state->grid_reload = true;
         return;
     }
-    state->grid_loading = true;
-    for (int pass = 0; pass == 0 || (pass == 1 && std::exchange(state->grid_reload, false)); ++pass)
+    SendMessageW(state->grid_button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
+    if (SendMessageW(state->grid_button, TB_GETIMAGELIST, 0, 0) == reinterpret_cast<LRESULT>(images.get()))
     {
-        const UINT dpi = WindowDpi(list);
-        const int id = g_grid_icons[ThemeLightGlyphs() ? 1 : 0];
-        UniqueImageList images = CreateIconStrip(Scale(kGridGlyphSize, dpi), 1, [&](int) { return id ? LoadIconResource(id, dpi) : nullptr; });
-        if (!images)
-        {
-            break;
-        }
-        SendMessageW(state->grid_button, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images.get()));
-        if (SendMessageW(state->grid_button, TB_GETIMAGELIST, 0, 0) == reinterpret_cast<LRESULT>(images.get()))
-        {
-            state->grid_images = std::move(images);
-        }
+        state->grid_images = std::move(images);
     }
-    state->grid_loading = false;
-    state->grid_reload = false;
 }
 
 void LayoutGridButton(HWND list, const ListState* state)
@@ -860,7 +844,6 @@ void AddCellTip(HWND list, ListState* state)
     info.lpszText = LPSTR_TEXTCALLBACKW;
     SendMessageW(state->tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
     SendMessageW(state->tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidth, WindowDpi(list)));
-    ApplyThemeToWindow(state->tip);
 }
 
 void RelayToTip(HWND list, HWND tip, UINT message, WPARAM wparam, LPARAM lparam)
