@@ -7,10 +7,13 @@
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
 #include "win32ui/dialog/edit.h"
+#include "win32ui/dialog/message_dialog.h"
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/list_view/list_view_internal.h"
+#include "win32ui/system/error_text.h"
 #include "win32ui/system_api.h"
+#include "win32ui/text/text.h"
 #include "win32ui/text/text_internal.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/theme/theme.h"
@@ -214,6 +217,7 @@ class ProcDialog final : public DialogWindow
     void OnCreate() override
     {
         SetWindowLongPtrW(hwnd(), DWLP_USER, param_);
+        started_ = true;
         if (proc_(hwnd(), WM_INITDIALOG, reinterpret_cast<WPARAM>(GetNextDlgTabItem(hwnd(), nullptr, FALSE)), param_))
         {
             focus_ = GetNextDlgTabItem(hwnd(), nullptr, FALSE);
@@ -235,6 +239,10 @@ class ProcDialog final : public DialogWindow
 
     bool OnMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) override
     {
+        if (!started_)
+        {
+            return false;
+        }
         // closing an owned modeless dialog deletes this object with the window
         HWND dialog = hwnd();
         SetWindowLongPtrW(dialog, DWLP_MSGRESULT, 0);
@@ -272,6 +280,7 @@ class ProcDialog final : public DialogWindow
     DLGPROC proc_ = nullptr;
     LPARAM param_ = 0;
     HWND focus_ = nullptr;
+    bool started_ = false;
 };
 
 } // namespace
@@ -422,11 +431,22 @@ bool TranslateModelessDialog(MSG* message)
     return dialog && dialog->modeless_ && IsWindowEnabled(root) && (PressDefaultOnReturn(root, *message) || IsDialogMessageW(root, message));
 }
 
-INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
+INT_PTR RunUnreportedDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
 {
     ProcDialog dialog(proc, param);
     dialog.layout = layout;
     return dialog.RunModal(owner, template_name);
+}
+
+INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
+{
+    const INT_PTR result = RunUnreportedDialog(owner, template_name, proc, param, layout);
+    if (result == -1)
+    {
+        const DWORD error = GetLastError();
+        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The dialog couldn't be opened."), .details = error ? FormatWin32Error(error) : std::wstring(), .icon = IDI_ERROR});
+    }
+    return result;
 }
 
 HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HWND place_on)
@@ -454,6 +474,13 @@ void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules)
     if (DialogWindow* window = DialogWindow::FromWindow(dialog))
     {
         window->anchors_.assign(rules.begin(), rules.end());
+        for (const int id : {IDOK, IDCANCEL})
+        {
+            if (std::ranges::find(rules, id, &AnchorRule::id) == rules.end())
+            {
+                window->anchors_.push_back({id, kAnchorRight | kAnchorBottom});
+            }
+        }
     }
 }
 
@@ -487,11 +514,23 @@ void DialogWindow::FinishControls(const std::vector<HWND>& from_template)
         reinterpret_cast<LPARAM>(&pass)
     );
 
+    HWND line = nullptr;
     for (HWND child = GetWindow(hwnd_, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
         if (ClassIs(child, WC_EDITW))
         {
             AttachThemedBorder(child);
+            if (!line && !(GetWindowLongPtrW(child, GWL_STYLE) & ES_MULTILINE))
+            {
+                line = child;
+            }
+        }
+    }
+    for (HWND child = line ? GetWindow(hwnd_, GW_CHILD) : nullptr; child; child = GetWindow(child, GW_HWNDNEXT))
+    {
+        if (ClassIs(child, WC_COMBOBOXW))
+        {
+            KeepComboHeight(child, line);
         }
     }
 }

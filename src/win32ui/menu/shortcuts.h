@@ -28,12 +28,12 @@ class ShortcutTable
     DWORD Create(std::span<const Shortcut> shortcuts);
 
   private:
-    friend bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message));
+    friend bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message);
 
     UniqueNative<HACCEL, DestroyAcceleratorTable> accelerators_;
 };
 
-// also routes the keys of open modeless dialogs
-bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message));
+// also routes the keys of open modeless dialogs, a focused text input keeps its own keys
+bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message);
 
 } // namespace win32ui

@@ -24,7 +24,6 @@ void FitDialogText(HWND dialog);
 
 std::vector<int> ShareSpace(std::span<const int> wanted, int total, int minimum = 0);
 
-void MatchComboHeights(HWND edit, std::initializer_list<HWND> combos);
 void CollapseSection(HWND dialog, int control_id);
 
 void AttachThemedBorder(HWND control);

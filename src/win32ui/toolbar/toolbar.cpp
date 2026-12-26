@@ -328,9 +328,17 @@ int ToolbarHeight(HWND toolbar)
     return HIWORD(SendMessageW(toolbar, TB_GETBUTTONSIZE, 0, 0)) + Scale(kBarMarginDip, WindowDpi(toolbar));
 }
 
-void EnableToolbarButton(HWND toolbar, int command, bool enabled)
+void EnableToolbarButtons(HWND toolbar, const std::function<bool(int command)>& enabled)
 {
-    SendMessageW(toolbar, TB_ENABLEBUTTON, command, MAKELPARAM(enabled ? TRUE : FALSE, 0));
+    const int count = static_cast<int>(SendMessageW(toolbar, TB_BUTTONCOUNT, 0, 0));
+    for (int index = 0; index < count; ++index)
+    {
+        TBBUTTON button = {};
+        if (SendMessageW(toolbar, TB_GETBUTTON, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&button)) && button.idCommand != 0)
+        {
+            SendMessageW(toolbar, TB_ENABLEBUTTON, button.idCommand, MAKELPARAM(enabled(button.idCommand) ? TRUE : FALSE, 0));
+        }
+    }
 }
 
 bool ToolbarNotify(NMHDR* header, LRESULT* result)

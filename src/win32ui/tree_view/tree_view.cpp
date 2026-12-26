@@ -3,9 +3,11 @@
 
 #include "win32ui/tree_view/tree_view.h"
 
+#include "win32ui/accessible_name.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
 #include "win32ui/typed_text_internal.h"
+#include "win32ui/window.h"
 
 #include <windowsx.h>
 
@@ -302,6 +304,11 @@ bool AttachTreeView(HWND tree, const TreeViewHooks* hooks)
     }
     state.release();
     TreeView_SetExtendedStyle(tree, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
+    // a tree doesn't report its window text as its name
+    if (const std::wstring name = WindowText(tree); !name.empty())
+    {
+        SetAccessibleName(tree, name);
+    }
     return true;
 }
 

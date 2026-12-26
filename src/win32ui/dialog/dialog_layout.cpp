@@ -684,13 +684,10 @@ void FitDialogText(HWND dialog)
     }
 }
 
-void MatchComboHeights(HWND edit, std::initializer_list<HWND> combos)
+void KeepComboHeight(HWND combo, HWND edit)
 {
-    for (HWND combo : combos)
-    {
-        MatchComboHeight(combo, edit);
-        SetWindowSubclass(combo, ComboHeightProc, kComboHeightSubclassId, reinterpret_cast<DWORD_PTR>(edit));
-    }
+    MatchComboHeight(combo, edit);
+    SetWindowSubclass(combo, ComboHeightProc, kComboHeightSubclassId, reinterpret_cast<DWORD_PTR>(edit));
 }
 
 void AttachThemedBorder(HWND control)

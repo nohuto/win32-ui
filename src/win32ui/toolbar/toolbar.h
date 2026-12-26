@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -30,7 +31,7 @@ struct ToolbarHooks
 HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks* hooks, const std::vector<ToolbarButton>& buttons);
 void RefreshToolbar(HWND toolbar);
 int ToolbarHeight(HWND toolbar);
-void EnableToolbarButton(HWND toolbar, int command, bool enabled);
+void EnableToolbarButtons(HWND toolbar, const std::function<bool(int command)>& enabled);
 bool ToolbarNotify(NMHDR* header, LRESULT* result);
 
 } // namespace win32ui

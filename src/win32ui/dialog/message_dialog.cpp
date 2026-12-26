@@ -59,6 +59,11 @@ class MessageDialog final : public DialogWindow
     explicit MessageDialog(const MessageSpec& spec)
         : spec_(spec), details_(MessageDetails(std::move(spec_.details))), multiline_(details_.find(L'\n') != std::wstring::npos)
     {
+        if (spec_.buttons.empty())
+        {
+            spec_.buttons = {{IDOK, Text(L"OK")}};
+            spec_.default_id = spec_.cancel_id = IDOK;
+        }
     }
 
   protected:
@@ -74,7 +79,7 @@ class MessageDialog final : public DialogWindow
             AdjustWindowRectForDpi(&frame, hwnd(), dpi());
             return Px(spec_.outer_width_dip) - (frame.right - frame.left);
         };
-        multiline_ = multiline_ || (spec_.wrap_details && DetailLines(client_width() - TextLeft() - Px(metrics::kDialogContentMargin)) > 1);
+        multiline_ = multiline_ || DetailLines(client_width() - TextLeft() - Px(metrics::kDialogContentMargin)) > 1;
         if (multiline_)
         {
             SetWindowLongPtrW(hwnd(), GWL_STYLE, GetWindowLongPtrW(hwnd(), GWL_STYLE) | WS_THICKFRAME);
@@ -102,12 +107,9 @@ class MessageDialog final : public DialogWindow
             {
                 tooltip_ = win32ui::AddTooltip(hwnd(), details_box_, details_.c_str());
             }
-            if (!spec_.copy_text.empty())
-            {
-                copy_ = GetDlgItem(hwnd(), kMessageCopyId);
-                SetWindowTextW(copy_, spec_.copy_text.c_str());
-                ShowWindow(copy_, SW_SHOWNA);
-            }
+            copy_ = GetDlgItem(hwnd(), kMessageCopyId);
+            SetWindowTextW(copy_, Text(L"Copy"));
+            ShowWindow(copy_, SW_SHOWNA);
         }
         for (const auto& button : spec_.buttons)
         {
@@ -287,7 +289,7 @@ class AboutDialog final : public DialogWindow
         {
             if (const DWORD error = ShellOpen(hwnd(), link->item.szUrl); error != ERROR_SUCCESS && error != ERROR_CANCELLED)
             {
-                ShowMessage(hwnd(), {.title = Text(L"Error"), .message = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
+                ShowMessage(hwnd(), {.title = Text(L"Error"), .message = FormatWin32Error(error), .icon = IDI_ERROR});
             }
             *handled = true;
         }
@@ -425,7 +427,7 @@ void CopyTextOrShowError(HWND owner, std::wstring_view text)
     if (!CopyTextToClipboard(owner, text))
     {
         const DWORD error = GetLastError();
-        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The text couldn't be copied to the clipboard."), .details = FormatWin32Error(error), .buttons = {{IDOK, Text(L"OK")}}, .icon = IDI_ERROR});
+        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The text couldn't be copied to the clipboard."), .details = FormatWin32Error(error), .icon = IDI_ERROR});
     }
 }
 

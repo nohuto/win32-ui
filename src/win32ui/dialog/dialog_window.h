@@ -31,6 +31,7 @@ class ModalScope
 int ModalDepth();
 void CancelOpenDialogs();
 
+// drop-down lists get the height of the first single-line edit
 class DialogWindow
 {
   public:
@@ -128,10 +129,12 @@ class DialogWindow
 };
 
 using ProcDialogLayout = void (*)(HWND dialog, int width, int height, const FontSet& fonts);
-// param is in DWLP_USER before WM_INITDIALOG
+// proc gets nothing before WM_INITDIALOG, param is in DWLP_USER by then
+// a dialog that ends with -1 shows its error
 INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout = nullptr);
 HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HWND place_on);
 void EndDialogWindow(HWND dialog, INT_PTR result);
+// IDOK and IDCANCEL stay at the bottom right without a rule
 void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules);
 
 } // namespace win32ui

@@ -15,6 +15,7 @@
 #include <objsel.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <iterator>
@@ -67,9 +68,7 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
         spec.details = own_desktop;
         spec.buttons = {{IDYES, Text(L"Create")}, {IDCANCEL, Text(L"Cancel")}};
         spec.default_id = IDYES;
-        spec.copy_text = Text(L"Copy");
         spec.outer_width_dip = 560;
-        spec.wrap_details = true;
         if (ShowMessage(owner, spec) == IDYES)
         {
             EnsureDirectory(own_desktop.c_str());
@@ -123,38 +122,12 @@ bool Hidden(const FileDialogChoice& choice, const COMDLG_FILTERSPEC& filter)
     });
 }
 
-class ChoiceEvents final : public IFileDialogEvents
+class ChoiceEvents final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IFileDialogEvents>
 {
   public:
     ChoiceEvents(std::span<const FileDialogChoice> choices, std::span<const COMDLG_FILTERSPEC> filters)
         : choices_(choices), filters_(filters)
     {
-    }
-
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) override
-    {
-        *object = iid == __uuidof(IUnknown) || iid == __uuidof(IFileDialogEvents) ? static_cast<IFileDialogEvents*>(this) : nullptr;
-        if (!*object)
-        {
-            return E_NOINTERFACE;
-        }
-        AddRef();
-        return S_OK;
-    }
-
-    ULONG STDMETHODCALLTYPE AddRef() override
-    {
-        return static_cast<ULONG>(InterlockedIncrement(&refs_));
-    }
-
-    ULONG STDMETHODCALLTYPE Release() override
-    {
-        const ULONG count = static_cast<ULONG>(InterlockedDecrement(&refs_));
-        if (count == 0)
-        {
-            delete this;
-        }
-        return count;
     }
 
     HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog* dialog) override
@@ -176,7 +149,6 @@ class ChoiceEvents final : public IFileDialogEvents
                                .title = Text(L"Error"),
                                .message = Text(L"The selection couldn't be changed."),
                                .details = FormatWin32Error(Win32FromHResult(hr)),
-                               .buttons = {{IDOK, Text(L"OK")}},
                                .icon = IDI_ERROR,
                            });
         return S_FALSE;
@@ -245,8 +217,6 @@ class ChoiceEvents final : public IFileDialogEvents
     }
 
   private:
-    ~ChoiceEvents() = default;
-
     HRESULT Correct(IFileDialog* dialog)
     {
         if (choices_.empty())
@@ -285,7 +255,6 @@ class ChoiceEvents final : public IFileDialogEvents
         return FAILED(hr) ? hr : S_FALSE;
     }
 
-    LONG refs_ = 1;
     std::span<const FileDialogChoice> choices_;
     std::span<const COMDLG_FILTERSPEC> filters_;
 };
@@ -307,7 +276,7 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
                 return ERROR_INVALID_PARAMETER;
             }
         }
-        events.reset(new (std::nothrow) ChoiceEvents(spec.choices, spec.filters));
+        events.reset(Microsoft::WRL::Make<ChoiceEvents>(spec.choices, spec.filters).Detach());
         if (!events)
         {
             return ERROR_OUTOFMEMORY;

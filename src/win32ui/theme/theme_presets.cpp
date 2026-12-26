@@ -305,27 +305,24 @@ std::wstring ThemePresetErrorText(const ThemePresetResult& result)
     return text;
 }
 
-ThemePresetLoad LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name)
+ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name)
 {
-    ThemePresetLoad load;
-    load.result = ReadThemePresets(path, presets);
-    const ThemePresetResult& result = load.result;
-    if (result.error != ThemePresetError::kNone || presets->empty())
+    ThemePresetResult result = ReadThemePresets(path, presets);
+    // an empty file has no code
+    const bool missing = result.error == ThemePresetError::kReadFailed &&
+                         (result.code == ERROR_SUCCESS || result.code == ERROR_FILE_NOT_FOUND || result.code == ERROR_PATH_NOT_FOUND);
+    if (result.error != ThemePresetError::kNone && !missing)
+    {
+        presets->clear();
+        return result;
+    }
+    if (missing || presets->empty())
     {
         *presets = BuiltInThemePresets();
-        const bool missing = result.error == ThemePresetError::kReadFailed &&
-                             (result.code == ERROR_SUCCESS || result.code == ERROR_FILE_NOT_FOUND || result.code == ERROR_PATH_NOT_FOUND);
-        if (missing)
-        {
-            load.result = {};
-        }
-        load.save_needed = missing;
+        result = missing ? WriteThemePresets(path, *presets) : ThemePresetResult{};
     }
-    if (const ThemePreset* active = FindThemePreset(*presets, *active_name))
-    {
-        *active_name = active->name;
-    }
-    return load;
+    *active_name = FindThemePreset(*presets, *active_name)->name;
+    return result;
 }
 
 const ThemePreset* FindThemePreset(const std::vector<ThemePreset>& presets, std::wstring_view name)

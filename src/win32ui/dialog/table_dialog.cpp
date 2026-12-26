@@ -319,8 +319,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
         AnchorDialogControls(dialog, {
                                          {kIdentifierId, kAnchorLeft | kAnchorTop | kAnchorRight},
                                          {kActionId, kAnchorLeft | kAnchorBottom},
-                                         {IDOK, kAnchorRight | kAnchorBottom},
-                                         {IDCANCEL, kAnchorRight | kAnchorBottom},
                                      });
         RECT client = {};
         GetClientRect(dialog, &client);
@@ -337,10 +335,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
         {
             SetFocus(state->lists.front());
         }
-        return FALSE;
-    }
-    if (!state)
-    {
         return FALSE;
     }
     if (message == WM_GETMINMAXINFO && state->min_width_dip > 0)
@@ -410,7 +404,7 @@ DWORD ShowTables(HWND owner, const TablesSpec& spec)
 {
     State state;
     state.spec = &spec;
-    const INT_PTR result = RunProcDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state), Layout);
+    const INT_PTR result = RunUnreportedDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state), Layout);
     return result == -1 && GetLastError() ? GetLastError() : 0;
 }
 

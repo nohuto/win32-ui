@@ -19,7 +19,10 @@ namespace win32ui
 struct ListViewHooks
 {
     void (*columns_changed)(void* context, HWND list) = nullptr;
-    bool (*cell_text)(void* context, HWND list, int row, int subitem, std::wstring* text) = nullptr;
+    // also answers LVN_GETDISPINFO before the parent sees it, nullptr leaves the cell to the parent
+    // buffer takes text that has to be built, any other text has to stay for two more requests
+    // drawn in full up to 512 characters, longer text and text in buffer up to 259
+    const std::wstring* (*cell_text)(void* context, HWND list, int row, int subitem, std::wstring* buffer) = nullptr;
     bool (*row_menu)(void* context, HWND list, int row, POINT screen) = nullptr;
     void* context = nullptr;
 };
@@ -47,7 +50,8 @@ bool AllListGridLines();
 // on the clock of the message being handled, call it while routing a retrieved key
 bool ListTypeSearchActive(HWND list);
 
-bool SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px = {});
+bool SetListColumns(HWND list, std::vector<ListColumn> columns, std::span<const int> widths_px = {});
+// a default width comes back as the app set it, also when the title needs more
 std::vector<ListColumn> ListColumns(HWND list);
 int FitListColumn(HWND list, int column);
 bool ListColumnRect(HWND list, int subitem, RECT* rect);

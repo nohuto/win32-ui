@@ -4,6 +4,7 @@
 #include "win32ui/main_window.h"
 
 #include "win32ui/dialog/dialog_window_internal.h"
+#include "win32ui/dialog/edit.h"
 #include "win32ui/focus.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts.h"
@@ -82,6 +83,7 @@ void RefreshMainWindow(HWND window)
         std::swap(state.fonts, fonts);
     }
     SetFontTree(window, state.fonts.ui());
+    AddSelectAllShortcut(window);
     ReapplyFontsToDialogs();
     state.menu.ApplyTheme();
     ReapplyTheme(window);

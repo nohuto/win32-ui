@@ -31,13 +31,12 @@ struct MessageSpec
     std::wstring title;
     std::wstring message;
     std::wstring details;
+    // none gives one OK button
     std::vector<MessageButton> buttons;
     int default_id = IDOK;
     int cancel_id = IDCANCEL;
     PCWSTR icon = nullptr;
-    std::wstring copy_text;
     int outer_width_dip = 0;
-    bool wrap_details = false;
 };
 
 INT_PTR ShowMessage(HWND owner, const MessageSpec& spec);

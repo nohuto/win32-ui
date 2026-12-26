@@ -482,7 +482,7 @@ void PaintCheckImages(HWND window)
     }
 }
 
-// what lists and trees leave light, the rename box and the check boxes
+// what lists and trees leave light, the rename box, the check boxes and a disabled list
 LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE)
@@ -502,6 +502,15 @@ LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM l
         SetTextColor(hdc, CurrentThemeColors().text);
         SetBkColor(hdc, CurrentThemeColors().panel);
         return reinterpret_cast<LRESULT>(ThemeBrush(ThemeFill::kPanel));
+    }
+    // a list that hears it is disabled paints a light background, windows blocks the input itself
+    if (message == WM_ENABLE && ClassIs(owner, WC_LISTVIEWW))
+    {
+        const bool own = ThemeDark() && !ThemeHighContrast();
+        ListView_SetTextColor(owner, wparam || !own ? CurrentThemeColors().text : CurrentThemeColors().muted_text);
+        const LRESULT result = DefSubclassProc(owner, message, own ? TRUE : wparam, lparam);
+        InvalidateRect(owner, nullptr, TRUE);
+        return result;
     }
     if (message == WM_NCDESTROY)
     {
@@ -533,6 +542,17 @@ LRESULT CALLBACK StaticProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     SetWindowLongPtrW(window, GWL_STYLE, style);
     SetPropW(window, RoleProperty(), role);
     return result;
+}
+
+// the frame around the drop-down calendar
+LRESULT CALLBACK DateFrameProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
+{
+    if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(window, DateFrameProc, kDateSubclassId);
+    }
+    const bool paint = message == WM_ERASEBKGND || message == WM_PAINT || message == WM_PRINTCLIENT;
+    return paint && ThemeDark() && !ThemeHighContrast() ? HandleFillPaint(window, message, wparam, ThemeBrush(ThemeFill::kField)) : DefSubclassProc(window, message, wparam, lparam);
 }
 
 // date fields and calendars have no dark visual style
@@ -571,6 +591,7 @@ LRESULT CALLBACK DateProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
         if (HWND calendar = ClassIs(window, DATETIMEPICK_CLASSW) ? DateTime_GetMonthCal(window) : nullptr)
         {
             EnsureSubclass(calendar, DateProc, kDateSubclassId);
+            EnsureSubclass(GetParent(calendar), DateFrameProc, kDateSubclassId);
         }
         break;
     default:
@@ -612,9 +633,9 @@ void ApplyControl(HWND window)
         const COLORREF background = ThemeHighContrast() ? colors.background : colors.panel;
         ListView_SetBkColor(window, background);
         ListView_SetTextBkColor(window, background);
-        ListView_SetTextColor(window, colors.text);
         SetThemeClass(ListView_GetToolTips(window));
         EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
+        SendMessageW(window, WM_ENABLE, IsWindowEnabled(window), 0);
         PaintCheckImages(window);
     }
     else if (ClassIs(name, WC_TREEVIEWW))
@@ -891,13 +912,11 @@ bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles, 
     }
     if (!columns.empty())
     {
-        const UINT dpi = WindowDpi(list);
         for (ListColumn& column : columns)
         {
-            column.width_dip = std::max(column.width_dip, Unscale(ListView_GetStringWidth(list, column.title.c_str()), dpi) + 16);
             column.default_width_dip = column.width_dip;
         }
-        if (!SetListColumns(list, columns))
+        if (!SetListColumns(list, std::move(columns)))
         {
             return false;
         }

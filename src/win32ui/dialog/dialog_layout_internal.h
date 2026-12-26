@@ -11,6 +11,8 @@ namespace win32ui
 HWND CreateTooltip(HWND owner);
 void SetClientSize(HWND dialog, int width, int height, UINT dpi);
 void FitDialogHeight(HWND dialog, int client_height);
+void KeepComboHeight(HWND combo, HWND edit);
+void RaiseSelectAllShortcut(HWND edit);
 
 void DrawSizeGrip(HWND window, HDC hdc);
 void EraseDialogBackground(HWND dialog, HDC hdc, HBRUSH background);

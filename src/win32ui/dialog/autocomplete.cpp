@@ -16,6 +16,7 @@
 #include <commctrl.h>
 #include <shldisp.h>
 #include <shlobj.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <atomic>
@@ -137,50 +138,12 @@ LRESULT CALLBACK EditProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam,
 }
 
 // autocomplete enumerates on its own thread, the provider runs on the edit thread
-class SuggestSource final : public IEnumString, public IACList
+class SuggestSource final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IEnumString, IACList>
 {
   public:
     SuggestSource(HWND edit, std::shared_ptr<const AutoCompleteSuggest> suggest)
         : edit_(edit), suggest_(std::move(suggest))
     {
-    }
-
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
-    {
-        if (!out)
-        {
-            return E_POINTER;
-        }
-        *out = nullptr;
-        if (riid == IID_IUnknown || riid == IID_IEnumString)
-        {
-            *out = static_cast<IEnumString*>(this);
-        }
-        else if (riid == IID_IACList)
-        {
-            *out = static_cast<IACList*>(this);
-        }
-        else
-        {
-            return E_NOINTERFACE;
-        }
-        AddRef();
-        return S_OK;
-    }
-
-    ULONG STDMETHODCALLTYPE AddRef() override
-    {
-        return static_cast<ULONG>(InterlockedIncrement(&refs_));
-    }
-
-    ULONG STDMETHODCALLTYPE Release() override
-    {
-        const ULONG count = static_cast<ULONG>(InterlockedDecrement(&refs_));
-        if (count == 0)
-        {
-            delete this;
-        }
-        return count;
     }
 
     HRESULT STDMETHODCALLTYPE Next(ULONG celt, LPOLESTR* rgelt, ULONG* pceltFetched) override
@@ -280,8 +243,6 @@ class SuggestSource final : public IEnumString, public IACList
     }
 
   private:
-    ~SuggestSource() = default;
-
     HRESULT Begin()
     {
         return current_ && autocomplete_enabled.load(std::memory_order_relaxed) ? S_OK : Refresh();
@@ -339,7 +300,6 @@ class SuggestSource final : public IEnumString, public IACList
         last_.reset();
     }
 
-    LONG refs_ = 1;
     HWND edit_;
     std::shared_ptr<const AutoCompleteSuggest> suggest_;
     std::vector<std::wstring> suggestions_;
@@ -501,7 +461,7 @@ IEnumString* CreateSuggestSource(HWND edit, AutoCompleteSuggest suggest)
     UniqueCom<SuggestSource> source;
     try
     {
-        source.reset(new SuggestSource(edit, std::make_shared<const AutoCompleteSuggest>(std::move(suggest))));
+        source.reset(Microsoft::WRL::Make<SuggestSource>(edit, std::make_shared<const AutoCompleteSuggest>(std::move(suggest))).Detach());
     }
     catch (const std::bad_alloc&)
     {
@@ -538,6 +498,8 @@ bool AttachAutoComplete(HWND edit, AutoCompleteSuggest suggest)
         }
         return false;
     }
+    // autocomplete would take the selected text for its own suggestion and delete it
+    RaiseSelectAllShortcut(edit);
     EnumThreadWindows(GetCurrentThreadId(), SubclassPopup, 0);
     // the edit keeps the autocomplete object alive
     return true;

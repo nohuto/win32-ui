@@ -14,9 +14,10 @@ namespace win32ui
 
 struct ThemePreset;
 
-// keeps the presets and activates the named one, false leaves the editor open
-using ApplyThemePresets = std::function<bool(const std::vector<ThemePreset>& presets, const std::wstring& active_name)>;
+// activates the named preset
+using ApplyThemePreset = std::function<void(const std::wstring& active_name)>;
 
-DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const ApplyThemePresets& apply);
+// Apply and OK write path and presets first, the editor stays open when that fails
+DWORD ShowThemePresetEditor(HWND owner, const std::wstring& path, std::vector<ThemePreset>* presets, const std::wstring& active_name, const ApplyThemePreset& apply);
 
 } // namespace win32ui

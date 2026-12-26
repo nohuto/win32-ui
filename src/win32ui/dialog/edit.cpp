@@ -3,6 +3,7 @@
 
 #include "win32ui/dialog/edit.h"
 
+#include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/menu/popup_menu.h"
 #include "win32ui/text/text.h"
@@ -197,6 +198,12 @@ void AddSelectAllShortcut(HWND window)
         },
         0
     );
+}
+
+void RaiseSelectAllShortcut(HWND edit)
+{
+    RemoveWindowSubclass(edit, SelectAllProc, kSelectAllSubclassId);
+    AddSelectAll(edit);
 }
 
 void SelectAllOnFocus(HWND edit)

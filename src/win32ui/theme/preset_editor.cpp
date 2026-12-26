@@ -51,8 +51,8 @@ std::wstring Trimmed(std::wstring text)
 class PresetEditor final : public DialogWindow
 {
   public:
-    PresetEditor(const std::vector<ThemePreset>& presets, const std::wstring& active_name, const ApplyThemePresets& apply)
-        : presets_(presets), active_name_(active_name), apply_(apply), templates_(BuiltInThemePresets())
+    PresetEditor(const std::wstring& path, std::vector<ThemePreset>* saved, const std::wstring& active_name, const ApplyThemePreset& apply)
+        : path_(path), saved_(saved), presets_(*saved), active_name_(active_name), apply_(apply), templates_(BuiltInThemePresets())
     {
     }
 
@@ -67,7 +67,9 @@ class PresetEditor final : public DialogWindow
         SetWindowTextW(hwnd(), Text(L"Theme Presets"));
         const std::pair<int, const wchar_t*> texts[] = {
             {kGroupPresetsId, Text(L"Presets")},
+            {kPresetListId, Text(L"Presets")},
             {kGroupColorsId, Text(L"Colors")},
+            {kPresetColorsId, Text(L"Colors")},
             {kGroupTemplatesId, Text(L"Templates")},
             {kPresetNewId, Text(L"New...")},
             {kPresetDuplicateId, Text(L"Duplicate")},
@@ -326,7 +328,6 @@ class PresetEditor final : public DialogWindow
         spec.title = Text(L"Delete Preset");
         spec.message = Text(L"Delete this item?");
         spec.details = preset->name;
-        spec.copy_text = Text(L"Copy");
         spec.buttons = {{IDYES, Text(L"Delete")}, {IDCANCEL, Text(L"Cancel")}};
         spec.default_id = IDYES;
         if (ShowMessage(hwnd(), spec) != IDYES)
@@ -345,11 +346,23 @@ class PresetEditor final : public DialogWindow
         spec.title = Text(L"Error");
         spec.message = message;
         spec.details = problem + (problem.empty() || path.empty() ? L"" : L"\n\n") + path;
-        spec.copy_text = Text(L"Copy");
-        spec.buttons = {{IDOK, Text(L"OK")}};
-        spec.cancel_id = IDOK;
         spec.icon = IDI_ERROR;
         ShowMessage(hwnd(), spec);
+    }
+
+    bool Write(const std::wstring& path)
+    {
+        if (path.empty())
+        {
+            ShowProblem(Text(L"No save location is available for theme presets."));
+            return false;
+        }
+        const ThemePresetResult result = WriteThemePresets(path, presets_);
+        if (result.error != ThemePresetError::kNone)
+        {
+            ShowProblem(Text(L"Failed to write the theme preset file."), path, result);
+        }
+        return result.error == ThemePresetError::kNone;
     }
 
     bool ChooseFile(bool save, std::wstring* path)
@@ -366,13 +379,9 @@ class PresetEditor final : public DialogWindow
     void Export()
     {
         std::wstring path;
-        if (!ChooseFile(true, &path))
+        if (ChooseFile(true, &path))
         {
-            return;
-        }
-        if (const ThemePresetResult result = WriteThemePresets(path, presets_); result.error != ThemePresetError::kNone)
-        {
-            ShowProblem(Text(L"Failed to write the theme preset file."), path, result);
+            Write(path);
         }
     }
 
@@ -433,9 +442,14 @@ class PresetEditor final : public DialogWindow
         {
             active_name_ = preset->name;
         }
-        const bool applied = apply_(presets_, active_name_);
+        if (!Write(path_))
+        {
+            return false;
+        }
+        *saved_ = presets_;
+        apply_(active_name_);
         InvalidateRect(hwnd(), nullptr, TRUE);
-        return applied;
+        return true;
     }
 
     void RefreshPresets()
@@ -548,9 +562,11 @@ class PresetEditor final : public DialogWindow
         return (a > b) - (a < b);
     }
 
+    const std::wstring& path_;
+    std::vector<ThemePreset>* saved_;
     std::vector<ThemePreset> presets_;
     std::wstring active_name_;
-    const ApplyThemePresets& apply_;
+    const ApplyThemePreset& apply_;
     const std::vector<ThemePreset>& templates_;
     HWND preset_list_ = nullptr;
     HWND color_list_ = nullptr;
@@ -562,9 +578,9 @@ class PresetEditor final : public DialogWindow
 
 } // namespace
 
-DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const ApplyThemePresets& apply)
+DWORD ShowThemePresetEditor(HWND owner, const std::wstring& path, std::vector<ThemePreset>* presets, const std::wstring& active_name, const ApplyThemePreset& apply)
 {
-    PresetEditor editor(presets, active_name, apply);
+    PresetEditor editor(path, presets, active_name, apply);
     const INT_PTR result = editor.RunModal(owner, L"WIN32UI_THEME_PRESETS");
     return result == -1 && GetLastError() ? GetLastError() : 0;
 }

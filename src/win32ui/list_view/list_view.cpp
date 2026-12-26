@@ -3,6 +3,7 @@
 
 #include "win32ui/list_view/list_view.h"
 
+#include "win32ui/accessible_name.h"
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/message_dialog.h"
@@ -52,6 +53,7 @@ constexpr int kMenuColumnBase = 16;
 constexpr UINT kMenuCopy = 0x7F00;
 constexpr UINT kMenuSelectAll = 0x7F01;
 constexpr size_t kMaxCellText = size_t{1} << 20;
+constexpr size_t kDrawnTextLimit = 512;
 constexpr int kGridButtonWidth = 22;
 constexpr int kGridGlyphSize = 16;
 constexpr int kGridCommand = 1;
@@ -80,6 +82,8 @@ struct ListState
     int pins = 1;
     bool dialog_keys = false;
     std::vector<ListColumn> columns;
+    // as the app set them, columns has them fitted to the titles
+    std::vector<int> default_dip;
     std::vector<int> shown_dip;
     UINT dpi = 0;
 
@@ -477,14 +481,54 @@ void ShowColumnMenu(HWND list, ListState* state, POINT screen)
     ColumnsChanged(list, state);
 }
 
+// a default width never cuts the title, one set by the user stays
+void FitDefaultWidths(HWND list, std::vector<ListColumn>* columns)
+{
+    const int dpi = static_cast<int>(WindowDpi(list));
+    for (ListColumn& column : *columns)
+    {
+        const bool by_default = column.width_dip == column.default_width_dip;
+        const int title = ListView_GetStringWidth(list, column.title.c_str()) + Scale(2 * kHeaderTextPadding, dpi);
+        column.default_width_dip = std::max(column.default_width_dip, (title * 96 + dpi - 1) / dpi);
+        column.width_dip = by_default ? column.default_width_dip : column.width_dip;
+    }
+}
+
+const std::wstring* HookText(HWND list, const ListState* state, int row, int subitem, std::wstring* buffer)
+{
+    const ListViewHooks* hooks = state ? state->hooks : nullptr;
+    return hooks && hooks->cell_text ? hooks->cell_text(hooks->context, list, row, subitem, buffer) : nullptr;
+}
+
+void AnswerText(HWND list, const ListState* state, LVITEMW* item)
+{
+    if (!(item->mask & LVIF_TEXT) || !item->pszText || item->cchTextMax <= 0)
+    {
+        return;
+    }
+    item->pszText[0] = L'\0';
+    std::wstring buffer;
+    const std::wstring* text = HookText(list, state, item->iItem, item->iSubItem, &buffer);
+    // the control keeps the pointer for later requests and measures the whole text when it paints
+    if (text && text != &buffer && text->size() <= kDrawnTextLimit)
+    {
+        item->pszText = const_cast<wchar_t*>(text->c_str());
+    }
+    else if (text)
+    {
+        wcsncpy_s(item->pszText, static_cast<size_t>(item->cchTextMax), text->c_str(), _TRUNCATE);
+    }
+}
+
 void ReadCell(HWND list, const ListState* state, int row, int subitem, std::vector<wchar_t>* buffer, std::wstring* text)
 {
-    if (state && state->hooks && state->hooks->cell_text)
+    if (const std::wstring* own = HookText(list, state, row, subitem, text))
     {
-        if (state->hooks->cell_text(state->hooks->context, list, row, subitem, text))
+        if (own != text)
         {
-            return;
+            *text = *own;
         }
+        return;
     }
     const int position = state ? state->model.Position(subitem) : -1;
     const bool owner_data = (GetWindowLongPtrW(list, GWL_STYLE) & LVS_OWNERDATA) != 0;
@@ -1039,6 +1083,10 @@ LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM wparam, LPARAM lpa
         {
             *field = state->model.Subitem(position);
         }
+        if (state && header->code == LVN_GETDISPINFOW)
+        {
+            AnswerText(header->hwndFrom, state, &reinterpret_cast<NMLVDISPINFOW*>(header)->item);
+        }
         const LRESULT result = DefSubclassProc(parent, message, wparam, lparam);
         if (field)
         {
@@ -1233,6 +1281,20 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     case 0x02E2:
         RefreshListView(list);
         break;
+    case WM_SETFONT:
+        {
+            const LRESULT result = DefSubclassProc(list, message, wparam, lparam);
+            const std::vector<ListColumn> columns = ListColumns(list);
+            std::vector<ListColumn> fitted = columns;
+            FitDefaultWidths(list, &fitted);
+            // columns the app added itself stay
+            if (columns.size() == state->columns.size() &&
+                !std::ranges::equal(fitted, state->columns, {}, &ListColumn::default_width_dip, &ListColumn::default_width_dip))
+            {
+                SetListColumns(list, columns);
+            }
+            return result;
+        }
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
         UpdateFocusRectangle(list);
@@ -1367,6 +1429,11 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
         t_attached.push_back({list, state});
     }
     const StatePin pin(state);
+    // a list doesn't report its window text as its name
+    if (const std::wstring name = WindowText(list); !name.empty())
+    {
+        SetAccessibleName(list, name);
+    }
     state->hooks = hooks;
     state->dialog_keys = state->dialog_keys || dialog_keys;
     ++state->model_busy;
@@ -1539,6 +1606,7 @@ void ShowListGridButton(HWND list)
     item.iString = SendMessageW(button, TB_ADDSTRINGW, 0, reinterpret_cast<LPARAM>(label.c_str()));
     SendMessageW(button, TB_ADDBUTTONSW, 1, reinterpret_cast<LPARAM>(&item));
     state->grid_button = button;
+    SetAccessibleName(button, label.c_str());
     // list would paint over the overlapping sibling
     SetWindowLongPtrW(list, GWL_STYLE, GetWindowLongPtrW(list, GWL_STYLE) | WS_CLIPSIBLINGS);
     LoadGridIcon(list, state);
@@ -1599,13 +1667,19 @@ bool ListTypeSearchActive(HWND list)
     return state && state->typed.Alive();
 }
 
-bool SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span<const int> widths_px)
+bool SetListColumns(HWND list, std::vector<ListColumn> columns, std::span<const int> widths_px)
 {
     if (!list)
     {
         SetLastError(ERROR_INVALID_WINDOW_HANDLE);
         return false;
     }
+    std::vector<int> default_dip;
+    for (const ListColumn& column : columns)
+    {
+        default_dip.push_back(column.default_width_dip);
+    }
+    FitDefaultWidths(list, &columns);
     ListState* state = StateOf(list);
     const StatePin pin(state);
     const UINT dpi = WindowDpi(list);
@@ -1669,6 +1743,7 @@ bool SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span
         state->dpi = dpi;
         state->dpi_widths.clear();
         state->columns = columns;
+        state->default_dip = std::move(default_dip);
         if (!state->columns.empty())
         {
             state->columns[0].available = true;
@@ -1706,6 +1781,7 @@ std::vector<ListColumn> ListColumns(HWND list)
     const int count = ColumnCount(list);
     const std::vector<ListColumn> saved = state ? state->columns : std::vector<ListColumn>();
     const std::vector<int> shown_dip = state ? state->shown_dip : std::vector<int>();
+    const std::vector<int> default_dip = state ? state->default_dip : std::vector<int>();
     std::vector<ListColumn> columns = saved;
     columns.resize(static_cast<size_t>(std::max(count, 0)));
     const UINT dpi = WindowDpi(list);
@@ -1725,6 +1801,11 @@ std::vector<ListColumn> ListColumns(HWND list)
         else if (static_cast<size_t>(index) < shown_dip.size())
         {
             column.width_dip = shown_dip[static_cast<size_t>(index)];
+        }
+        if (static_cast<size_t>(index) < default_dip.size())
+        {
+            const int fitted = std::exchange(column.default_width_dip, default_dip[static_cast<size_t>(index)]);
+            column.width_dip = column.width_dip == fitted ? column.default_width_dip : column.width_dip;
         }
     }
     // the reads can close the list or replace its columns
@@ -1753,7 +1834,7 @@ int FitListColumn(HWND list, int column)
         const auto [all, shown] = CellTextWidths(list, column);
         width = std::max(width, width - shown + all);
     }
-    width = std::max(width, ListView_GetStringWidth(list, title.c_str()) + Scale(16, WindowDpi(list)));
+    width = std::max(width, ListView_GetStringWidth(list, title.c_str()) + Scale(2 * kHeaderTextPadding, WindowDpi(list)));
     width = std::min(width, kMaxColumnWidth);
     ListView_SetColumnWidth(list, column, width);
     return ListView_GetColumnWidth(list, column);

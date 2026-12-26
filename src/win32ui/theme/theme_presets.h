@@ -40,13 +40,9 @@ struct ThemePresetResult
 
 std::wstring ThemePresetErrorText(const ThemePresetResult& result);
 
-struct ThemePresetLoad
-{
-    ThemePresetResult result;
-    bool save_needed = false;
-};
-
-ThemePresetLoad LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name);
+// a missing or empty file is written with the built in presets, they can be used even when that fails
+// a file that cant be read or has a bad line leaves presets empty and active_name unchanged
+ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name);
 
 const std::vector<ThemePreset>& BuiltInThemePresets();
 

@@ -118,6 +118,7 @@ target_sources(win32ui
         src/win32ui/json/reader.h
         src/win32ui/json/writer.h
         src/win32ui/list_view/list_view.h
+        src/win32ui/list_view/keyed_selection.h
         src/win32ui/list_view/sort.h
         src/win32ui/main_window.h
         src/win32ui/menu/popup_menu.h

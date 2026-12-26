@@ -61,24 +61,6 @@ bool Replaceable(const wchar_t* path)
     return attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) == 0;
 }
 
-DWORD MoveOver(const wchar_t* from, const wchar_t* to)
-{
-    for (int retry = 0;; ++retry)
-    {
-        if (MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        {
-            return ERROR_SUCCESS;
-        }
-        const DWORD error = GetLastError();
-        const bool transient = error == ERROR_SHARING_VIOLATION || (error == ERROR_ACCESS_DENIED && Replaceable(to));
-        if (!transient || retry == kMoveRetries)
-        {
-            return error;
-        }
-        Sleep(kMoveRetryMs);
-    }
-}
-
 DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> parts)
 {
     const std::wstring target = ExtendedPath(path);
@@ -109,7 +91,7 @@ DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> pa
         }
         if (error == ERROR_SUCCESS)
         {
-            error = MoveOver(temp_path.c_str(), target.c_str());
+            error = MoveFileTo(temp_path.c_str(), target.c_str(), true);
         }
         if (error != ERROR_SUCCESS)
         {
@@ -303,6 +285,27 @@ DWORD CreateTempFolder(std::wstring_view prefix, std::wstring* path)
         }
     }
     return ERROR_ALREADY_EXISTS;
+}
+
+DWORD MoveFileTo(const wchar_t* from, const wchar_t* to, bool replace)
+{
+    const std::wstring source = ExtendedPath(from);
+    const std::wstring target = ExtendedPath(to);
+    const DWORD flags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
+    for (int retry = 0;; ++retry)
+    {
+        if (MoveFileExW(source.c_str(), target.c_str(), flags))
+        {
+            return ERROR_SUCCESS;
+        }
+        const DWORD error = GetLastError();
+        const bool transient = error == ERROR_SHARING_VIOLATION || (error == ERROR_ACCESS_DENIED && Replaceable(target.c_str()));
+        if (!replace || !transient || retry == kMoveRetries)
+        {
+            return error;
+        }
+        Sleep(kMoveRetryMs);
+    }
 }
 
 DWORD WriteFileAtomic(const wchar_t* path, std::string_view bytes)

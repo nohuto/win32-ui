@@ -19,6 +19,7 @@
 #include <commctrl.h>
 #include <oleacc.h>
 #include <windowsx.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <array>
@@ -226,42 +227,12 @@ void SyncTips(HWND strip, TabState* state)
     state->tip_tools = count;
 }
 
-class TabAccessible final : public IAccessible
+class TabAccessible final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, Microsoft::WRL::ChainInterfaces<IAccessible, IDispatch>>
 {
   public:
     TabAccessible(HWND strip, UniqueCom<IAccessible> standard, std::shared_ptr<TabState*> link)
         : strip_(strip), standard_(std::move(standard)), link_(std::move(link))
     {
-    }
-
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** object) override
-    {
-        if (!object)
-        {
-            return E_POINTER;
-        }
-        *object = id == IID_IUnknown || id == IID_IDispatch || id == IID_IAccessible ? static_cast<IAccessible*>(this) : nullptr;
-        if (!*object)
-        {
-            return E_NOINTERFACE;
-        }
-        AddRef();
-        return S_OK;
-    }
-
-    ULONG STDMETHODCALLTYPE AddRef() override
-    {
-        return static_cast<ULONG>(InterlockedIncrement(&references_));
-    }
-
-    ULONG STDMETHODCALLTYPE Release() override
-    {
-        const LONG left = InterlockedDecrement(&references_);
-        if (left == 0)
-        {
-            delete this;
-        }
-        return static_cast<ULONG>(left);
     }
 
     HRESULT STDMETHODCALLTYPE GetTypeInfoCount(UINT* count) override
@@ -617,7 +588,6 @@ class TabAccessible final : public IAccessible
     int tab_count_ = -1;
     LPARAM tab_changes_ = 0;
     std::vector<int> closes_;
-    LONG references_ = 1;
 };
 
 void ForgetTabs(HWND strip, TabState* state)
@@ -840,10 +810,10 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
                 {
                     state->accessible_link = std::make_shared<TabState*>(state);
                 }
-                auto* accessible = new TabAccessible(strip, std::move(standard), state->accessible_link);
-                const LRESULT result = LresultFromObject(IID_IAccessible, wparam, accessible);
-                accessible->Release();
-                return result;
+                if (const auto accessible = Microsoft::WRL::Make<TabAccessible>(strip, std::move(standard), state->accessible_link))
+                {
+                    return LresultFromObject(IID_IAccessible, wparam, accessible.Get());
+                }
             }
         }
         break;

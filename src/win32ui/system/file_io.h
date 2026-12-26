@@ -30,7 +30,8 @@ std::wstring RandomFileSuffix(const wchar_t* extension);
 // GetTempPath2W where it exists, SYSTEM then gets SystemTemp
 DWORD TempDirectory(std::wstring* path);
 DWORD CreateTempFolder(std::wstring_view prefix, std::wstring* path);
-// waits briefly while another process holds path
+// both wait briefly while another process holds the file they replace
+DWORD MoveFileTo(const wchar_t* from, const wchar_t* to, bool replace);
 DWORD WriteFileAtomic(const wchar_t* path, std::string_view bytes);
 // unpaired surrogates give ERROR_NO_UNICODE_TRANSLATION in UTF-8, ansi isnt written
 DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncoding encoding = TextEncoding::kUtf8);
