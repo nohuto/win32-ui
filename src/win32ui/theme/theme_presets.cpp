@@ -305,7 +305,7 @@ std::wstring ThemePresetErrorText(const ThemePresetResult& result)
     return text;
 }
 
-ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name)
+ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name, bool write_missing)
 {
     ThemePresetResult result = ReadThemePresets(path, presets);
     // an empty file has no code
@@ -319,9 +319,22 @@ ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<Them
     if (missing || presets->empty())
     {
         *presets = BuiltInThemePresets();
-        result = missing ? WriteThemePresets(path, *presets) : ThemePresetResult{};
+        result = missing && write_missing && !path.empty() ? WriteThemePresets(path, *presets) : ThemePresetResult{};
     }
     *active_name = FindThemePreset(*presets, *active_name)->name;
+    return result;
+}
+
+ThemePresetResult SetThemeMode(ThemeMode mode, const std::wstring& preset_path, std::wstring* preset_name, bool write_missing)
+{
+    if (mode != ThemeMode::kCustom)
+    {
+        SetThemeMode(mode);
+        return {};
+    }
+    std::vector<ThemePreset> presets;
+    ThemePresetResult result = LoadThemePresetFile(preset_path, &presets, preset_name, write_missing);
+    SetThemeMode(mode, &FindThemePreset(presets.empty() ? BuiltInThemePresets() : presets, *preset_name)->colors);
     return result;
 }
 

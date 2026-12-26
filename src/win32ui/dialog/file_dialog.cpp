@@ -145,12 +145,7 @@ class ChoiceEvents final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::R
         }
         HWND owner = nullptr;
         IUnknown_GetWindow(dialog, &owner);
-        ShowMessage(owner, {
-                               .title = Text(L"Error"),
-                               .message = Text(L"The selection couldn't be changed."),
-                               .details = FormatWin32Error(Win32FromHResult(hr)),
-                               .icon = IDI_ERROR,
-                           });
+        ShowError(owner, Text(L"The selection couldn't be changed."), Win32FromHResult(hr));
         return S_FALSE;
     }
 
@@ -371,6 +366,16 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     return ERROR_SUCCESS;
 }
 
+bool Choose(HWND owner, FileDialogKind kind, const FileDialogSpec& spec, std::wstring* path)
+{
+    const DWORD error = ShowFileDialog(owner, kind, spec, path);
+    if (error != ERROR_SUCCESS && error != ERROR_CANCELLED)
+    {
+        ShowError(owner, Text(L"The file dialog failed."), error);
+    }
+    return error == ERROR_SUCCESS;
+}
+
 } // namespace
 
 std::wstring DefaultExtension(const wchar_t* pattern)
@@ -432,19 +437,19 @@ HRESULT ConfigureFileDialog(IFileDialog* dialog, FileDialogKind kind, const File
     return S_OK;
 }
 
-DWORD ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* path)
+bool ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* path)
 {
-    return ShowFileDialog(owner, FileDialogKind::kOpen, spec, path);
+    return Choose(owner, FileDialogKind::kOpen, spec, path);
 }
 
-DWORD ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path)
+bool ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path)
 {
-    return ShowFileDialog(owner, FileDialogKind::kSave, spec, path);
+    return Choose(owner, FileDialogKind::kSave, spec, path);
 }
 
-DWORD ChooseFolder(HWND owner, std::wstring* path)
+bool ChooseFolder(HWND owner, std::wstring* path)
 {
-    return ShowFileDialog(owner, FileDialogKind::kFolder, {}, path);
+    return Choose(owner, FileDialogKind::kFolder, {}, path);
 }
 
 DWORD ChooseComputer(HWND owner, std::wstring* name)

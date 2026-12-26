@@ -72,6 +72,7 @@ target_sources(win32ui
         src/win32ui/system/single_instance.cpp
         src/win32ui/system/strings.cpp
         src/win32ui/system/strings_internal.h
+        src/win32ui/system/update_checker.cpp
         src/win32ui/system/worker.cpp
         src/win32ui/tab_strip/tab_strip.cpp
         src/win32ui/text/language_pack.cpp
@@ -142,6 +143,7 @@ target_sources(win32ui
         src/win32ui/system/shell_open.h
         src/win32ui/system/single_instance.h
         src/win32ui/system/strings.h
+        src/win32ui/system/update_checker.h
         src/win32ui/system/worker.h
         src/win32ui/system_api.h
         src/win32ui/tab_strip/tab_strip.h

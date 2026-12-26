@@ -119,10 +119,13 @@ class LatestTask
     LatestTask(const LatestTask&) = delete;
     LatestTask& operator=(const LatestTask&) = delete;
 
-    // with a delay the processor gets the newest task once nothing new came for that long
+    // does nothing while it runs, with a delay the processor gets the newest task once nothing new came for that long
     void Start(const wchar_t* name, Processor processor, std::chrono::milliseconds delay = {})
     {
-        Stop();
+        if (running())
+        {
+            return;
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
             try

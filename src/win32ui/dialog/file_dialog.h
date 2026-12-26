@@ -34,9 +34,10 @@ struct FileDialogSpec
 };
 
 // STA thread only, as SYSTEM the default folder is the Documents of the shell user
-DWORD ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* path);
-DWORD ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path);
-DWORD ChooseFolder(HWND owner, std::wstring* path);
+// each shows its error, ChooseComputer returns it
+bool ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* path);
+bool ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path);
+bool ChooseFolder(HWND owner, std::wstring* path);
 DWORD ChooseComputer(HWND owner, std::wstring* name);
 
 } // namespace win32ui

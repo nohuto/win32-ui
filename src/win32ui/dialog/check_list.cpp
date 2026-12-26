@@ -330,19 +330,20 @@ class CheckListDialog final : public DialogWindow
 
 } // namespace
 
-DWORD PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* checked)
+bool PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* checked)
 {
     if (!checked)
     {
-        return ERROR_INVALID_PARAMETER;
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
     }
     CheckListDialog dialog(spec, *checked);
-    if (const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_CHECK_LIST"); result != IDOK)
+    if (dialog.RunModal(owner, L"WIN32UI_CHECK_LIST") != IDOK)
     {
-        return result == -1 && GetLastError() ? GetLastError() : ERROR_CANCELLED;
+        return false;
     }
     *checked = std::move(dialog.checked());
-    return 0;
+    return true;
 }
 
 } // namespace win32ui

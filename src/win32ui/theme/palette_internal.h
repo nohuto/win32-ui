@@ -16,6 +16,7 @@ constexpr bool IsDarkColor(COLORREF color)
 // uxtheme dark mode exports use ordinals, available from Windows 10 1809, null before
 FARPROC UxthemeOrdinal(WORD ordinal);
 bool ThemeHighContrast();
-bool ThemeStatusBarCustom();
+// neither the built in light theme nor high contrast, controls without a class for it paint themselves
+bool ThemeOwnColors();
 
 } // namespace win32ui

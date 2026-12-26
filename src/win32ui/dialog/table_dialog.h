@@ -35,6 +35,6 @@ struct TablesSpec
     void* context = nullptr;
 };
 
-DWORD ShowTables(HWND owner, const TablesSpec& spec);
+void ShowTables(HWND owner, const TablesSpec& spec);
 
 } // namespace win32ui

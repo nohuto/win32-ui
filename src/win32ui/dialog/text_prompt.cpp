@@ -176,19 +176,20 @@ class TextPromptDialog final : public DialogWindow
 
 } // namespace
 
-DWORD PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text)
+bool PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text)
 {
     if (!text)
     {
-        return ERROR_INVALID_PARAMETER;
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
     }
     TextPromptDialog dialog(prompt, *text);
-    if (const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_TEXT_PROMPT"); result != IDOK)
+    if (dialog.RunModal(owner, L"WIN32UI_TEXT_PROMPT") != IDOK)
     {
-        return result == -1 && GetLastError() ? GetLastError() : ERROR_CANCELLED;
+        return false;
     }
     *text = std::move(dialog.text());
-    return 0;
+    return true;
 }
 
 } // namespace win32ui

@@ -36,7 +36,7 @@ class DialogWindow
 {
   public:
     virtual ~DialogWindow() = default;
-    // negative one can mean creation failure, message pump failure or an explicit dialog result
+    // both show the error of a dialog that can't open or ends with -1
     INT_PTR RunModal(HWND owner, const wchar_t* template_name);
     // the owner must route keyboard messages for modeless dialogs
     bool OpenModeless(HWND owner, const wchar_t* template_name);
@@ -93,6 +93,8 @@ class DialogWindow
     void Relayout();
     friend void AnchorDialogControls(HWND dialog, std::initializer_list<AnchorRule> rules);
 
+    INT_PTR RunUnreported(HWND owner, const wchar_t* template_name);
+
     int min_width_dip_ = 320;
     int min_height_dip_ = 160;
     HWND place_on_ = nullptr;
@@ -130,7 +132,6 @@ class DialogWindow
 
 using ProcDialogLayout = void (*)(HWND dialog, int width, int height, const FontSet& fonts);
 // proc gets nothing before WM_INITDIALOG, param is in DWLP_USER by then
-// a dialog that ends with -1 shows its error
 INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout = nullptr);
 HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HWND place_on);
 void EndDialogWindow(HWND dialog, INT_PTR result);

@@ -19,6 +19,6 @@ struct TextPrompt
     bool (*browse)(HWND owner, std::wstring* line) = nullptr;
 };
 
-DWORD PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text);
+bool PromptText(HWND owner, const TextPrompt& prompt, std::wstring* text);
 
 } // namespace win32ui

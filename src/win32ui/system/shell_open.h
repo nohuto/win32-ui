@@ -5,10 +5,13 @@
 
 #include <windows.h>
 
+#include <string>
+
 namespace win32ui
 {
 
-DWORD ShellOpen(HWND owner, const wchar_t* target, const wchar_t* file_class = nullptr);
-DWORD RevealInExplorer(const wchar_t* path);
+// both show an error, a cancel shows none
+void ShellOpen(HWND owner, const wchar_t* target, const wchar_t* file_class = nullptr);
+void RevealInExplorer(HWND owner, const std::wstring& path);
 
 } // namespace win32ui

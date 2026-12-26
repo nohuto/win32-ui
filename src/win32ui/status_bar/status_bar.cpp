@@ -64,7 +64,7 @@ LRESULT CALLBACK ProgressProc(HWND progress, UINT message, WPARAM wparam, LPARAM
     {
         const LRESULT result = DefSubclassProc(progress, message, wparam, lparam);
         const LONG_PTR ex_style = GetWindowLongPtrW(progress, GWL_EXSTYLE);
-        if ((ex_style & WS_EX_STATICEDGE) && ThemeStatusBarCustom())
+        if ((ex_style & WS_EX_STATICEDGE) && ThemeOwnColors())
         {
             SetWindowLongPtrW(progress, GWL_EXSTYLE, ex_style & ~WS_EX_STATICEDGE);
             SetWindowPos(progress, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -84,17 +84,13 @@ void ThemeProgress(const StatusState* state)
     {
         return;
     }
-    const bool custom = ThemeStatusBarCustom();
+    const bool custom = ThemeOwnColors();
     const ThemeColors colors = custom ? CurrentThemeColors() : ThemeColors{};
     // no visual style provides a dark progress track, classic mode uses bar colors
     const wchar_t* theme = custom ? L"" : nullptr;
     SetWindowTheme(state->progress, theme, theme);
     SendMessageW(state->progress, PBM_SETBKCOLOR, 0, custom ? colors.surface : CLR_DEFAULT);
     SendMessageW(state->progress, PBM_SETBARCOLOR, 0, custom ? colors.accent : CLR_DEFAULT);
-    if (!custom)
-    {
-        ApplyThemeToWindow(state->progress);
-    }
 }
 
 std::wstring_view PartText(const StatusState* state, int part)
@@ -285,20 +281,20 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
     switch (message)
     {
     case WM_ERASEBKGND:
-        if (ThemeStatusBarCustom())
+        if (ThemeOwnColors())
         {
             return 1;
         }
         break;
     case WM_PAINT:
-        if (ThemeStatusBarCustom())
+        if (ThemeOwnColors())
         {
             PaintBuffered(bar);
             return 0;
         }
         break;
     case WM_PRINTCLIENT:
-        if (ThemeStatusBarCustom())
+        if (ThemeOwnColors())
         {
             const ThemeColors colors = CurrentThemeColors();
             Paint(bar, state, reinterpret_cast<HDC>(wparam), colors);
@@ -475,6 +471,14 @@ void ShowStatusProgress(HWND bar, int part, bool shown)
     shown = state->progress_part >= 0;
     SendMessageW(state->progress, PBM_SETMARQUEE, shown ? TRUE : FALSE, 30);
     ShowWindow(state->progress, shown ? SW_SHOWNA : SW_HIDE);
+}
+
+int PlaceStatusBar(HWND bar)
+{
+    SendMessageW(bar, WM_SIZE, 0, 0);
+    RECT rect = {};
+    GetWindowRect(bar, &rect);
+    return rect.bottom - rect.top;
 }
 
 void RefreshStatusBar(HWND bar)

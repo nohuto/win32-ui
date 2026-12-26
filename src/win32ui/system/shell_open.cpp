@@ -3,33 +3,34 @@
 
 #include "win32ui/system/shell_open.h"
 
+#include "win32ui/dialog/message_dialog.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/error_text.h"
 #include "win32ui/system/process_launch_internal.h"
+#include "win32ui/system/process_token.h"
+#include "win32ui/text/text.h"
 
 #include <shlobj.h>
 
 namespace win32ui
 {
 
-DWORD ShellOpen(HWND owner, const wchar_t* target, const wchar_t* file_class)
+void ShellOpen(HWND owner, const wchar_t* target, const wchar_t* file_class)
 {
-    return ShellLaunch(owner, L"open", target, nullptr, file_class);
+    if (const DWORD error = ShellLaunch(owner, L"open", target, nullptr, file_class); error != ERROR_SUCCESS && error != ERROR_CANCELLED)
+    {
+        ShowMessage(owner, {.title = Text(L"Error"), .message = FormatWin32Error(error)});
+    }
 }
 
-DWORD RevealInExplorer(const wchar_t* path)
+void RevealInExplorer(HWND owner, const std::wstring& path)
 {
-    if (!path || !*path)
-    {
-        return ERROR_INVALID_PARAMETER;
-    }
     UniqueCoTask<PIDLIST_ABSOLUTE> item;
-    HRESULT hr = SHParseDisplayName(path, nullptr, item.put(), 0, nullptr);
-    if (SUCCEEDED(hr))
+    // shell under another account fails only after a long wait, an empty path would open the desktop
+    if (path.empty() || !ShellUserMatchesProcess() || FAILED(SHParseDisplayName(path.c_str(), nullptr, item.put(), 0, nullptr)) || FAILED(SHOpenFolderAndSelectItems(item.get(), 0, nullptr, 0)))
     {
-        hr = SHOpenFolderAndSelectItems(item.get(), 0, nullptr, 0);
+        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The file couldn't be shown in Explorer."), .details = path});
     }
-    return Win32FromHResult(hr);
 }
 
 } // namespace win32ui

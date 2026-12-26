@@ -4,8 +4,10 @@
 #include "win32ui/tree_view/tree_view.h"
 
 #include "win32ui/accessible_name.h"
+#include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
+#include "win32ui/theme/theme.h"
 #include "win32ui/typed_text_internal.h"
 #include "win32ui/window.h"
 
@@ -237,11 +239,6 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
                 return 0;
             }
         }
-        // space inside typed text, not a check box toggle
-        else if (wparam == VK_SPACE && state->typed.Alive() && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0)
-        {
-            return 0;
-        }
         [[fallthrough]];
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
@@ -304,6 +301,8 @@ bool AttachTreeView(HWND tree, const TreeViewHooks* hooks)
     }
     state.release();
     TreeView_SetExtendedStyle(tree, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
+    AttachThemedBorder(tree);
+    ApplyThemeToWindow(tree);
     // a tree doesn't report its window text as its name
     if (const std::wstring name = WindowText(tree); !name.empty())
     {

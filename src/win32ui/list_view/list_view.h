@@ -8,9 +8,7 @@
 #include <windows.h>
 #include <commctrl.h>
 
-#include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace win32ui
@@ -24,6 +22,10 @@ struct ListViewHooks
     // drawn in full up to 512 characters, longer text and text in buffer up to 259
     const std::wstring* (*cell_text)(void* context, HWND list, int row, int subitem, std::wstring* buffer) = nullptr;
     bool (*row_menu)(void* context, HWND list, int row, POINT screen) = nullptr;
+    // posted once for all changes of selected and focused rows until then, not when rows are removed
+    void (*selection_changed)(void* context, HWND list) = nullptr;
+    // left aligned column whose text has a match in the accent color, -1 for none, start and length count characters
+    int (*row_match)(void* context, HWND list, int row, int* start, int* length) = nullptr;
     void* context = nullptr;
 };
 
@@ -50,7 +52,7 @@ bool AllListGridLines();
 // on the clock of the message being handled, call it while routing a retrieved key
 bool ListTypeSearchActive(HWND list);
 
-bool SetListColumns(HWND list, std::vector<ListColumn> columns, std::span<const int> widths_px = {});
+bool SetListColumns(HWND list, std::vector<ListColumn> columns);
 // a default width comes back as the app set it, also when the title needs more
 std::vector<ListColumn> ListColumns(HWND list);
 int FitListColumn(HWND list, int column);
@@ -61,7 +63,6 @@ UINT ColumnsResizedMessage();
 std::wstring SelectedRowsText(HWND list);
 std::vector<int> SelectedListItems(HWND list);
 void SetListRows(HWND list, const TextRows& rows);
-void DrawCellTextMatch(HDC dc, const RECT& rect, std::wstring_view text, int start, int length, COLORREF color);
 
 struct ListSelection
 {

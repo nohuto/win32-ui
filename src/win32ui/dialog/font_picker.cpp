@@ -5,10 +5,12 @@
 
 #include "win32ui/dialog/dialog_window.h"
 #include "win32ui/dialog/edit.h"
+#include "win32ui/dialog/message_dialog.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
+#include "win32ui/text/text.h"
 #include "win32ui/theme/palette.h"
 #include "win32ui/theme/palette_internal.h"
 #include "win32ui/theme/theme.h"
@@ -289,11 +291,12 @@ void CancelPicker(void* context)
 
 } // namespace
 
-DWORD ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_font, FontChoice* out)
+bool ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_font, FontChoice* out)
 {
     if (!out)
     {
-        return ERROR_INVALID_PARAMETER;
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
     }
     LOGFONTW chosen = initial;
     PickerState state;
@@ -312,13 +315,17 @@ DWORD ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_
     }
     if (!accepted)
     {
-        return CommDlgExtendedError() == 0 ? ERROR_CANCELLED : ERROR_GEN_FAILURE;
+        if (CommDlgExtendedError() != 0)
+        {
+            ShowError(owner, Text(L"The dialog couldn't be opened."), ERROR_SUCCESS);
+        }
+        return false;
     }
     // the dialog reports the script it shows, for DEFAULT_CHARSET that is the realized one
     const UniqueFont realized(CreateFontIndirectW(&default_font));
     out->use_default = SameChoice(chosen, default_font) && chosen.lfCharSet == FontMetrics(realized.get()).tmCharSet;
     out->font = out->use_default ? default_font : chosen;
-    return ERROR_SUCCESS;
+    return true;
 }
 
 bool ChooseUiColor(HWND owner, COLORREF* custom_colors, COLORREF* color)

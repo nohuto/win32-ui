@@ -35,25 +35,6 @@ constexpr DWORD kMoveRetryMs = 25;
 
 std::atomic<unsigned> g_suffix_sequence;
 
-DWORD WriteAll(HANDLE file, std::string_view bytes)
-{
-    while (!bytes.empty())
-    {
-        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size(), kChunkBytes));
-        DWORD written = 0;
-        if (!WriteFile(file, bytes.data(), chunk, &written, nullptr))
-        {
-            return GetLastError();
-        }
-        if (written != chunk)
-        {
-            return ERROR_WRITE_FAULT;
-        }
-        bytes.remove_prefix(chunk);
-    }
-    return ERROR_SUCCESS;
-}
-
 // MoveFileExW reports a held target as access denied too, a read-only file or a directory never clears
 bool Replaceable(const wchar_t* path)
 {
@@ -61,14 +42,18 @@ bool Replaceable(const wchar_t* path)
     return attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) == 0;
 }
 
+// own short name, the target name can already fill the component length limit
+std::wstring StagedPath(const std::wstring& target)
+{
+    return target.substr(0, target.find_last_of(L"\\/") + 1) + RandomFileSuffix(L".tmp");
+}
+
 DWORD WriteParts(const wchar_t* path, std::initializer_list<std::string_view> parts)
 {
     const std::wstring target = ExtendedPath(path);
-    // own short names, the target name can already fill the component length limit
-    const std::wstring folder(target.substr(0, target.find_last_of(L"\\/:") + 1));
     for (int attempt = 0; attempt < kTempAttempts; ++attempt)
     {
-        const std::wstring temp_path = folder + RandomFileSuffix(L".tmp");
+        const std::wstring temp_path = StagedPath(target);
         // DELETE lets a failed save delete the file by handle and shuts out openers that dont share delete
         const UniqueFile file(CreateFileW(temp_path.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!file)
@@ -223,6 +208,25 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
     return ERROR_SUCCESS;
 }
 
+DWORD WriteAll(HANDLE file, std::string_view bytes)
+{
+    while (!bytes.empty())
+    {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size(), kChunkBytes));
+        DWORD written = 0;
+        if (!WriteFile(file, bytes.data(), chunk, &written, nullptr))
+        {
+            return GetLastError();
+        }
+        if (written != chunk)
+        {
+            return ERROR_WRITE_FAULT;
+        }
+        bytes.remove_prefix(chunk);
+    }
+    return ERROR_SUCCESS;
+}
+
 std::wstring RandomFileSuffix(const wchar_t* extension)
 {
     unsigned high = 0;
@@ -311,6 +315,22 @@ DWORD MoveFileTo(const wchar_t* from, const wchar_t* to, bool replace)
 DWORD WriteFileAtomic(const wchar_t* path, std::string_view bytes)
 {
     return WriteParts(path, {bytes});
+}
+
+DWORD WriteThroughFile(const wchar_t* path, bool replace, const std::function<DWORD(const std::wstring& staged)>& fill)
+{
+    const std::wstring target = ExtendedPath(path);
+    const std::wstring staged = StagedPath(target);
+    DWORD error = fill(staged);
+    if (error == ERROR_SUCCESS)
+    {
+        error = MoveFileTo(staged.c_str(), target.c_str(), replace);
+    }
+    if (error != ERROR_SUCCESS)
+    {
+        DeleteFileW(staged.c_str());
+    }
+    return error;
 }
 
 DWORD WriteTextFileAtomic(const wchar_t* path, std::wstring_view text, TextEncoding encoding)

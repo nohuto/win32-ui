@@ -3,6 +3,7 @@
 
 #include "win32ui/dialog/dialog_window.h"
 
+#include "win32ui/accessible_name.h"
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
@@ -11,7 +12,6 @@
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/list_view/list_view_internal.h"
-#include "win32ui/system/error_text.h"
 #include "win32ui/system_api.h"
 #include "win32ui/text/text.h"
 #include "win32ui/text/text_internal.h"
@@ -21,6 +21,7 @@
 #include "win32ui/window.h"
 
 #include <commctrl.h>
+#include <shlwapi.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -283,6 +284,33 @@ class ProcDialog final : public DialogWindow
     bool started_ = false;
 };
 
+// windows names a field only by a label or group box before it, never by an option or the own text of a list
+void NameControls(const std::vector<HWND>& controls)
+{
+    for (HWND control : controls)
+    {
+        HWND source = ClassIs(control, WC_LISTVIEWW) ? control : nullptr;
+        if (ClassIs(control, WC_EDITW) || ClassIs(control, WC_COMBOBOXW))
+        {
+            const HWND option = GetWindow(control, GW_HWNDPREV);
+            const LRESULT code = option ? SendMessageW(option, WM_GETDLGCODE, 0, 0) : 0;
+            source = (code & DLGC_BUTTON) && !(code & (DLGC_DEFPUSHBUTTON | DLGC_UNDEFPUSHBUTTON)) ? option : nullptr;
+        }
+        std::wstring name = source ? WindowText(source) : std::wstring();
+        if (!name.empty())
+        {
+            SHStripMneumonicW(name.data());
+            SetAccessibleName(control, name.c_str());
+        }
+    }
+}
+
+void ShowOpenFailure(HWND owner)
+{
+    const DWORD error = GetLastError();
+    ShowError(owner, Text(L"The dialog couldn't be opened."), error);
+}
+
 } // namespace
 
 bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool prepare, int icon)
@@ -431,22 +459,11 @@ bool TranslateModelessDialog(MSG* message)
     return dialog && dialog->modeless_ && IsWindowEnabled(root) && (PressDefaultOnReturn(root, *message) || IsDialogMessageW(root, message));
 }
 
-INT_PTR RunUnreportedDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
+INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
 {
     ProcDialog dialog(proc, param);
     dialog.layout = layout;
     return dialog.RunModal(owner, template_name);
-}
-
-INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
-{
-    const INT_PTR result = RunUnreportedDialog(owner, template_name, proc, param, layout);
-    if (result == -1)
-    {
-        const DWORD error = GetLastError();
-        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The dialog couldn't be opened."), .details = error ? FormatWin32Error(error) : std::wstring(), .icon = IDI_ERROR});
-    }
-    return result;
 }
 
 HWND OpenProcDialog(const wchar_t* template_name, DLGPROC proc, LPARAM param, HWND place_on)
@@ -600,6 +617,7 @@ void DialogWindow::InitTemplate()
         },
         reinterpret_cast<LPARAM>(&from_template)
     );
+    NameControls(from_template);
     const bool resizable = (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_THICKFRAME) != 0;
     OnCreate();
     if (done_ && result_ == -1)
@@ -699,6 +717,7 @@ bool DialogWindow::OpenModeless(HWND owner, const wchar_t* template_name)
     modeless_ = true;
     if (!CreateTemplateWindow(owner ? GetAncestor(owner, GA_ROOT) : nullptr, template_name))
     {
+        ShowOpenFailure(owner ? owner : place_on_);
         return false;
     }
     ShowWindow(hwnd_, SW_SHOW);
@@ -707,6 +726,16 @@ bool DialogWindow::OpenModeless(HWND owner, const wchar_t* template_name)
 }
 
 INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
+{
+    const INT_PTR result = RunUnreported(owner, template_name);
+    if (result == -1)
+    {
+        ShowOpenFailure(owner);
+    }
+    return result;
+}
+
+INT_PTR DialogWindow::RunUnreported(HWND owner, const wchar_t* template_name)
 {
     const ModalScope modal;
     modeless_ = false;

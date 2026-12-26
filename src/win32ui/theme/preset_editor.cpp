@@ -3,6 +3,7 @@
 
 #include "win32ui/theme/preset_editor.h"
 
+#include "win32ui/accessible_name.h"
 #include "win32ui/dialog/combo_box.h"
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_window.h"
@@ -48,11 +49,21 @@ std::wstring Trimmed(std::wstring text)
     return std::wstring(TrimView(text));
 }
 
+void ShowProblem(HWND owner, const wchar_t* message, const std::wstring& path = {}, const ThemePresetResult& result = {})
+{
+    const std::wstring problem = ThemePresetErrorText(result);
+    MessageSpec spec;
+    spec.title = Text(L"Error");
+    spec.message = message;
+    spec.details = problem + (problem.empty() || path.empty() ? L"" : L"\n\n") + path;
+    ShowMessage(owner, spec);
+}
+
 class PresetEditor final : public DialogWindow
 {
   public:
-    PresetEditor(const std::wstring& path, std::vector<ThemePreset>* saved, const std::wstring& active_name, const ApplyThemePreset& apply)
-        : path_(path), saved_(saved), presets_(*saved), active_name_(active_name), apply_(apply), templates_(BuiltInThemePresets())
+    PresetEditor(const std::wstring& path, std::vector<ThemePreset> presets, std::wstring active_name, const ApplyThemePreset& apply)
+        : path_(path), presets_(std::move(presets)), active_name_(std::move(active_name)), apply_(apply), templates_(BuiltInThemePresets())
     {
     }
 
@@ -94,6 +105,7 @@ class PresetEditor final : public DialogWindow
         color_list_ = GetDlgItem(hwnd(), kPresetColorsId);
         dark_check_ = GetDlgItem(hwnd(), kPresetDarkId);
         template_combo_ = GetDlgItem(hwnd(), kPresetTemplateId);
+        SetAccessibleName(template_combo_, Text(L"Templates"));
         static const ListViewHooks list_hooks{.row_menu = [](void*, HWND list, int, POINT screen) {
             auto* editor = static_cast<PresetEditor*>(DialogWindow::FromWindow(GetParent(list)));
             return editor && editor->ShowMenu(list, screen);
@@ -257,14 +269,14 @@ class PresetEditor final : public DialogWindow
     bool Prompt(const wchar_t* title, const std::wstring& initial, std::wstring* name)
     {
         std::wstring answer = initial;
-        if (PromptText(hwnd(), {.title = title, .label = Text(L"Preset name:")}, &answer) != ERROR_SUCCESS)
+        if (!PromptText(hwnd(), {.title = title, .label = Text(L"Preset name:")}, &answer))
         {
             return false;
         }
         *name = Trimmed(std::move(answer));
         if (name->empty())
         {
-            ShowProblem(Text(L"Preset name can't be empty."));
+            ShowProblem(hwnd(), Text(L"Preset name can't be empty."));
             return false;
         }
         return true;
@@ -339,28 +351,17 @@ class PresetEditor final : public DialogWindow
         RefreshPresets();
     }
 
-    void ShowProblem(const wchar_t* message, const std::wstring& path = {}, const ThemePresetResult& result = {})
-    {
-        const std::wstring problem = ThemePresetErrorText(result);
-        MessageSpec spec;
-        spec.title = Text(L"Error");
-        spec.message = message;
-        spec.details = problem + (problem.empty() || path.empty() ? L"" : L"\n\n") + path;
-        spec.icon = IDI_ERROR;
-        ShowMessage(hwnd(), spec);
-    }
-
     bool Write(const std::wstring& path)
     {
         if (path.empty())
         {
-            ShowProblem(Text(L"No save location is available for theme presets."));
+            ShowProblem(hwnd(), Text(L"No save location is available for theme presets."));
             return false;
         }
         const ThemePresetResult result = WriteThemePresets(path, presets_);
         if (result.error != ThemePresetError::kNone)
         {
-            ShowProblem(Text(L"Failed to write the theme preset file."), path, result);
+            ShowProblem(hwnd(), Text(L"Failed to write the theme preset file."), path, result);
         }
         return result.error == ThemePresetError::kNone;
     }
@@ -368,12 +369,7 @@ class PresetEditor final : public DialogWindow
     bool ChooseFile(bool save, std::wstring* path)
     {
         const COMDLG_FILTERSPEC filters[] = {{Text(L"Theme Presets"), L"*.rktheme"}, {Text(L"All Files (*.*)"), L"*.*"}};
-        const DWORD error = (save ? ChooseFileToSave : ChooseFileToOpen)(hwnd(), {.filters = filters, .initial_name = save ? L"theme_presets.rktheme" : L""}, path);
-        if (error != ERROR_SUCCESS && error != ERROR_CANCELLED)
-        {
-            ShowProblem(Text(L"The file dialog could not be shown."), {}, {.error = ThemePresetError::kReadFailed, .code = error});
-        }
-        return error == ERROR_SUCCESS;
+        return (save ? ChooseFileToSave : ChooseFileToOpen)(hwnd(), {.filters = filters, .initial_name = save ? L"theme_presets.rktheme" : L""}, path);
     }
 
     void Export()
@@ -396,7 +392,7 @@ class PresetEditor final : public DialogWindow
         const ThemePresetResult result = ReadThemePresets(path, &imported);
         if (result.error != ThemePresetError::kNone || imported.empty())
         {
-            ShowProblem(result.error == ThemePresetError::kNone ? Text(L"No theme presets were found in the file.") : Text(L"Failed to open the theme preset file."), path, result);
+            ShowProblem(hwnd(), result.error == ThemePresetError::kNone ? Text(L"No theme presets were found in the file.") : Text(L"Failed to open the theme preset file."), path, result);
             return;
         }
         const auto less = [](const std::wstring& left, const std::wstring& right) { return CompareInsensitive(left, right) < 0; };
@@ -446,7 +442,6 @@ class PresetEditor final : public DialogWindow
         {
             return false;
         }
-        *saved_ = presets_;
         apply_(active_name_);
         InvalidateRect(hwnd(), nullptr, TRUE);
         return true;
@@ -563,7 +558,6 @@ class PresetEditor final : public DialogWindow
     }
 
     const std::wstring& path_;
-    std::vector<ThemePreset>* saved_;
     std::vector<ThemePreset> presets_;
     std::wstring active_name_;
     const ApplyThemePreset& apply_;
@@ -578,11 +572,23 @@ class PresetEditor final : public DialogWindow
 
 } // namespace
 
-DWORD ShowThemePresetEditor(HWND owner, const std::wstring& path, std::vector<ThemePreset>* presets, const std::wstring& active_name, const ApplyThemePreset& apply)
+void ShowThemePresetEditor(HWND owner, const std::wstring& path, std::wstring active_name, const ApplyThemePreset& apply)
 {
-    PresetEditor editor(path, presets, active_name, apply);
-    const INT_PTR result = editor.RunModal(owner, L"WIN32UI_THEME_PRESETS");
-    return result == -1 && GetLastError() ? GetLastError() : 0;
+    std::vector<ThemePreset> presets;
+    if (const ThemePresetResult result = LoadThemePresetFile(path, &presets, &active_name, true); presets.empty())
+    {
+        ShowThemePresetProblem(owner, path, result);
+        return;
+    }
+    PresetEditor(path, std::move(presets), std::move(active_name), apply).RunModal(owner, L"WIN32UI_THEME_PRESETS");
+}
+
+void ShowThemePresetProblem(HWND owner, const std::wstring& path, const ThemePresetResult& result)
+{
+    if (result.error != ThemePresetError::kNone)
+    {
+        ShowProblem(owner, result.error == ThemePresetError::kWriteFailed ? Text(L"Failed to write the theme preset file.") : Text(L"Failed to open the theme preset file."), path, result);
+    }
 }
 
 } // namespace win32ui

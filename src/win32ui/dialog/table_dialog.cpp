@@ -400,12 +400,11 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
 
 } // namespace
 
-DWORD ShowTables(HWND owner, const TablesSpec& spec)
+void ShowTables(HWND owner, const TablesSpec& spec)
 {
     State state;
     state.spec = &spec;
-    const INT_PTR result = RunUnreportedDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state), Layout);
-    return result == -1 && GetLastError() ? GetLastError() : 0;
+    RunProcDialog(owner, L"WIN32UI_TABLES", DialogProc, reinterpret_cast<LPARAM>(&state), Layout);
 }
 
 } // namespace win32ui

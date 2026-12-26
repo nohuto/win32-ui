@@ -7,17 +7,18 @@
 
 #include <functional>
 #include <string>
-#include <vector>
 
 namespace win32ui
 {
 
-struct ThemePreset;
+struct ThemePresetResult;
 
 // activates the named preset
 using ApplyThemePreset = std::function<void(const std::wstring& active_name)>;
 
-// Apply and OK write path and presets first, the editor stays open when that fails
-DWORD ShowThemePresetEditor(HWND owner, const std::wstring& path, std::vector<ThemePreset>* presets, const std::wstring& active_name, const ApplyThemePreset& apply);
+// reads path when it opens, Apply and OK write it first, the editor stays open when that fails
+void ShowThemePresetEditor(HWND owner, const std::wstring& path, std::wstring active_name, const ApplyThemePreset& apply);
+// result of SetThemeMode, shows nothing without an error
+void ShowThemePresetProblem(HWND owner, const std::wstring& path, const ThemePresetResult& result);
 
 } // namespace win32ui

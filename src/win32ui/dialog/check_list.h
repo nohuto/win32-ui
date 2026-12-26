@@ -20,6 +20,6 @@ struct CheckListSpec
     bool (*accept)(HWND dialog, const std::vector<size_t>& checked) = nullptr;
 };
 
-DWORD PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* checked);
+bool PickChecks(HWND owner, const CheckListSpec& spec, std::vector<size_t>* checked);
 
 } // namespace win32ui

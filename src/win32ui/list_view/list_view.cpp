@@ -54,6 +54,10 @@ constexpr UINT kMenuCopy = 0x7F00;
 constexpr UINT kMenuSelectAll = 0x7F01;
 constexpr size_t kMaxCellText = size_t{1} << 20;
 constexpr size_t kDrawnTextLimit = 512;
+constexpr size_t kCopiedTextLimit = 259;
+// the control draws text this far into a cell, in pixels at every scaling
+constexpr int kCellTextInset = 6;
+constexpr int kLabelTextInset = 2;
 constexpr int kGridButtonWidth = 22;
 constexpr int kGridGlyphSize = 16;
 constexpr int kGridCommand = 1;
@@ -109,7 +113,12 @@ struct ListState
     std::wstring tip_text;
     int tip_row = -1;
     int tip_column = -1;
+    // match left out of the cell the control draws next
+    std::wstring match_text;
+    RECT match_cell = {};
+    RECT match = {};
     bool resize_posted = false;
+    bool selection_posted = false;
     int paint_batches = 0;
     bool paint_skipped = false;
     LONG paint_left = 0;
@@ -1007,6 +1016,88 @@ LRESULT ScrollKeepingGrid(HWND list, UINT message, WPARAM wparam, LPARAM lparam)
 }
 
 // adds to what the parent draws, result is its answer
+bool LeaveOutMatch(HWND list, ListState* state, HDC dc, int row, int subitem, int start, int length)
+{
+    std::wstring& text = state->match_text;
+    text = ListCellText(list, row, subitem);
+    text.resize(text.size() > kDrawnTextLimit ? kCopiedTextLimit : text.size());
+    const int size = static_cast<int>(text.size());
+    RECT label = {};
+    RECT& cell = state->match_cell;
+    if (start < 0 || start >= size || length <= 0 || !ListView_GetItemRect(list, row, &label, LVIR_LABEL) || !ListColumnRect(list, subitem, &cell))
+    {
+        return false;
+    }
+    cell = {subitem == 0 ? label.left + kLabelTextInset : cell.left + kCellTextInset, label.top, cell.right - kCellTextInset, label.bottom};
+    const int available = cell.right - cell.left;
+    const HGDIOBJ old_font = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0)));
+    SIZE extent = {};
+    int visible = GetTextExtentPoint32W(dc, text.c_str(), size, &extent) ? size : 0;
+    // the match stays in the space before the ellipsis of a cut text
+    if (extent.cx > available && (!GetTextExtentPoint32W(dc, L"...", 3, &extent) || extent.cx >= available || !GetTextExtentExPointW(dc, text.c_str(), size, available - extent.cx, &visible, nullptr, &extent)))
+    {
+        visible = 0;
+    }
+    SIZE before = {};
+    SIZE through = {};
+    const bool found = start < visible && GetTextExtentPoint32W(dc, text.c_str(), start, &before) && GetTextExtentPoint32W(dc, text.c_str(), start + std::min(length, visible - start), &through);
+    SelectObject(dc, old_font);
+    if (found)
+    {
+        state->match = {cell.left + before.cx, cell.top, cell.left + through.cx, cell.bottom};
+        ExcludeClipRect(dc, state->match.left, state->match.top, state->match.right, state->match.bottom);
+    }
+    return found;
+}
+
+// text drawn over the text of the control would keep its edges, so the control leaves the match out
+LRESULT DrawMatch(HWND list, ListState* state, const NMLVCUSTOMDRAW* draw, LRESULT result)
+{
+    const ListViewHooks* hooks = state->hooks;
+    const HDC dc = draw->nmcd.hdc;
+    const int row = static_cast<int>(draw->nmcd.dwItemSpec);
+    int start = 0;
+    int length = 0;
+    switch (draw->nmcd.dwDrawStage)
+    {
+    case CDDS_PREPAINT:
+        return result | CDRF_NOTIFYITEMDRAW;
+    case CDDS_ITEMPREPAINT:
+        {
+            const ThemeColors& colors = CurrentThemeColors();
+            const bool readable = colors.focus != colors.selection || !ListView_GetItemState(list, row, LVIS_SELECTED);
+            return draw->dwItemType == LVCDI_ITEM && readable && hooks->row_match(hooks->context, list, row, &start, &length) >= 0 ? result | CDRF_NOTIFYSUBITEMDRAW : result;
+        }
+    case CDDS_ITEMPREPAINT | CDDS_SUBITEM:
+        {
+            const int subitem = hooks->row_match(hooks->context, list, row, &start, &length);
+            return subitem == state->model.Subitem(draw->iSubItem) && LeaveOutMatch(list, state, dc, row, subitem, start, length) ? result | CDRF_NOTIFYPOSTPAINT : result;
+        }
+    case CDDS_ITEMPOSTPAINT | CDDS_SUBITEM:
+        if (!IsRectEmpty(&state->match))
+        {
+            const RECT& match = state->match;
+            // regions take device coordinates, the control paints into a buffer with a moved origin
+            RECT device = match;
+            LPtoDP(dc, reinterpret_cast<POINT*>(&device), 2);
+            HRGN region = CreateRectRgnIndirect(&device);
+            ExtSelectClipRgn(dc, region, RGN_OR);
+            DeleteObject(region);
+            const int saved = SaveDC(dc);
+            IntersectClipRect(dc, match.left, match.top, match.right, match.bottom);
+            SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0)));
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, CurrentThemeColors().focus);
+            DrawTextW(dc, state->match_text.c_str(), static_cast<int>(state->match_text.size()), &state->match_cell, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            RestoreDC(dc, saved);
+            state->match = {};
+        }
+        return result;
+    default:
+        return result;
+    }
+}
+
 LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
 {
     ListState* state = StateOf(list);
@@ -1029,11 +1120,15 @@ LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
             }
         }
     }
+    const StatePin pin(state);
+    if (state->hooks && state->hooks->row_match && !(result & CDRF_SKIPDEFAULT))
+    {
+        result = DrawMatch(list, state, draw, result);
+    }
     if (!g_grid_lines)
     {
         return result;
     }
-    const StatePin pin(state);
     // group view sends each group header through the list stages too, the grid follows the rows
     if (state->grid_rows && draw->dwItemType == LVCDI_GROUP)
     {
@@ -1071,6 +1166,22 @@ LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
     }
 }
 
+UINT SelectionChangedMessage()
+{
+    static const UINT message = RegisterWindowMessageW(L"win32ui.list_view.selection_changed");
+    return message;
+}
+
+void PostSelectionChange(ListState* state, const NMHDR* header)
+{
+    const auto changed = [](const auto* change) { return ((change->uOldState ^ change->uNewState) & (LVIS_SELECTED | LVIS_FOCUSED)) != 0; };
+    if (state->hooks && state->hooks->selection_changed && !state->selection_posted &&
+        ((header->code == LVN_ITEMCHANGED && changed(reinterpret_cast<const NMLISTVIEW*>(header))) || (header->code == LVN_ODSTATECHANGED && changed(reinterpret_cast<const NMLVODSTATECHANGE*>(header)))))
+    {
+        state->selection_posted = PostMessageW(header->hwndFrom, SelectionChangedMessage(), 0, 0) != FALSE;
+    }
+}
+
 LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_NOTIFY && lparam)
@@ -1086,6 +1197,10 @@ LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM wparam, LPARAM lpa
         if (state && header->code == LVN_GETDISPINFOW)
         {
             AnswerText(header->hwndFrom, state, &reinterpret_cast<NMLVDISPINFOW*>(header)->item);
+        }
+        else if (state)
+        {
+            PostSelectionChange(state, header);
         }
         const LRESULT result = DefSubclassProc(parent, message, wparam, lparam);
         if (field)
@@ -1143,6 +1258,15 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         --state->model_busy;
         RememberWidths(list, state);
         ColumnsChanged(list, state);
+        return 0;
+    }
+    if (state->selection_posted && message == SelectionChangedMessage())
+    {
+        state->selection_posted = false;
+        if (state->hooks && state->hooks->selection_changed)
+        {
+            state->hooks->selection_changed(state->hooks->context, list);
+        }
         return 0;
     }
     if (message == WM_PAINT)
@@ -1667,7 +1791,7 @@ bool ListTypeSearchActive(HWND list)
     return state && state->typed.Alive();
 }
 
-bool SetListColumns(HWND list, std::vector<ListColumn> columns, std::span<const int> widths_px)
+bool SetListColumns(HWND list, std::vector<ListColumn> columns)
 {
     if (!list)
     {
@@ -1701,8 +1825,7 @@ bool SetListColumns(HWND list, std::vector<ListColumn> columns, std::span<const 
         const bool shown = index == 0 || (column.visible && column.available);
         if (shown)
         {
-            const int dip = column.width_dip > 0 || index != 0 ? column.width_dip : column.default_width_dip;
-            item.cx = index < widths_px.size() && widths_px[index] > 0 ? widths_px[index] : Scale(dip, dpi);
+            item.cx = Scale(column.width_dip > 0 || index != 0 ? column.width_dip : column.default_width_dip, dpi);
         }
         item.iSubItem = static_cast<int>(index);
         if (static_cast<int>(index) < existing)
@@ -1933,51 +2056,6 @@ void SetListRows(HWND list, const TextRows& rows)
             ListView_SetItemText(list, index, static_cast<int>(column), const_cast<wchar_t*>(rows[row][column].c_str()));
         }
     }
-}
-
-void DrawCellTextMatch(HDC dc, const RECT& rect, std::wstring_view text, int start, int length, COLORREF color)
-{
-    constexpr int kMaxChars = 512;
-    const int total = static_cast<int>(std::min<size_t>(text.size(), kMaxChars));
-    if (start < 0 || length <= 0 || start >= total)
-    {
-        return;
-    }
-    length = std::min(length, total - start);
-    const int available = rect.right - rect.left;
-    SIZE full = {};
-    if (available <= 0 || !GetTextExtentPoint32W(dc, text.data(), total, &full))
-    {
-        return;
-    }
-    // the list draws a cut cell with an ellipsis, the match stays in the space before it
-    int visible = total;
-    if (full.cx > available)
-    {
-        SIZE ellipsis = {};
-        SIZE fitted = {};
-        if (!GetTextExtentPoint32W(dc, L"...", 3, &ellipsis) || ellipsis.cx >= available || !GetTextExtentExPointW(dc, text.data(), total, available - ellipsis.cx, &visible, nullptr, &fitted))
-        {
-            return;
-        }
-    }
-    if (start >= visible)
-    {
-        return;
-    }
-    length = std::min(length, visible - start);
-    SIZE prefix = {};
-    TEXTMETRICW metrics = {};
-    if (!GetTextExtentPoint32W(dc, text.data(), start, &prefix) || !GetTextMetricsW(dc, &metrics))
-    {
-        return;
-    }
-    const int y = rect.top + (rect.bottom - rect.top - metrics.tmHeight) / 2;
-    const int old_mode = SetBkMode(dc, TRANSPARENT);
-    const COLORREF old_color = SetTextColor(dc, color);
-    ExtTextOutW(dc, rect.left + prefix.cx, y, ETO_CLIPPED, &rect, text.data() + start, static_cast<UINT>(length), nullptr);
-    SetTextColor(dc, old_color);
-    SetBkMode(dc, old_mode);
 }
 
 ListSelection CaptureListSelection(HWND list)

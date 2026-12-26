@@ -29,7 +29,7 @@ struct PaletteState
     ThemeColors custom = kDark;
     ThemeColors colors = kDark;
     bool contrast = false;
-    bool bar_custom = false;
+    bool own_colors = false;
     bool initialized = false;
     std::array<UniqueBrush, 5> brushes;
     std::array<UniqueBrush, 5> retired;
@@ -98,12 +98,12 @@ bool Refresh(PaletteState& state)
                                : state.mode == ThemeMode::kCustom ? state.custom
                                : state.mode == ThemeMode::kSystem ? BuiltInThemeColors(SystemPrefersDark())
                                                                   : BuiltInThemeColors(state.mode == ThemeMode::kDark);
-    const bool bar_custom = !contrast && (colors.dark || state.mode == ThemeMode::kCustom);
+    const bool own_colors = !contrast && (colors.dark || state.mode == ThemeMode::kCustom);
     const bool policy_changed = !state.initialized || contrast != state.contrast || colors.dark != state.colors.dark;
-    const bool changed = policy_changed || colors != state.colors || bar_custom != state.bar_custom;
+    const bool changed = policy_changed || colors != state.colors || own_colors != state.own_colors;
     state.initialized = true;
     state.contrast = contrast;
-    state.bar_custom = bar_custom;
+    state.own_colors = own_colors;
     state.colors = colors;
     if (changed)
     {
@@ -143,9 +143,9 @@ bool ThemeHighContrast()
     return Ready().contrast;
 }
 
-bool ThemeStatusBarCustom()
+bool ThemeOwnColors()
 {
-    return Ready().bar_custom;
+    return Ready().own_colors;
 }
 
 const ThemeColors& BuiltInThemeColors(bool dark)

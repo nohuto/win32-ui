@@ -6,17 +6,9 @@
 #include "win32ui/theme/palette.h"
 
 #include <string>
-#include <string_view>
-#include <vector>
 
 namespace win32ui
 {
-
-struct ThemePreset
-{
-    std::wstring name;
-    ThemeColors colors;
-};
 
 enum class ThemePresetError
 {
@@ -40,15 +32,9 @@ struct ThemePresetResult
 
 std::wstring ThemePresetErrorText(const ThemePresetResult& result);
 
-// a missing or empty file is written with the built in presets, they can be used even when that fails
-// a file that cant be read or has a bad line leaves presets empty and active_name unchanged
-ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name);
-
-const std::vector<ThemePreset>& BuiltInThemePresets();
-
-ThemePresetResult ReadThemePresets(const std::wstring& path, std::vector<ThemePreset>* presets);
-ThemePresetResult WriteThemePresets(const std::wstring& path, const std::vector<ThemePreset>& presets);
-
-const ThemePreset* FindThemePreset(const std::vector<ThemePreset>& presets, std::wstring_view name);
+// kCustom takes the colors of a preset in the file, a missing or empty file is written with the built in presets
+// the built in presets stand in for a file with an error and for an empty path
+// preset_name gets the name of the preset found, a file with an error keeps it
+ThemePresetResult SetThemeMode(ThemeMode mode, const std::wstring& preset_path, std::wstring* preset_name, bool write_missing = true);
 
 } // namespace win32ui

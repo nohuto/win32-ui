@@ -66,6 +66,8 @@ class MessageDialog final : public DialogWindow
         }
     }
 
+    using DialogWindow::RunUnreported;
+
   protected:
     void OnCreate() override
     {
@@ -287,10 +289,7 @@ class AboutDialog final : public DialogWindow
         const auto* link = reinterpret_cast<const NMLINK*>(header);
         if (link->item.szUrl[0] != L'\0')
         {
-            if (const DWORD error = ShellOpen(hwnd(), link->item.szUrl); error != ERROR_SUCCESS && error != ERROR_CANCELLED)
-            {
-                ShowMessage(hwnd(), {.title = Text(L"Error"), .message = FormatWin32Error(error), .icon = IDI_ERROR});
-            }
+            ShellOpen(hwnd(), link->item.szUrl);
             *handled = true;
         }
         return 0;
@@ -339,7 +338,7 @@ BOOL CALLBACK CancelMessageBox(HWND window, LPARAM)
 INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
 {
     MessageDialog dialog(spec);
-    const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_MESSAGE");
+    const INT_PTR result = dialog.RunUnreported(owner, L"WIN32UI_MESSAGE");
     // a notice falls back to the native box, custom button labels have no native match
     if (result == -1 && spec.buttons.size() <= 1)
     {
@@ -369,11 +368,23 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
     return result == -1 ? IDCANCEL : result;
 }
 
-DWORD ShowAbout(HWND owner, const AboutSpec& spec)
+void ShowError(HWND owner, const std::wstring& message, DWORD error)
 {
-    AboutDialog dialog(spec);
-    const INT_PTR result = dialog.RunModal(owner, L"WIN32UI_ABOUT");
-    return result == -1 && GetLastError() ? GetLastError() : 0;
+    std::wstring details = FormatWin32Error(error);
+    if (error & 0x80000000u)
+    {
+        if (const std::wstring code = FormatHex(error, 8); !details.ends_with(code))
+        {
+            details += L" (" + code + L")";
+        }
+    }
+    ShowMessage(owner, {.title = Text(L"Error"), .message = message, .details = details});
+    SetLastError(error);
+}
+
+void ShowAbout(HWND owner, const AboutSpec& spec)
+{
+    AboutDialog(spec).RunModal(owner, L"WIN32UI_ABOUT");
 }
 
 void SplitMessageText(std::wstring_view text, std::wstring* message, std::wstring* details)
@@ -427,7 +438,7 @@ void CopyTextOrShowError(HWND owner, std::wstring_view text)
     if (!CopyTextToClipboard(owner, text))
     {
         const DWORD error = GetLastError();
-        ShowMessage(owner, {.title = Text(L"Error"), .message = Text(L"The text couldn't be copied to the clipboard."), .details = FormatWin32Error(error), .icon = IDI_ERROR});
+        ShowError(owner, Text(L"The text couldn't be copied to the clipboard."), error);
     }
 }
 

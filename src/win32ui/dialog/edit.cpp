@@ -7,6 +7,7 @@
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/menu/popup_menu.h"
 #include "win32ui/text/text.h"
+#include "win32ui/theme/theme_internal.h"
 #include "win32ui/window.h"
 #include "win32ui/window_metrics.h"
 
@@ -41,6 +42,13 @@ LRESULT CALLBACK SelectAllProc(HWND edit, UINT message, WPARAM wparam, LPARAM lp
     {
         return 0;
     }
+    // the balloon of a number field is a light tooltip
+    if (message == EM_SHOWBALLOONTIP)
+    {
+        const LRESULT result = DefSubclassProc(edit, message, wparam, lparam);
+        ThemeTooltips();
+        return result;
+    }
     if (message == WM_NCDESTROY)
     {
         RemoveWindowSubclass(edit, SelectAllProc, kSelectAllSubclassId);
@@ -65,7 +73,8 @@ void AddSelectAll(HWND edit)
 
 LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
-    if (message == WM_CHAR && (wparam == L'\r' || wparam == L'\n'))
+    // a multiline edit types the tab of ctrl+tab at key down
+    if ((message == WM_CHAR && (wparam == L'\r' || wparam == L'\n' || wparam == L'\t')) || (message == WM_KEYDOWN && wparam == VK_TAB))
     {
         return 0;
     }

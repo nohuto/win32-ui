@@ -552,13 +552,13 @@ LRESULT CALLBACK DateFrameProc(HWND window, UINT message, WPARAM wparam, LPARAM 
         RemoveWindowSubclass(window, DateFrameProc, kDateSubclassId);
     }
     const bool paint = message == WM_ERASEBKGND || message == WM_PAINT || message == WM_PRINTCLIENT;
-    return paint && ThemeDark() && !ThemeHighContrast() ? HandleFillPaint(window, message, wparam, ThemeBrush(ThemeFill::kField)) : DefSubclassProc(window, message, wparam, lparam);
+    return paint && ThemeOwnColors() ? HandleFillPaint(window, message, wparam, ThemeBrush(ThemeFill::kField)) : DefSubclassProc(window, message, wparam, lparam);
 }
 
-// date fields and calendars have no dark visual style
+// date fields and calendars have no dark visual style and take no colors
 LRESULT CALLBACK DateProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
-    const bool paint = ThemeDark() && !ThemeHighContrast();
+    const bool paint = ThemeOwnColors();
     switch (message)
     {
     case WM_NCDESTROY:
@@ -610,7 +610,8 @@ void ApplyControl(HWND window)
     {
         SetThemeClass(window, L"DarkMode_ItemsView", L"ItemsView");
     }
-    else
+    // the class of the other controls takes the visual style from a progress bar
+    else if (!ClassIs(name, PROGRESS_CLASSW))
     {
         SetThemeClass(window);
     }
@@ -635,6 +636,8 @@ void ApplyControl(HWND window)
         ListView_SetTextBkColor(window, background);
         SetThemeClass(ListView_GetToolTips(window));
         EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
+        // a disabled list with rows keeps its old background without the first one
+        SendMessageW(window, WM_ENABLE, TRUE, 0);
         SendMessageW(window, WM_ENABLE, IsWindowEnabled(window), 0);
         PaintCheckImages(window);
     }
@@ -748,13 +751,14 @@ void PaintTurned(HDC hdc, const RECT& rect, const std::function<void(HDC)>& pain
     PatBlt(dc.get(), rect.left, rect.top, width, height, WHITENESS);
     paint(dc.get());
     GdiFlush();
-    const COLORREF field = CurrentThemeColors().field;
-    const COLORREF text = CurrentThemeColors().text;
+    const bool dark = ThemeDark();
+    const COLORREF low = dark ? CurrentThemeColors().field : CurrentThemeColors().text;
+    const COLORREF high = dark ? CurrentThemeColors().text : CurrentThemeColors().field;
     for (RGBQUAD& pixel : std::span(static_cast<RGBQUAD*>(bits), static_cast<size_t>(width) * height))
     {
-        const int turn = 255 - std::max({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue}) - std::min({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue});
-        const auto mix = [turn](BYTE value, int dark, int light) { return static_cast<BYTE>(dark + (light - dark) * (value + turn) / 255); };
-        pixel = {mix(pixel.rgbBlue, GetBValue(field), GetBValue(text)), mix(pixel.rgbGreen, GetGValue(field), GetGValue(text)), mix(pixel.rgbRed, GetRValue(field), GetRValue(text)), 0};
+        const int turn = dark ? 255 - std::max({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue}) - std::min({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue}) : 0;
+        const auto mix = [turn](BYTE value, int from, int to) { return static_cast<BYTE>(from + (to - from) * (value + turn) / 255); };
+        pixel = {mix(pixel.rgbBlue, GetBValue(low), GetBValue(high)), mix(pixel.rgbGreen, GetGValue(low), GetGValue(high)), mix(pixel.rgbRed, GetRValue(low), GetRValue(high)), 0};
     }
     BitBlt(hdc, rect.left, rect.top, width, height, dc.get(), rect.left, rect.top, SRCCOPY);
     SelectObject(dc.get(), old);
@@ -773,6 +777,21 @@ void SetThemeClass(HWND window, const wchar_t* dark_class, const wchar_t* light_
     SetWindowTheme(window, contrast ? nullptr : name, nullptr);
 }
 
+void ThemeTooltips()
+{
+    EnumThreadWindows(
+        GetCurrentThreadId(),
+        [](HWND window, LPARAM) -> BOOL {
+            if (ClassIs(window, TOOLTIPS_CLASSW))
+            {
+                SetThemeClass(window);
+            }
+            return TRUE;
+        },
+        0
+    );
+}
+
 void ReapplyTheme(HWND top_level)
 {
     // setting a theme sends a synchronous theme change notification
@@ -785,17 +804,7 @@ void ReapplyTheme(HWND top_level)
     ApplyThemeToWindow(top_level);
     EnumChildWindows(top_level, RefreshLibraryControl, 0);
 
-    EnumThreadWindows(
-        GetCurrentThreadId(),
-        [](HWND window, LPARAM parameter) -> BOOL {
-            if (GetAncestor(window, GA_ROOTOWNER) == reinterpret_cast<HWND>(parameter) && ClassIs(window, TOOLTIPS_CLASSW))
-            {
-                SetThemeClass(window);
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(top_level)
-    );
+    ThemeTooltips();
     ReapplyThemeToDialogs();
     ApplyAutoCompleteTheme();
     RedrawWindow(top_level, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
