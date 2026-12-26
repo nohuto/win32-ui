@@ -9,6 +9,10 @@ namespace win32ui
 {
 
 void ReapplyThemeToDialogs();
+// a new font can keep the size, then no WM_SIZE comes
+void LayOutAgain(HWND window);
+bool TranslateModelessDialog(MSG* message);
+void ReapplyFontsToDialogs();
 // the monitor under the center of the owner, else of the window the dialog opens over, else of the primary work area
 HMONITOR OpeningMonitor(HWND dialog, RECT* target = nullptr);
 // a disabled owner hands over to the innermost modal dialog it owns

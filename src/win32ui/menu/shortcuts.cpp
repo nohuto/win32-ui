@@ -3,6 +3,8 @@
 
 #include "win32ui/menu/shortcuts.h"
 
+#include "win32ui/dialog/dialog_window_internal.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -47,6 +49,10 @@ DWORD ShortcutTable::Create(std::span<const Shortcut> shortcuts)
 
 bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message))
 {
+    if (TranslateModelessDialog(message))
+    {
+        return true;
+    }
     if (!table.accelerators_ || GetAncestor(message->hwnd, GA_ROOT) != main || (keep && keep(*message)))
     {
         return false;

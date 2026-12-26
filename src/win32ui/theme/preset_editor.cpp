@@ -6,6 +6,10 @@
 #include "win32ui/dialog/combo_box.h"
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_window.h"
+#include "win32ui/dialog/file_dialog.h"
+#include "win32ui/dialog/font_picker.h"
+#include "win32ui/dialog/message_dialog.h"
+#include "win32ui/dialog/text_prompt.h"
 #include "win32ui/list_view/list_view.h"
 #include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/list_view/sort.h"
@@ -20,7 +24,7 @@
 #include "win32ui/window.h"
 
 #include <commctrl.h>
-#include <commdlg.h>
+#include <shobjidl.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -47,8 +51,8 @@ std::wstring Trimmed(std::wstring text)
 class PresetEditor final : public DialogWindow
 {
   public:
-    PresetEditor(const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks)
-        : presets_(presets), active_name_(active_name), hooks_(hooks), templates_(BuiltInThemePresets())
+    PresetEditor(const std::vector<ThemePreset>& presets, const std::wstring& active_name, const ApplyThemePresets& apply)
+        : presets_(presets), active_name_(active_name), apply_(apply), templates_(BuiltInThemePresets())
     {
     }
 
@@ -98,6 +102,7 @@ class PresetEditor final : public DialogWindow
             End(-1);
             return;
         }
+        SetListSort(color_list_, CompareColors, this);
         std::vector<std::wstring> names;
         names.reserve(templates_.size());
         for (const ThemePreset& preset : templates_)
@@ -141,10 +146,7 @@ class PresetEditor final : public DialogWindow
             Import();
             return true;
         case kPresetExportId:
-            if (hooks_->export_presets)
-            {
-                hooks_->export_presets(hwnd(), presets_);
-            }
+            Export();
             return true;
         case kPresetEditColorId:
             EditColor();
@@ -208,10 +210,6 @@ class PresetEditor final : public DialogWindow
         {
             EditColor();
         }
-        else if (header->hwndFrom == color_list_ && header->code == LVN_COLUMNCLICK)
-        {
-            SortListViewItems(color_list_, reinterpret_cast<NMLISTVIEW*>(header)->iSubItem, true, &sort_column_, &sort_ascending_, &sort_earlier_, CompareColors, this);
-        }
         return 0;
     }
 
@@ -256,13 +254,18 @@ class PresetEditor final : public DialogWindow
 
     bool Prompt(const wchar_t* title, const std::wstring& initial, std::wstring* name)
     {
-        std::wstring answer;
-        if (!hooks_->prompt_name || !hooks_->prompt_name(hwnd(), title, initial, &answer))
+        std::wstring answer = initial;
+        if (PromptText(hwnd(), {.title = title, .label = Text(L"Preset name:")}, &answer) != ERROR_SUCCESS)
         {
             return false;
         }
         *name = Trimmed(std::move(answer));
-        return !name->empty();
+        if (name->empty())
+        {
+            ShowProblem(Text(L"Preset name can't be empty."));
+            return false;
+        }
+        return true;
     }
 
     void Add(ThemePreset preset)
@@ -315,7 +318,18 @@ class PresetEditor final : public DialogWindow
     void Delete()
     {
         const ThemePreset* preset = Selected();
-        if (!CanDelete() || (hooks_->confirm_delete && !hooks_->confirm_delete(hwnd(), preset->name)))
+        if (!CanDelete())
+        {
+            return;
+        }
+        MessageSpec spec;
+        spec.title = Text(L"Delete Preset");
+        spec.message = Text(L"Delete this item?");
+        spec.details = preset->name;
+        spec.copy_text = Text(L"Copy");
+        spec.buttons = {{IDYES, Text(L"Delete")}, {IDCANCEL, Text(L"Cancel")}};
+        spec.default_id = IDYES;
+        if (ShowMessage(hwnd(), spec) != IDYES)
         {
             return;
         }
@@ -324,11 +338,56 @@ class PresetEditor final : public DialogWindow
         RefreshPresets();
     }
 
+    void ShowProblem(const wchar_t* message, const std::wstring& path = {}, const ThemePresetResult& result = {})
+    {
+        const std::wstring problem = ThemePresetErrorText(result);
+        MessageSpec spec;
+        spec.title = Text(L"Error");
+        spec.message = message;
+        spec.details = problem + (problem.empty() || path.empty() ? L"" : L"\n\n") + path;
+        spec.copy_text = Text(L"Copy");
+        spec.buttons = {{IDOK, Text(L"OK")}};
+        spec.cancel_id = IDOK;
+        spec.icon = IDI_ERROR;
+        ShowMessage(hwnd(), spec);
+    }
+
+    bool ChooseFile(bool save, std::wstring* path)
+    {
+        const COMDLG_FILTERSPEC filters[] = {{Text(L"Theme Presets"), L"*.rktheme"}, {Text(L"All Files (*.*)"), L"*.*"}};
+        const DWORD error = (save ? ChooseFileToSave : ChooseFileToOpen)(hwnd(), {.filters = filters, .initial_name = save ? L"theme_presets.rktheme" : L""}, path);
+        if (error != ERROR_SUCCESS && error != ERROR_CANCELLED)
+        {
+            ShowProblem(Text(L"The file dialog could not be shown."), {}, {.error = ThemePresetError::kReadFailed, .code = error});
+        }
+        return error == ERROR_SUCCESS;
+    }
+
+    void Export()
+    {
+        std::wstring path;
+        if (!ChooseFile(true, &path))
+        {
+            return;
+        }
+        if (const ThemePresetResult result = WriteThemePresets(path, presets_); result.error != ThemePresetError::kNone)
+        {
+            ShowProblem(Text(L"Failed to write the theme preset file."), path, result);
+        }
+    }
+
     void Import()
     {
         std::vector<ThemePreset> imported;
-        if (!hooks_->import_presets || !hooks_->import_presets(hwnd(), &imported) || imported.empty())
+        std::wstring path;
+        if (!ChooseFile(false, &path))
         {
+            return;
+        }
+        const ThemePresetResult result = ReadThemePresets(path, &imported);
+        if (result.error != ThemePresetError::kNone || imported.empty())
+        {
+            ShowProblem(result.error == ThemePresetError::kNone ? Text(L"No theme presets were found in the file.") : Text(L"Failed to open the theme preset file."), path, result);
             return;
         }
         const auto less = [](const std::wstring& left, const std::wstring& right) { return CompareInsensitive(left, right) < 0; };
@@ -360,15 +419,9 @@ class PresetEditor final : public DialogWindow
             return;
         }
         const auto member = kColorFields[static_cast<size_t>(field)].member;
-        CHOOSECOLORW choose = {sizeof(choose)};
-        choose.hwndOwner = hwnd();
-        choose.rgbResult = preset->colors.*member;
-        choose.lpCustColors = custom_colors_;
-        choose.Flags = CC_FULLOPEN | CC_RGBINIT;
-        ModalScope modal;
-        if (ChooseColorW(&choose))
+        COLORREF color = preset->colors.*member;
+        if (ChooseUiColor(hwnd(), custom_colors_, &color))
         {
-            const COLORREF color = choose.rgbResult;
             Change([member, color](ThemePreset& changed) { changed.colors.*member = color; });
         }
     }
@@ -380,7 +433,7 @@ class PresetEditor final : public DialogWindow
         {
             active_name_ = preset->name;
         }
-        const bool applied = !hooks_->apply || hooks_->apply(hooks_->context, presets_, active_name_);
+        const bool applied = apply_(presets_, active_name_);
         InvalidateRect(hwnd(), nullptr, TRUE);
         return applied;
     }
@@ -427,10 +480,7 @@ class PresetEditor final : public DialogWindow
                 }
                 ListView_SetItemText(color_list_, row, 1, const_cast<wchar_t*>(hex.c_str()));
             }
-            if (sort_column_ >= 0)
-            {
-                SortListViewItems(color_list_, sort_column_, false, &sort_column_, &sort_ascending_, &sort_earlier_, CompareColors, this);
-            }
+            ResortList(color_list_);
         }
         Button_SetCheck(dark_check_, preset && preset->colors.dark ? BST_CHECKED : BST_UNCHECKED);
         EnableWindow(GetDlgItem(hwnd(), kPresetEditColorId), CanEditColor());
@@ -500,28 +550,21 @@ class PresetEditor final : public DialogWindow
 
     std::vector<ThemePreset> presets_;
     std::wstring active_name_;
-    const PresetEditorHooks* hooks_;
+    const ApplyThemePresets& apply_;
     const std::vector<ThemePreset>& templates_;
     HWND preset_list_ = nullptr;
     HWND color_list_ = nullptr;
     HWND dark_check_ = nullptr;
     HWND template_combo_ = nullptr;
     int selected_ = -1;
-    int sort_column_ = -1;
-    bool sort_ascending_ = true;
-    SortKeys sort_earlier_;
     COLORREF custom_colors_[16] = {};
 };
 
 } // namespace
 
-DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const PresetEditorHooks* hooks)
+DWORD ShowThemePresetEditor(HWND owner, const std::vector<ThemePreset>& presets, const std::wstring& active_name, const ApplyThemePresets& apply)
 {
-    if (!hooks)
-    {
-        return ERROR_INVALID_PARAMETER;
-    }
-    PresetEditor editor(presets, active_name, hooks);
+    PresetEditor editor(presets, active_name, apply);
     const INT_PTR result = editor.RunModal(owner, L"WIN32UI_THEME_PRESETS");
     return result == -1 && GetLastError() ? GetLastError() : 0;
 }

@@ -38,7 +38,5 @@ DWORD ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* pat
 DWORD ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path);
 DWORD ChooseFolder(HWND owner, std::wstring* path);
 DWORD ChooseComputer(HWND owner, std::wstring* name);
-// asked once per process as SYSTEM without a Desktop folder, else file dialogs show Location is not available
-void SetMissingDesktopPrompt(bool (*prompt)(HWND owner, const wchar_t* path));
 
 } // namespace win32ui

@@ -40,5 +40,9 @@ int CALLBACK CompareTextRows(LPARAM left, LPARAM right, int column, void* rows);
 void UpdateListSortState(int column, bool toggle, int* sort_column, bool* ascending, SortKeys* earlier);
 bool SortListViewItems(HWND list, int column, bool toggle, int* sort_column, bool* ascending, SortKeys* earlier, ListItemCompare compare, void* context);
 void UpdateListViewSort(HWND list, int column, bool ascending);
+// header clicks sort an attached list from now on, a column below 0 waits for the first click
+void SetListSort(HWND list, ListItemCompare compare, void* context, int column = -1, bool ascending = true);
+// after rows or cells changed
+void ResortList(HWND list);
 
 } // namespace win32ui

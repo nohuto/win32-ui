@@ -41,6 +41,7 @@ struct MessageSpec
 };
 
 INT_PTR ShowMessage(HWND owner, const MessageSpec& spec);
+void CopyTextOrShowError(HWND owner, std::wstring_view text);
 void SplitMessageText(std::wstring_view text, std::wstring* message, std::wstring* details);
 
 struct AboutSpec

@@ -36,16 +36,14 @@ struct ListColumn
 };
 
 bool AttachListView(HWND list, const ListViewHooks* hooks, DWORD extra_styles = 0);
+HWND CreateListView(HWND parent, int id, const wchar_t* name, DWORD style, const ListViewHooks* hooks, DWORD extra_styles = 0);
 void RefreshListView(HWND list);
 
 void ShowListGridButton(HWND list);
 bool IsListGridCommand(HWND list, WPARAM wparam, LPARAM lparam);
-// call before grid buttons are shown
-void SetListGridIcons(int dark_icon, int light_icon);
 void SetListGridChanged(void (*changed)(void* context, bool shown), void* context, bool (*allow)(void* context, HWND list) = nullptr);
 void SetAllListGridLines(bool shown);
 bool AllListGridLines();
-LRESULT DrawListGrid(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result);
 // on the clock of the message being handled, call it while routing a retrieved key
 bool ListTypeSearchActive(HWND list);
 
@@ -53,6 +51,8 @@ bool SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span
 std::vector<ListColumn> ListColumns(HWND list);
 int FitListColumn(HWND list, int column);
 bool ListColumnRect(HWND list, int subitem, RECT* rect);
+// posted to the list before columns_changed, for apps that hold messages back
+UINT ColumnsResizedMessage();
 
 std::wstring SelectedRowsText(HWND list);
 std::vector<int> SelectedListItems(HWND list);
@@ -75,6 +75,10 @@ bool SelectOnlyListRow(HWND list, int row);
 int ContextMenuRow(HWND list, LPARAM screen_point, POINT* screen);
 void AppendListRowCommands(HMENU menu, HWND list);
 bool RunListRowCommand(HWND list, UINT command);
+// adds copy and select all, any other choice goes to the parent as a command
+void TrackListMenu(HMENU menu, HWND list, POINT screen);
+// F2, double click and enter in a dialog run edit, delete runs remove, their buttons follow the selection, call again after a refill
+void SetListCommands(HWND list, int edit, int remove);
 
 bool ListViewItemData(HWND list, int row, LPARAM* data);
 bool SelectedListViewData(HWND list, LPARAM* data);

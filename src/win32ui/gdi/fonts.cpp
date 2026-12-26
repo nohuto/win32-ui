@@ -7,11 +7,16 @@
 #include "win32ui/system_api.h"
 #include "win32ui/window_metrics.h"
 
+#include <commctrl.h>
+
 #include <algorithm>
 #include <climits>
+#include <cstring>
 #include <cwchar>
+#include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace win32ui
 {
@@ -134,19 +139,53 @@ int FontSet::TextWidth(const wchar_t* text) const
     return size.cx;
 }
 
-bool SetMonoFont(HWND dialog, std::initializer_list<int> controls, HFONT size_from, UniqueFont* font)
+namespace
 {
-    UniqueFont mono = CreateMonoFont(size_from ? size_from : reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0)), DpiForWindow(dialog));
-    if (!mono)
+
+struct MonoFont
+{
+    std::vector<int> controls;
+    UniqueFont font;
+};
+
+void ApplyMonoFont(HWND dialog, HFONT size_from, MonoFont* mono)
+{
+    UniqueFont font = CreateMonoFont(size_from, DpiForWindow(dialog));
+    if (!font)
     {
-        return false;
+        return;
     }
-    for (const int id : controls)
+    for (const int id : mono->controls)
     {
-        SendDlgItemMessageW(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(mono.get()), TRUE);
+        SendDlgItemMessageW(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(font.get()), TRUE);
     }
-    *font = std::move(mono);
-    return true;
+    mono->font = std::move(font);
+}
+
+LRESULT CALLBACK MonoFontProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
+{
+    auto* mono = reinterpret_cast<MonoFont*>(data);
+    if (message == WM_SETFONT)
+    {
+        ApplyMonoFont(dialog, reinterpret_cast<HFONT>(wparam), mono);
+    }
+    else if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(dialog, MonoFontProc, id);
+        delete mono;
+    }
+    return DefSubclassProc(dialog, message, wparam, lparam);
+}
+
+} // namespace
+
+void SetMonoFont(HWND dialog, std::initializer_list<int> controls)
+{
+    auto mono = std::make_unique<MonoFont>(MonoFont{controls, {}});
+    if (SetWindowSubclass(dialog, MonoFontProc, 0, reinterpret_cast<DWORD_PTR>(mono.get())))
+    {
+        ApplyMonoFont(dialog, reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0)), mono.release());
+    }
 }
 
 TEXTMETRICW FontMetrics(HFONT font, HWND window)
@@ -169,13 +208,24 @@ TEXTMETRICW FontMetrics(HFONT font, HWND window)
     return metrics;
 }
 
+bool IsUIFont(HFONT font, UINT dpi)
+{
+    LOGFONTW current = {};
+    GetObjectW(font, sizeof(current), &current);
+    const LOGFONTW wanted = UIFontLogFont(dpi);
+    return memcmp(&current, &wanted, sizeof(wanted)) == 0;
+}
+
 void SetFontTree(HWND root, HFONT font)
 {
     SendMessageW(root, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
     EnumChildWindows(
         root,
         [](HWND child, LPARAM parameter) -> BOOL {
-            SendMessageW(child, WM_SETFONT, static_cast<WPARAM>(parameter), FALSE);
+            if (SendMessageW(child, WM_GETFONT, 0, 0) != parameter)
+            {
+                SendMessageW(child, WM_SETFONT, static_cast<WPARAM>(parameter), FALSE);
+            }
             return TRUE;
         },
         reinterpret_cast<LPARAM>(font)

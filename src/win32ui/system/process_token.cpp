@@ -7,6 +7,7 @@
 #include "win32ui/system/process_token_internal.h"
 #include "win32ui/system/registry_value.h"
 #include "win32ui/system/strings.h"
+#include "win32ui/text/text.h"
 
 #include <aclapi.h>
 #include <knownfolders.h>
@@ -194,6 +195,13 @@ bool IsProcessTrustedInstaller()
 bool IsProcessPrivileged()
 {
     return IsProcessElevated() || IsProcessSystem() || IsProcessTrustedInstaller();
+}
+
+std::wstring ProcessRightsName()
+{
+    return IsProcessTrustedInstaller() ? L"TrustedInstaller" : IsProcessSystem() ? L"SYSTEM"
+                                                           : IsProcessElevated() ? Text(L"Administrator")
+                                                                                 : L"";
 }
 
 bool IsUacEnabled()

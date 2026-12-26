@@ -32,8 +32,6 @@ namespace
 constexpr DWORD kChoiceGroup = 1;
 constexpr DWORD kChoiceCombo = 2;
 
-bool (*g_missing_desktop_prompt)(HWND, const wchar_t*) = nullptr;
-
 void SetFolder(IFileDialog* dialog, std::wstring_view folder, bool as_default)
 {
     UniqueCom<IShellItem> item;
@@ -57,10 +55,25 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
     {
         return;
     }
-    const std::wstring own_desktop = g_missing_desktop_prompt ? KnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY) : std::wstring();
-    if (!own_desktop.empty() && IsMissing(own_desktop.c_str()) && std::exchange(g_missing_desktop_prompt, nullptr)(owner, own_desktop.c_str()))
+    // file dialogs show Location is not available without it, asked once
+    static bool asked = false;
+    const std::wstring own_desktop = asked ? std::wstring() : KnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY);
+    if (!own_desktop.empty() && IsMissing(own_desktop.c_str()))
     {
-        EnsureDirectory(own_desktop.c_str());
+        asked = true;
+        MessageSpec spec;
+        spec.title = Text(L"Create Folder");
+        spec.message = Text(L"SYSTEM has no Desktop folder, so Windows reports \"Location is not available\" in file dialogs. Create this folder to prevent the error?");
+        spec.details = own_desktop;
+        spec.buttons = {{IDYES, Text(L"Create")}, {IDCANCEL, Text(L"Cancel")}};
+        spec.default_id = IDYES;
+        spec.copy_text = Text(L"Copy");
+        spec.outer_width_dip = 560;
+        spec.wrap_details = true;
+        if (ShowMessage(owner, spec) == IDYES)
+        {
+            EnsureDirectory(own_desktop.c_str());
+        }
     }
     SetFolder(dialog, ShellUserDocuments(), true);
 }
@@ -552,11 +565,6 @@ DWORD ChooseComputer(HWND owner, std::wstring* name)
         name->pop_back();
     }
     return name->empty() ? ERROR_CANCELLED : ERROR_SUCCESS;
-}
-
-void SetMissingDesktopPrompt(bool (*prompt)(HWND owner, const wchar_t* path))
-{
-    g_missing_desktop_prompt = prompt;
 }
 
 } // namespace win32ui

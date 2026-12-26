@@ -19,8 +19,6 @@ using AutoCompleteSuggest = std::function<std::vector<std::wstring>(const std::w
 // call on the thread of the edit with COM initialized
 bool AttachAutoComplete(HWND edit, AutoCompleteSuggest suggest);
 void SetAutoCompleteEnabled(bool enabled) noexcept;
-// only the popups of the calling thread
-void ApplyAutoCompleteTheme();
 std::vector<std::wstring> SuggestComboPaths(HWND combo, std::wstring_view text);
 
 } // namespace win32ui

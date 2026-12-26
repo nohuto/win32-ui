@@ -21,12 +21,12 @@ class MenuBar
     MenuBar(const MenuBar&) = delete;
     MenuBar& operator=(const MenuBar&) = delete;
 
-    // replaces and destroys the previous menu, window owns bar
-    void Attach(HWND window, HMENU bar);
+    // replaces and destroys the previous menu, window owns bar, a refused bar is destroyed
+    bool Attach(HWND window, HMENU bar);
     void ApplyTheme();
     bool Measure(MEASUREITEMSTRUCT* info) const;
     bool Draw(const DRAWITEMSTRUCT* info) const;
-    // call after DefWindowProc handles WM_NCPAINT or WM_NCACTIVATE to cover the light line under the bar
+    // covers the light line DefWindowProc paints under the bar
     void PaintSeparator() const;
 
   private:

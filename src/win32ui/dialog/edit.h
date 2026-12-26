@@ -13,7 +13,6 @@ void AllowLineBreaks(HWND edit);
 // suppresses control character beep
 void AddSelectAllShortcut(HWND window);
 void SelectAllOnFocus(HWND edit);
-// call again after a size, font or dpi change
 void SetEditPadding(HWND edit);
 
 struct EditMenuCommand

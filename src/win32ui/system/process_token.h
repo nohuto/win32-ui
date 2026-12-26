@@ -19,6 +19,8 @@ bool IsProcessElevated();
 bool IsProcessSystem();
 bool IsProcessTrustedInstaller();
 bool IsProcessPrivileged();
+// TrustedInstaller, SYSTEM or Administrator, empty with normal rights
+std::wstring ProcessRightsName();
 bool IsUacEnabled();
 
 // scopes on any thread share the token, the last one restores the state from before the first, a failed restore is retried by the next last one

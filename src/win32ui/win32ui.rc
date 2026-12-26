@@ -1,0 +1,9 @@
+// Copyright (C) 2026 nohuto
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "win32ui/dialog/message_dialog.rc"
+#include "win32ui/theme/preset_editor.rc"
+
+// numbers, a named icon would become the icon of the exe
+32100 ICON "win32ui/list_view/grid-dark.ico"
+32101 ICON "win32ui/list_view/grid-light.ico"

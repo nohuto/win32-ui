@@ -7,7 +7,6 @@
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window.h"
 #include "win32ui/dialog/dialog_window_internal.h"
-#include "win32ui/dialog/message_dialog_internal.h"
 #include "win32ui/dialog/tooltip.h"
 #include "win32ui/gdi/icon_loader_internal.h"
 #include "win32ui/handle_owner.h"

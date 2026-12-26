@@ -33,6 +33,7 @@ class ShortcutTable
     UniqueNative<HACCEL, DestroyAcceleratorTable> accelerators_;
 };
 
+// also routes the keys of open modeless dialogs
 bool TranslateShortcuts(HWND main, const ShortcutTable& table, MSG* message, bool (*keep)(const MSG& message));
 
 } // namespace win32ui

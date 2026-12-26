@@ -25,7 +25,6 @@ target_sources(win32ui
         src/win32ui/dialog/file_dialog_internal.h
         src/win32ui/dialog/font_picker.cpp
         src/win32ui/dialog/message_dialog.cpp
-        src/win32ui/dialog/message_dialog_internal.h
         src/win32ui/dialog/table_dialog.cpp
         src/win32ui/dialog/text_prompt.cpp
         src/win32ui/dialog/tooltip.cpp
@@ -43,7 +42,9 @@ target_sources(win32ui
         src/win32ui/list_view/list_view.cpp
         src/win32ui/list_view/list_view_internal.h
         src/win32ui/list_view/sort.cpp
+        src/win32ui/main_window.cpp
         src/win32ui/menu/menu_bar.cpp
+        src/win32ui/menu/menu_bar_internal.h
         src/win32ui/menu/popup_menu.cpp
         src/win32ui/menu/shortcuts.cpp
         src/win32ui/splitter/splitter.cpp
@@ -118,7 +119,7 @@ target_sources(win32ui
         src/win32ui/json/writer.h
         src/win32ui/list_view/list_view.h
         src/win32ui/list_view/sort.h
-        src/win32ui/menu/menu_bar.h
+        src/win32ui/main_window.h
         src/win32ui/menu/popup_menu.h
         src/win32ui/menu/shortcuts.h
         src/win32ui/splitter/splitter.h

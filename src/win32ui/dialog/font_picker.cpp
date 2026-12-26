@@ -9,6 +9,8 @@
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/strings.h"
+#include "win32ui/theme/palette.h"
+#include "win32ui/theme/palette_internal.h"
 #include "win32ui/theme/theme.h"
 #include "win32ui/theme/theme_internal.h"
 #include "win32ui/window.h"
@@ -176,6 +178,18 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, U
             return reinterpret_cast<LRESULT>(ThemeControlColor(msg, reinterpret_cast<HDC>(wparam), reinterpret_cast<HWND>(lparam)));
         }
         break;
+    case WM_DRAWITEM:
+        // both dialogs draw their owner drawn items with the light system colors
+        if (auto draw = *reinterpret_cast<const DRAWITEMSTRUCT*>(lparam); draw.CtlType == ODT_COMBOBOX && draw.itemID != static_cast<UINT>(-1) && ThemeDark() && !ThemeHighContrast())
+        {
+            PaintTurned(draw.hDC, draw.rcItem, [&](HDC hdc) {
+                SelectObject(hdc, GetCurrentObject(draw.hDC, OBJ_FONT));
+                draw.hDC = hdc;
+                DefSubclassProc(hwnd, msg, wparam, reinterpret_cast<LPARAM>(&draw));
+            });
+            return TRUE;
+        }
+        break;
     case WM_NOTIFY:
         if (LRESULT result = 0; ThemeCustomDraw(reinterpret_cast<NMHDR*>(lparam), &result))
         {
@@ -188,13 +202,18 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, U
     return DefSubclassProc(hwnd, msg, wparam, lparam);
 }
 
+void ThemeDialog(HWND dialog)
+{
+    EnsureSubclass(dialog, DialogProc, kDialogSubclassId);
+    ApplyThemeToWindow(dialog);
+    AddSelectAllShortcut(dialog);
+}
+
 void InitDialog(HWND dialog, PickerState* state)
 {
     state->dialog = dialog;
     SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(state));
-    EnsureSubclass(dialog, DialogProc, kDialogSubclassId);
-    ApplyThemeToWindow(dialog);
-    AddSelectAllShortcut(dialog);
+    ThemeDialog(dialog);
     // once, a theme set again on every selection change costs a WM_THEMECHANGED each
     for (const int combo : {cmb1, cmb2, cmb3, cmb5})
     {
@@ -219,7 +238,8 @@ UINT_PTR CALLBACK HookProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     {
     case WM_INITDIALOG:
         InitDialog(hwnd, reinterpret_cast<PickerState*>(reinterpret_cast<const CHOOSEFONTW*>(lparam)->lCustData));
-        return 0;
+        // zero leaves the dialog without focus
+        return 1;
     case kUpdatePreviewMessage:
         UpdateSample(hwnd, state);
         return 0;
@@ -248,9 +268,20 @@ UINT_PTR CALLBACK HookProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     return 0;
 }
 
+UINT_PTR CALLBACK ColorHookProc(HWND hwnd, UINT msg, WPARAM, LPARAM lparam)
+{
+    if (msg == WM_INITDIALOG)
+    {
+        *reinterpret_cast<HWND*>(reinterpret_cast<const CHOOSECOLORW*>(lparam)->lCustData) = hwnd;
+        ThemeDialog(hwnd);
+        return 1;
+    }
+    return 0;
+}
+
 void CancelPicker(void* context)
 {
-    if (HWND dialog = static_cast<PickerState*>(context)->dialog)
+    if (HWND dialog = *static_cast<HWND*>(context))
     {
         PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
     }
@@ -276,7 +307,7 @@ DWORD ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_
     choose.lCustData = reinterpret_cast<LPARAM>(&state);
     BOOL accepted = FALSE;
     {
-        const ModalScope modal(CancelPicker, &state);
+        const ModalScope modal(CancelPicker, &state.dialog);
         accepted = ChooseFontW(&choose);
     }
     if (!accepted)
@@ -288,6 +319,25 @@ DWORD ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_
     out->use_default = SameChoice(chosen, default_font) && chosen.lfCharSet == FontMetrics(realized.get()).tmCharSet;
     out->font = out->use_default ? default_font : chosen;
     return ERROR_SUCCESS;
+}
+
+bool ChooseUiColor(HWND owner, COLORREF* custom_colors, COLORREF* color)
+{
+    HWND dialog = nullptr;
+    CHOOSECOLORW choose = {sizeof(choose)};
+    choose.hwndOwner = owner;
+    choose.rgbResult = *color;
+    choose.lpCustColors = custom_colors;
+    choose.Flags = CC_ENABLEHOOK | CC_FULLOPEN | CC_RGBINIT;
+    choose.lpfnHook = ColorHookProc;
+    choose.lCustData = reinterpret_cast<LPARAM>(&dialog);
+    const ModalScope modal(CancelPicker, &dialog);
+    if (!ChooseColorW(&choose))
+    {
+        return false;
+    }
+    *color = choose.rgbResult;
+    return true;
 }
 
 } // namespace win32ui

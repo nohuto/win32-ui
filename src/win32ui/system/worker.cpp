@@ -28,6 +28,39 @@ DWORD NameThread(HANDLE thread, const wchar_t* name) noexcept
     return set_description ? Win32FromHResult(set_description(thread, name)) : ERROR_CALL_NOT_IMPLEMENTED;
 }
 
+bool PostWhenRoom(HWND window, UINT message, WPARAM wparam, LPARAM lparam, const std::atomic_bool& cancel) noexcept
+{
+    // null window would post a thread message nobody takes
+    while (window && !cancel.load())
+    {
+        if (PostMessageW(window, message, wparam, lparam))
+        {
+            return true;
+        }
+        if (GetLastError() != ERROR_NOT_ENOUGH_QUOTA)
+        {
+            break;
+        }
+        Sleep(50);
+    }
+    return false;
+}
+
+void DiscardPayloads(HWND window, UINT message) noexcept
+{
+    MSG queued;
+    while (PeekMessageW(&queued, window, message, message, PM_REMOVE))
+    {
+        // a filter doesn't hold the quit message back
+        if (queued.message == WM_QUIT)
+        {
+            PostQuitMessage(static_cast<int>(queued.wParam));
+            break;
+        }
+        TakePayload<PostedPayload>(queued.lParam);
+    }
+}
+
 Session::~Session()
 {
     CancelAndJoin();

@@ -5,8 +5,10 @@
 
 #include "win32ui/handle_owner.h"
 #include "win32ui/system/process_launch.h"
+#include "win32ui/system/process_token.h"
 #include "win32ui/system/process_token_internal.h"
 #include "win32ui/system/strings.h"
+#include "win32ui/system_api.h"
 
 #include <cwchar>
 
@@ -67,6 +69,25 @@ HWND FindInstanceWindow(const wchar_t* property, DWORD wait_ms, DWORD skip_id, U
         }
         Sleep(50);
     }
+}
+
+void AcceptInstanceText(HWND window, const wchar_t* property)
+{
+    if (IsProcessPrivileged() && IsUacEnabled())
+    {
+        // vista only has the process wide filter
+        static const auto filter_window = ImportProc<BOOL(WINAPI*)(HWND, UINT, DWORD, void*)>(L"user32.dll", "ChangeWindowMessageFilterEx");
+        if (filter_window)
+        {
+            constexpr DWORD kAllow = 1;
+            filter_window(window, WM_COPYDATA, kAllow, nullptr);
+        }
+        else
+        {
+            ChangeWindowMessageFilter(WM_COPYDATA, MSGFLT_ADD);
+        }
+    }
+    SetPropW(window, property, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(1)));
 }
 
 DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD timeout_ms)

@@ -3,7 +3,9 @@
 
 #include "win32ui/theme/theme.h"
 
+#include "win32ui/dialog/autocomplete_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
+#include "win32ui/dialog/edit.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
@@ -26,6 +28,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <span>
 #include <string>
 
 namespace win32ui
@@ -38,6 +41,8 @@ constexpr UINT_PTR kComboSubclassId = 1;
 constexpr UINT_PTR kGroupBoxSubclassId = 2;
 constexpr UINT_PTR kTreeSubclassId = 3;
 constexpr UINT_PTR kLabelEditSubclassId = 4;
+constexpr UINT_PTR kDateSubclassId = 5;
+constexpr UINT_PTR kStaticSubclassId = 6;
 constexpr int kCheckPaddingDip = 4;
 constexpr int kGroupTextInsetDip = 7;
 
@@ -445,11 +450,54 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     return DefSubclassProc(tree, message, wparam, lparam);
 }
 
-// lists and trees leave their rename box in the window color
+// lists and trees draw their check boxes light in every theme
+void PaintCheckImages(HWND window)
+{
+    const bool tree = ClassIs(window, WC_TREEVIEWW);
+    if (tree ? !(GetWindowLongPtrW(window, GWL_STYLE) & TVS_CHECKBOXES) : !(ListView_GetExtendedListViewStyle(window) & LVS_EX_CHECKBOXES))
+    {
+        return;
+    }
+    const HIMAGELIST images = tree ? TreeView_GetImageList(window, TVSIL_STATE) : ListView_GetImageList(window, LVSIL_STATE);
+    int width = 0;
+    int height = 0;
+    const UniqueNative<HTHEME, CloseThemeData> theme(ThemeHighContrast() ? nullptr : OpenThemeData(window, L"Button"));
+    if (!theme || !images || !ImageList_GetIconSize(images, &width, &height))
+    {
+        return;
+    }
+    const BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+    const UniqueNative<HDC, DeleteDC> dc(CreateCompatibleDC(nullptr));
+    // state image 0 of a tree is never drawn
+    const int first = tree ? 1 : 0;
+    for (int index = first; index < first + 2; ++index)
+    {
+        // a new section is transparent
+        const UniqueNative<HBITMAP, DeleteObject> bitmap(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, nullptr, nullptr, 0));
+        const HGDIOBJ old = SelectObject(dc.get(), bitmap.get());
+        const RECT box = {0, 0, width, height};
+        DrawThemeBackground(theme.get(), dc.get(), BP_CHECKBOX, index == first ? CBS_UNCHECKEDNORMAL : CBS_CHECKEDNORMAL, &box, nullptr);
+        SelectObject(dc.get(), old);
+        ImageList_Replace(images, index, bitmap.get(), nullptr);
+    }
+}
+
+// what lists and trees leave light, the rename box and the check boxes
 LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
-    if (message == WM_CTLCOLOREDIT && !ThemeHighContrast())
+    if (message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE)
     {
+        const LRESULT result = DefSubclassProc(owner, message, wparam, lparam);
+        PaintCheckImages(owner);
+        return result;
+    }
+    if (message == WM_CTLCOLOREDIT)
+    {
+        AddSelectAllShortcut(reinterpret_cast<HWND>(lparam));
+        if (ThemeHighContrast())
+        {
+            return DefSubclassProc(owner, message, wparam, lparam);
+        }
         const HDC hdc = reinterpret_cast<HDC>(wparam);
         SetTextColor(hdc, CurrentThemeColors().text);
         SetBkColor(hdc, CurrentThemeColors().panel);
@@ -460,6 +508,75 @@ LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM l
         RemoveWindowSubclass(owner, LabelEditProc, kLabelEditSubclassId);
     }
     return DefSubclassProc(owner, message, wparam, lparam);
+}
+
+LPCWSTR RoleProperty();
+
+// a disabled label gets a white edge from the control, drawn as an enabled one it takes the muted color
+LRESULT CALLBACK StaticProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
+{
+    if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(window, StaticProc, kStaticSubclassId);
+    }
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    const LONG_PTR type = style & SS_TYPEMASK;
+    const bool label = type <= SS_RIGHT || type == SS_SIMPLE || type == SS_LEFTNOWORDWRAP;
+    if ((message != WM_PAINT && message != WM_PRINTCLIENT) || !label || !(style & WS_DISABLED) || !ThemeDark() || ThemeHighContrast())
+    {
+        return DefSubclassProc(window, message, wparam, lparam);
+    }
+    const HANDLE role = GetPropW(window, RoleProperty());
+    SetPropW(window, RoleProperty(), reinterpret_cast<HANDLE>(static_cast<uintptr_t>(TextRole::kDisabled) + 1));
+    SetWindowLongPtrW(window, GWL_STYLE, style & ~WS_DISABLED);
+    const LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+    SetWindowLongPtrW(window, GWL_STYLE, style);
+    SetPropW(window, RoleProperty(), role);
+    return result;
+}
+
+// date fields and calendars have no dark visual style
+LRESULT CALLBACK DateProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
+{
+    const bool paint = ThemeDark() && !ThemeHighContrast();
+    switch (message)
+    {
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(window, DateProc, kDateSubclassId);
+        break;
+    case WM_ERASEBKGND:
+        if (paint)
+        {
+            return 1;
+        }
+        break;
+    case WM_PAINT:
+        if (paint)
+        {
+            PaintBuffered(window);
+            return 0;
+        }
+        break;
+    case WM_PRINTCLIENT:
+        if (paint)
+        {
+            RECT rect = {};
+            GetClientRect(window, &rect);
+            PaintTurned(reinterpret_cast<HDC>(wparam), rect, [&](HDC hdc) { DefSubclassProc(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(hdc), PRF_CLIENT); });
+            return 0;
+        }
+        break;
+    case WM_NOTIFY:
+        // the drop-down calendar is there before its first notification
+        if (HWND calendar = ClassIs(window, DATETIMEPICK_CLASSW) ? DateTime_GetMonthCal(window) : nullptr)
+        {
+            EnsureSubclass(calendar, DateProc, kDateSubclassId);
+        }
+        break;
+    default:
+        break;
+    }
+    return DefSubclassProc(window, message, wparam, lparam);
 }
 
 void ApplyControl(HWND window)
@@ -482,7 +599,7 @@ void ApplyControl(HWND window)
         COMBOBOXINFO info = {sizeof(info)};
         if (GetComboBoxInfo(window, &info))
         {
-            SetThemeClass(info.hwndList, L"CFD");
+            SetThemeClass(info.hwndList);
         }
         SetThemeClass(window, L"CFD");
     }
@@ -498,6 +615,7 @@ void ApplyControl(HWND window)
         ListView_SetTextColor(window, colors.text);
         SetThemeClass(ListView_GetToolTips(window));
         EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
+        PaintCheckImages(window);
     }
     else if (ClassIs(name, WC_TREEVIEWW))
     {
@@ -505,8 +623,20 @@ void ApplyControl(HWND window)
         TreeView_SetBkColor(window, contrast ? CLR_NONE : colors.panel);
         TreeView_SetTextColor(window, contrast ? CLR_NONE : colors.text);
         TreeView_SetLineColor(window, contrast ? CLR_DEFAULT : colors.border);
+        SetThemeClass(TreeView_GetToolTips(window));
         EnsureSubclass(window, TreeProc, kTreeSubclassId);
         EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
+        PaintCheckImages(window);
+    }
+    else if (ClassIs(name, WC_STATICW))
+    {
+        EnsureSubclass(window, StaticProc, kStaticSubclassId);
+    }
+    else if (ClassIs(name, DATETIMEPICK_CLASSW) || ClassIs(name, MONTHCAL_CLASSW))
+    {
+        AllowDarkForWindow(window, false);
+        SetWindowTheme(window, nullptr, nullptr);
+        EnsureSubclass(window, DateProc, kDateSubclassId);
     }
     else if (ClassIs(name, WC_BUTTONW) && (GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX)
     {
@@ -579,6 +709,36 @@ void ApplyThemeToWindow(HWND window)
     );
 }
 
+void PaintTurned(HDC hdc, const RECT& rect, const std::function<void(HDC)>& paint)
+{
+    const LONG width = rect.right - rect.left;
+    const LONG height = rect.bottom - rect.top;
+    const BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+    void* bits = nullptr;
+    const UniqueNative<HDC, DeleteDC> dc(CreateCompatibleDC(hdc));
+    const UniqueNative<HBITMAP, DeleteObject> bitmap(CreateDIBSection(hdc, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
+    if (!dc || !bitmap)
+    {
+        paint(hdc);
+        return;
+    }
+    const HGDIOBJ old = SelectObject(dc.get(), bitmap.get());
+    SetWindowOrgEx(dc.get(), rect.left, rect.top, nullptr);
+    PatBlt(dc.get(), rect.left, rect.top, width, height, WHITENESS);
+    paint(dc.get());
+    GdiFlush();
+    const COLORREF field = CurrentThemeColors().field;
+    const COLORREF text = CurrentThemeColors().text;
+    for (RGBQUAD& pixel : std::span(static_cast<RGBQUAD*>(bits), static_cast<size_t>(width) * height))
+    {
+        const int turn = 255 - std::max({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue}) - std::min({pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue});
+        const auto mix = [turn](BYTE value, int dark, int light) { return static_cast<BYTE>(dark + (light - dark) * (value + turn) / 255); };
+        pixel = {mix(pixel.rgbBlue, GetBValue(field), GetBValue(text)), mix(pixel.rgbGreen, GetGValue(field), GetGValue(text)), mix(pixel.rgbRed, GetRValue(field), GetRValue(text)), 0};
+    }
+    BitBlt(hdc, rect.left, rect.top, width, height, dc.get(), rect.left, rect.top, SRCCOPY);
+    SelectObject(dc.get(), old);
+}
+
 void SetThemeClass(HWND window, const wchar_t* dark_class, const wchar_t* light_class)
 {
     if (!window)
@@ -616,20 +776,9 @@ void ReapplyTheme(HWND top_level)
         reinterpret_cast<LPARAM>(top_level)
     );
     ReapplyThemeToDialogs();
-    RedrawWindow(top_level, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    ApplyAutoCompleteTheme();
+    RedrawWindow(top_level, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
     reapplying = false;
-}
-
-void ReapplyFonts(HWND root, HFONT font)
-{
-    // a null window would enumerate every top level window
-    if (!root)
-    {
-        return;
-    }
-    SetFontTree(root, font);
-    RefreshLibraryControl(root, 0);
-    EnumChildWindows(root, RefreshLibraryControl, 0);
 }
 
 HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control)

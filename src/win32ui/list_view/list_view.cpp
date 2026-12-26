@@ -5,7 +5,7 @@
 
 #include "win32ui/dialog/dialog_layout.h"
 #include "win32ui/dialog/dialog_layout_internal.h"
-#include "win32ui/dialog/message_dialog_internal.h"
+#include "win32ui/dialog/message_dialog.h"
 #include "win32ui/dialog/tooltip.h"
 #include "win32ui/gdi/buffered_paint.h"
 #include "win32ui/gdi/gdi_cache.h"
@@ -63,8 +63,18 @@ constexpr size_t kTipLineLimit = 60;
 constexpr int kTipLabelInset = 8;
 constexpr int kTipCellInset = 16;
 
+struct ListSort
+{
+    ListItemCompare compare = nullptr;
+    void* context = nullptr;
+    int column = -1;
+    bool ascending = true;
+    SortKeys earlier;
+};
+
 struct ListState
 {
+    ListSort sort;
     ULONGLONG attachment_id = 0;
     const ListViewHooks* hooks = nullptr;
     int pins = 1;
@@ -103,7 +113,7 @@ struct ListState
 };
 
 bool g_grid_lines = false;
-int g_grid_icons[2] = {};
+constexpr int kGridIcons[] = {32100, 32101}; // win32ui.rc
 void (*g_grid_changed)(void* context, bool shown) = nullptr;
 bool (*g_grid_allowed)(void* context, HWND list) = nullptr;
 void* g_grid_changed_context = nullptr;
@@ -128,7 +138,6 @@ struct SubclassedHeader
 thread_local std::vector<SubclassedHeader> t_headers;
 
 LRESULT CALLBACK HeaderProc(HWND header, UINT message, WPARAM wparam, LPARAM lparam);
-void HookParent(HWND list, const ListState* state);
 
 SubclassedHeader* HeaderEntry(HWND header)
 {
@@ -204,12 +213,6 @@ void ColumnsChanged(HWND list, const ListState* state)
     {
         state->hooks->columns_changed(state->hooks->context, list);
     }
-}
-
-UINT ColumnsResizedMessage()
-{
-    static const UINT message = RegisterWindowMessageW(L"win32ui.list_view.columns_resized");
-    return message;
 }
 
 int ColumnCount(HWND list)
@@ -526,10 +529,6 @@ std::pair<int, int> CellTextWidths(HWND list, int column)
     const int top = ListView_GetTopIndex(list);
     const int last = top + ListView_GetCountPerPage(list);
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0));
-    if (state)
-    {
-        HookParent(list, state);
-    }
     HDC dc = GetDC(list);
     const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
     std::vector<wchar_t> buffer;
@@ -584,7 +583,6 @@ bool TypeToSelect(HWND list, ListState* state, wchar_t character)
     std::vector<wchar_t> buffer;
     std::wstring text;
     std::wstring nearest_text;
-    HookParent(list, state);
     // a cell read can close the list
     for (int row = 0; row < count && match < 0 && IsWindow(list); ++row)
     {
@@ -640,8 +638,8 @@ void ShowRowMenu(HWND list, ListState* state, LPARAM lparam)
 void LoadGridIcon(HWND list, ListState* state)
 {
     const UINT dpi = WindowDpi(list);
-    const int id = g_grid_icons[ThemeLightGlyphs() ? 1 : 0];
-    UniqueImageList images = CreateIconStrip(Scale(kGridGlyphSize, dpi), 1, [&](int) { return id ? LoadIconResource(id, dpi) : nullptr; });
+    const int id = kGridIcons[ThemeLightGlyphs() ? 1 : 0];
+    UniqueImageList images = CreateIconStrip(Scale(kGridGlyphSize, dpi), 1, [&](int) { return LoadIconResource(id, dpi); });
     if (!images)
     {
         return;
@@ -872,7 +870,6 @@ std::wstring CellTipText(HWND list, const ListState* state)
     }
     std::vector<wchar_t> buffer;
     std::wstring text;
-    HookParent(list, state);
     ReadCell(list, state, row, column, &buffer, &text);
     const int available = static_cast<int>(cell.right - cell.left) - Scale(column == 0 ? kTipLabelInset : kTipCellInset, WindowDpi(list));
     if (text.empty() || available <= 0 || (text.size() <= kTipMeasureLimit && ListView_GetStringWidth(list, text.c_str()) <= available))
@@ -965,23 +962,89 @@ LRESULT ScrollKeepingGrid(HWND list, UINT message, WPARAM wparam, LPARAM lparam)
     return result;
 }
 
+// adds to what the parent draws, result is its answer
+LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
+{
+    ListState* state = StateOf(list);
+    if (!state)
+    {
+        return result;
+    }
+    if (ThemeDark() && !ThemeHighContrast())
+    {
+        if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
+        {
+            result |= CDRF_NOTIFYITEMDRAW;
+        }
+        // the dark visual style hides a selected row without focus, CDIS_SELECTED is set for every row when the selection always shows
+        else if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT && draw->dwItemType == LVCDI_ITEM && !(result & CDRF_SKIPDEFAULT) && ListView_GetItemState(list, draw->nmcd.dwItemSpec, LVIS_SELECTED))
+        {
+            if (const HWND focus = GetFocus(); focus != list && !IsChild(list, focus))
+            {
+                FillRect(draw->nmcd.hdc, &draw->nmcd.rc, CachedBrush(CurrentThemeColors().hover));
+            }
+        }
+    }
+    if (!g_grid_lines)
+    {
+        return result;
+    }
+    const StatePin pin(state);
+    // group view sends each group header through the list stages too, the grid follows the rows
+    if (state->grid_rows && draw->dwItemType == LVCDI_GROUP)
+    {
+        return result;
+    }
+    switch (draw->nmcd.dwDrawStage)
+    {
+    case CDDS_PREPAINT:
+        ReadGridEdges(list, state);
+        state->grid_rows = state->model.Direct(list, LVM_ISGROUPVIEWENABLED, 0, 0) != 0;
+        return result | CDRF_NOTIFYPOSTPAINT | (state->grid_rows ? CDRF_NOTIFYITEMDRAW : 0);
+    case CDDS_ITEMPREPAINT:
+        return state->grid_rows && draw->dwItemType == LVCDI_ITEM ? result | CDRF_NOTIFYPOSTPAINT : result;
+    case CDDS_ITEMPOSTPAINT:
+        {
+            RECT row = {};
+            if (state->grid_rows && draw->dwItemType == LVCDI_ITEM && ItemBounds(list, state, static_cast<int>(draw->nmcd.dwItemSpec), &row))
+            {
+                PaintGrid(list, state, draw->nmcd.hdc, row, row.bottom - 1, row.bottom - row.top);
+            }
+            return result;
+        }
+    case CDDS_POSTPAINT:
+        if (state->grid_rows)
+        {
+            PaintGridTail(list, state, draw->nmcd.hdc);
+        }
+        else
+        {
+            PaintGridOnce(list, state, draw->nmcd.hdc);
+        }
+        return result;
+    default:
+        return result;
+    }
+}
+
 LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_NOTIFY && lparam)
     {
         auto* header = reinterpret_cast<NMHDR*>(lparam);
         ListState* state = StateOf(header->hwndFrom);
-        if (state && state->model.AnyHidden() && !state->model.IsRawNotify(header))
+        int* field = state && state->model.AnyHidden() && !state->model.IsRawNotify(header) ? ColumnModel::NotifySubitem(header) : nullptr;
+        const int position = field ? *field : 0;
+        if (field)
         {
-            if (int* field = ColumnModel::NotifySubitem(header))
-            {
-                const int position = *field;
-                *field = state->model.Subitem(position);
-                const LRESULT result = DefSubclassProc(parent, message, wparam, lparam);
-                *field = position;
-                return result;
-            }
+            *field = state->model.Subitem(position);
         }
+        const LRESULT result = DefSubclassProc(parent, message, wparam, lparam);
+        if (field)
+        {
+            *field = position;
+        }
+        return state && header->code == NM_CUSTOMDRAW ? DrawListExtras(header->hwndFrom, reinterpret_cast<NMLVCUSTOMDRAW*>(header), result) : result;
     }
     else if (message == WM_NCDESTROY)
     {
@@ -990,16 +1053,13 @@ LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM wparam, LPARAM lpa
     return DefSubclassProc(parent, message, wparam, lparam);
 }
 
-// list reparented with hidden columns gets it at its next paint
-void HookParent(HWND list, const ListState* state)
-{
-    if (state->model.AnyHidden())
-    {
-        EnsureSubclass(GetParent(list), ParentProc, kParentSubclassId);
-    }
-}
-
 void Detach(HWND list, ListState* state);
+
+void Sort(HWND list, ListState* state, int column, bool toggle)
+{
+    ListSort& sort = state->sort;
+    SortListViewItems(list, column, toggle, &sort.column, &sort.ascending, &sort.earlier, sort.compare, sort.context);
+}
 
 LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR data)
 {
@@ -1023,7 +1083,6 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
     --state->model_busy;
     if (handled)
     {
-        HookParent(list, state);
         return translated;
     }
     if (state->resize_posted && message == ColumnsResizedMessage())
@@ -1034,7 +1093,6 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
         ++state->model_busy;
         state->model.Reconcile(list, Scale(width_dip, WindowDpi(list)));
         --state->model_busy;
-        HookParent(list, state);
         RememberWidths(list, state);
         ColumnsChanged(list, state);
         return 0;
@@ -1047,7 +1105,8 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             state->paint_skipped = true;
             return 0;
         }
-        HookParent(list, state);
+        // covers a list that got a new parent
+        EnsureSubclass(GetParent(list), ParentProc, kParentSubclassId);
     }
     if (state->tip)
     {
@@ -1112,6 +1171,15 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             if (g_grid_lines && header->code == HDN_ITEMCHANGEDW)
             {
                 InvalidateRect(list, nullptr, FALSE);
+            }
+            if (header->code == HDN_ITEMCLICKW && state->sort.compare)
+            {
+                const LRESULT result = DefSubclassProc(list, message, wparam, lparam);
+                if (IsWindow(list))
+                {
+                    Sort(list, state, state->model.Subitem(reinterpret_cast<const NMHEADERW*>(lparam)->iItem), true);
+                }
+                return result;
             }
             if (header->code == HDN_BEGINTRACKW || header->code == HDN_DIVIDERDBLCLICKW)
             {
@@ -1331,6 +1399,7 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
     extra_styles &= ~static_cast<DWORD>(LVS_EX_LABELTIP | LVS_EX_INFOTIP | LVS_EX_GRIDLINES);
     ListView_SetExtendedListViewStyleEx(list, mask | extra_styles, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | extra_styles);
     AttachThemedBorder(list);
+    EnsureSubclass(GetParent(list), ParentProc, kParentSubclassId);
     UpdateFocusRectangle(list);
     RememberWidths(list, state);
     if (!state->tip)
@@ -1341,6 +1410,12 @@ bool Attach(HWND list, const ListViewHooks* hooks, DWORD extra_styles, bool dial
 }
 
 } // namespace
+
+UINT ColumnsResizedMessage()
+{
+    static const UINT message = RegisterWindowMessageW(L"win32ui.list_view.columns_resized");
+    return message;
+}
 
 ULONGLONG ListAttachmentId(HWND list)
 {
@@ -1362,6 +1437,35 @@ void RecordListSort(HWND list, int subitem, int bits)
     }
 }
 
+void SetListSort(HWND list, ListItemCompare compare, void* context, int column, bool ascending)
+{
+    if (ListState* state = StateOf(list))
+    {
+        state->sort = {compare, context, column, ascending, {}};
+        UpdateListViewSort(list, -1, true);
+        ResortList(list);
+    }
+}
+
+void ResortList(HWND list)
+{
+    if (ListState* state = StateOf(list))
+    {
+        Sort(list, state, state->sort.column, false);
+    }
+}
+
+HWND CreateListView(HWND parent, int id, const wchar_t* name, DWORD style, const ListViewHooks* hooks, DWORD extra_styles)
+{
+    const HWND list = CreateControl(parent, WC_LISTVIEWW, name, LVS_REPORT | LVS_SHOWSELALWAYS | style, id);
+    if (list && !AttachListView(list, hooks, extra_styles))
+    {
+        DestroyWindow(list);
+        return nullptr;
+    }
+    return list;
+}
+
 bool AttachListView(HWND list, const ListViewHooks* hooks, DWORD extra_styles)
 {
     return Attach(list, hooks, extra_styles, false);
@@ -1380,7 +1484,6 @@ void RefreshListView(HWND list)
     {
         state->header_theme.reset();
         UpdateFocusRectangle(list);
-        HookParent(list, state);
         RememberWidths(list, state);
     }
     if (HWND header = list ? ListView_GetHeader(list) : nullptr)
@@ -1443,12 +1546,6 @@ void ShowListGridButton(HWND list)
     LayoutGridButton(list, state);
 }
 
-void SetListGridIcons(int dark_icon, int light_icon)
-{
-    g_grid_icons[0] = dark_icon;
-    g_grid_icons[1] = light_icon;
-}
-
 void SetListGridChanged(void (*changed)(void* context, bool shown), void* context, bool (*allow)(void* context, HWND list))
 {
     g_grid_changed = changed;
@@ -1467,51 +1564,6 @@ void SetAllListGridLines(bool shown)
 bool AllListGridLines()
 {
     return g_grid_lines;
-}
-
-LRESULT DrawListGrid(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
-{
-    ListState* state = StateOf(list);
-    if (!state || !g_grid_lines || !draw)
-    {
-        return result;
-    }
-    const StatePin pin(state);
-    // group view sends each group header through the list stages too, the grid follows the rows
-    if (state->grid_rows && draw->dwItemType == LVCDI_GROUP)
-    {
-        return result;
-    }
-    switch (draw->nmcd.dwDrawStage)
-    {
-    case CDDS_PREPAINT:
-        ReadGridEdges(list, state);
-        state->grid_rows = state->model.Direct(list, LVM_ISGROUPVIEWENABLED, 0, 0) != 0;
-        return result | CDRF_NOTIFYPOSTPAINT | (state->grid_rows ? CDRF_NOTIFYITEMDRAW : 0);
-    case CDDS_ITEMPREPAINT:
-        return state->grid_rows && draw->dwItemType == LVCDI_ITEM ? result | CDRF_NOTIFYPOSTPAINT : result;
-    case CDDS_ITEMPOSTPAINT:
-        {
-            RECT row = {};
-            if (state->grid_rows && draw->dwItemType == LVCDI_ITEM && ItemBounds(list, state, static_cast<int>(draw->nmcd.dwItemSpec), &row))
-            {
-                PaintGrid(list, state, draw->nmcd.hdc, row, row.bottom - 1, row.bottom - row.top);
-            }
-            return result;
-        }
-    case CDDS_POSTPAINT:
-        if (state->grid_rows)
-        {
-            PaintGridTail(list, state, draw->nmcd.hdc);
-        }
-        else
-        {
-            PaintGridOnce(list, state, draw->nmcd.hdc);
-        }
-        return result;
-    default:
-        return result;
-    }
 }
 
 bool DrawDialogListView(NMHDR* header, LRESULT* result)
@@ -1537,7 +1589,7 @@ bool DrawDialogListView(NMHDR* header, LRESULT* result)
             draw->clrTextBk = SurfaceColor(header->hwndFrom, colors.panel);
         }
     }
-    *result = DrawListGrid(header->hwndFrom, draw, rows);
+    *result = rows;
     return true;
 }
 
@@ -1560,6 +1612,9 @@ bool SetListColumns(HWND list, const std::vector<ListColumn>& columns, std::span
     const int existing = ColumnCount(list);
     HWND header = ListView_GetHeader(list);
     PaintBatch batch(list, state, -1);
+    // the control paints after every single column
+    const RedrawScope list_redraw(list, RDW_INVALIDATE | RDW_NOERASE | RDW_ALLCHILDREN);
+    const RedrawScope header_redraw(header, 0);
     const auto position = [state](int subitem) { return state ? state->model.Position(subitem) : subitem; };
     for (size_t index = 0; index < columns.size(); ++index)
     {
@@ -1708,10 +1763,6 @@ std::wstring ListCellText(HWND list, int row, int subitem)
 {
     ListState* state = StateOf(list);
     const StatePin pin(state);
-    if (state)
-    {
-        HookParent(list, state);
-    }
     std::vector<wchar_t> buffer;
     std::wstring text;
     ReadCell(list, state, row, subitem, &buffer, &text);
@@ -1729,10 +1780,6 @@ std::wstring SelectedRowsText(HWND list)
     std::erase_if(order, [list](int column) { return ListView_GetColumnWidth(list, column) <= 0; });
     ListState* state = StateOf(list);
     const StatePin pin(state);
-    if (state)
-    {
-        HookParent(list, state);
-    }
     // a closed list answers every next row query with row zero
     const auto next = [&](int row) {
         row = static_cast<int>(state ? state->model.Direct(list, LVM_GETNEXTITEM, static_cast<WPARAM>(row), MAKELPARAM(LVNI_SELECTED, 0)) : ListView_GetNextItem(list, row, LVNI_SELECTED));
@@ -2016,6 +2063,74 @@ bool RunListRowCommand(HWND list, UINT command)
         return true;
     }
     return false;
+}
+
+void TrackListMenu(HMENU menu, HWND list, POINT screen)
+{
+    const HWND parent = GetParent(list);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendListRowCommands(menu, list);
+    const int chosen = TrackContextMenu(menu, screen, parent);
+    if (chosen != 0 && IsWindow(list) && !RunListRowCommand(list, static_cast<UINT>(chosen)))
+    {
+        SendMessageW(parent, WM_COMMAND, chosen, 0);
+    }
+}
+
+namespace
+{
+
+void EnableListCommands(HWND dialog, HWND list, int edit, int remove)
+{
+    const UINT count = ListView_GetSelectedCount(list);
+    for (const int id : {edit, remove})
+    {
+        const HWND button = GetDlgItem(dialog, id);
+        const bool enabled = id == edit ? count == 1 : count > 0;
+        if (button && !enabled && GetFocus() == button)
+        {
+            SendMessageW(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(list), TRUE);
+        }
+        EnableWindow(button, enabled);
+    }
+}
+
+LRESULT CALLBACK ListCommandProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR commands)
+{
+    const HWND list = reinterpret_cast<HWND>(id);
+    const int edit = LOWORD(commands);
+    const int remove = HIWORD(commands);
+    if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(dialog, ListCommandProc, id);
+    }
+    else if (message == WM_COMMAND && LOWORD(wparam) == IDOK && lparam && GetFocus() == list && ListView_GetSelectedCount(list) > 0)
+    {
+        return SendMessageW(dialog, WM_COMMAND, edit, 0);
+    }
+    else if (message == WM_NOTIFY && reinterpret_cast<const NMHDR*>(lparam)->hwndFrom == list)
+    {
+        const UINT code = reinterpret_cast<const NMHDR*>(lparam)->code;
+        const WORD key = code == LVN_KEYDOWN ? reinterpret_cast<const NMLVKEYDOWN*>(lparam)->wVKey : 0;
+        if (code == LVN_ITEMCHANGED)
+        {
+            EnableListCommands(dialog, list, edit, remove);
+        }
+        else if (code == LVN_ITEMACTIVATE || key == VK_F2 || key == VK_DELETE)
+        {
+            return SendMessageW(dialog, WM_COMMAND, key == VK_DELETE ? remove : edit, 0);
+        }
+    }
+    return DefSubclassProc(dialog, message, wparam, lparam);
+}
+
+} // namespace
+
+void SetListCommands(HWND list, int edit, int remove)
+{
+    const HWND dialog = GetParent(list);
+    SetWindowSubclass(dialog, ListCommandProc, reinterpret_cast<UINT_PTR>(list), MAKELONG(edit, remove));
+    EnableListCommands(dialog, list, edit, remove);
 }
 
 bool ListViewItemData(HWND list, int row, LPARAM* data)

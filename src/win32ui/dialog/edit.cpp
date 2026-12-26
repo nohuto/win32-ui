@@ -26,6 +26,7 @@ namespace
 constexpr UINT_PTR kSingleLineSubclassId = 1;
 constexpr UINT_PTR kSelectAllSubclassId = 2;
 constexpr UINT_PTR kSelectOnFocusSubclassId = 3;
+constexpr UINT_PTR kPaddingSubclassId = 4;
 constexpr int kMenuOffsetDip = 8;
 
 LRESULT CALLBACK SelectAllProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
@@ -126,6 +127,46 @@ LRESULT CALLBACK SelectOnFocusProc(HWND edit, UINT message, WPARAM wparam, LPARA
     return DefSubclassProc(edit, message, wparam, lparam);
 }
 
+void PadEdit(HWND edit)
+{
+    const UINT dpi = WindowDpi(edit);
+    const int horizontal = Scale(6, dpi);
+    SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(horizontal, horizontal));
+    RECT rect = {};
+    GetClientRect(edit, &rect);
+    InflateRect(&rect, -horizontal, 0);
+    int pad = Scale(2, dpi);
+    const TEXTMETRICW metrics = FontMetrics(nullptr, edit);
+    if (metrics.tmHeight > 0)
+    {
+        const int available = rect.bottom - rect.top;
+        pad = std::max(pad, (available - static_cast<int>(metrics.tmHeight + metrics.tmExternalLeading)) / 2);
+        const int line = std::min(static_cast<int>(metrics.tmHeight + metrics.tmExternalLeading), std::max(1, available - pad * 2));
+        rect.top += pad;
+        rect.bottom = rect.top + line;
+    }
+    else
+    {
+        InflateRect(&rect, 0, -pad);
+    }
+    SendMessageW(edit, EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
+}
+
+// the edit resets its text rectangle itself
+LRESULT CALLBACK PaddingProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
+{
+    if (message == WM_NCDESTROY)
+    {
+        RemoveWindowSubclass(edit, PaddingProc, id);
+    }
+    const LRESULT result = DefSubclassProc(edit, message, wparam, lparam);
+    if (message == WM_SIZE || message == WM_SETFONT || message == WM_THEMECHANGED)
+    {
+        PadEdit(edit);
+    }
+    return result;
+}
+
 } // namespace
 
 void KeepSingleLine(HWND edit)
@@ -165,31 +206,10 @@ void SelectAllOnFocus(HWND edit)
 
 void SetEditPadding(HWND edit)
 {
-    if (!edit)
+    if (EnsureSubclass(edit, PaddingProc, kPaddingSubclassId))
     {
-        return;
+        PadEdit(edit);
     }
-    const UINT dpi = WindowDpi(edit);
-    const int horizontal = Scale(6, dpi);
-    SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(horizontal, horizontal));
-    RECT rect = {};
-    GetClientRect(edit, &rect);
-    InflateRect(&rect, -horizontal, 0);
-    int pad = Scale(2, dpi);
-    const TEXTMETRICW metrics = FontMetrics(nullptr, edit);
-    if (metrics.tmHeight > 0)
-    {
-        const int available = rect.bottom - rect.top;
-        pad = std::max(pad, (available - static_cast<int>(metrics.tmHeight + metrics.tmExternalLeading)) / 2);
-        const int line = std::min(static_cast<int>(metrics.tmHeight + metrics.tmExternalLeading), std::max(1, available - pad * 2));
-        rect.top += pad;
-        rect.bottom = rect.top + line;
-    }
-    else
-    {
-        InflateRect(&rect, 0, -pad);
-    }
-    SendMessageW(edit, EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
 }
 
 UINT ShowEditContextMenu(HWND edit, LPARAM screen_point, const EditMenuCommand* extra)

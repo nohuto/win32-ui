@@ -1,7 +1,7 @@
 // Copyright (C) 2026 nohuto
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-#include "win32ui/menu/menu_bar.h"
+#include "win32ui/menu/menu_bar_internal.h"
 
 #include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/gdi/gdi_cache.h"
@@ -50,7 +50,7 @@ const MenuBar::Item* MenuBar::Find(ULONG_PTR data) const
     return item == items_.end() ? nullptr : item->get();
 }
 
-void MenuBar::Attach(HWND window, HMENU bar)
+bool MenuBar::Attach(HWND window, HMENU bar)
 {
     HMENU old = GetMenu(window);
     if (!SetMenu(window, bar))
@@ -59,7 +59,7 @@ void MenuBar::Attach(HWND window, HMENU bar)
         {
             DestroyMenu(bar);
         }
-        return;
+        return false;
     }
     if (old && old != bar)
     {
@@ -68,6 +68,7 @@ void MenuBar::Attach(HWND window, HMENU bar)
     }
     window_ = window;
     menu_ = bar;
+    return true;
 }
 
 void MenuBar::ApplyTheme()

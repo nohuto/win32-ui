@@ -33,7 +33,7 @@ class PostedPayload
     PostedPayload& operator=(const PostedPayload&) = delete;
 };
 
-// on true the queued message owns it, take it in the handler or drain the queue before the window is destroyed
+// on true the queued message owns it, take it in the handler or discard it before the window is destroyed
 template <typename T>
 bool PostPayload(HWND hwnd, UINT message, WPARAM wparam, std::unique_ptr<T>& payload)
 {
@@ -47,11 +47,29 @@ bool PostPayload(HWND hwnd, UINT message, WPARAM wparam, std::unique_ptr<T>& pay
     return true;
 }
 
+// waits for room in a full queue, false after cancel or without the window
+bool PostWhenRoom(HWND window, UINT message, WPARAM wparam, LPARAM lparam, const std::atomic_bool& cancel) noexcept;
+
+template <typename T>
+bool PostPayload(HWND window, UINT message, WPARAM wparam, std::unique_ptr<T>& payload, const std::atomic_bool& cancel)
+{
+    static_assert(std::is_base_of_v<PostedPayload, T>);
+    if (!PostWhenRoom(window, message, wparam, reinterpret_cast<LPARAM>(static_cast<PostedPayload*>(payload.get())), cancel))
+    {
+        return false;
+    }
+    payload.release();
+    return true;
+}
+
 template <typename T>
 std::unique_ptr<T> TakePayload(LPARAM lparam)
 {
     return std::unique_ptr<T>(static_cast<T*>(reinterpret_cast<PostedPayload*>(lparam)));
 }
+
+// deletes what is still queued for a window that closes
+void DiscardPayloads(HWND window, UINT message) noexcept;
 
 // one thread calls Start, Cancel and Join, never the task itself
 class Session

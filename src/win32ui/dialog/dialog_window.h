@@ -100,10 +100,14 @@ class DialogWindow
     friend bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool prepare, int icon);
     friend void EndDialogWindow(HWND dialog, INT_PTR result);
     friend HWND ModalOwner(HWND owner);
+    friend bool TranslateModelessDialog(MSG* message);
+    friend void ReapplyFontsToDialogs();
     friend HMONITOR OpeningMonitor(HWND dialog, RECT* target);
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
     void ApplyFonts(HFONT previous);
+    void ChangeFonts(FontSet& next, int from, int to, const RECT* rect);
+    void ReapplyFont();
     void FinishControls(const std::vector<HWND>& from_template);
     bool CreateTemplateWindow(HWND root_owner, const wchar_t* template_name);
     void InitTemplate();

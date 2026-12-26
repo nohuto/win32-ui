@@ -143,11 +143,13 @@ RedrawScope::~RedrawScope()
 {
     if (window_)
     {
+        const DWORD error = GetLastError();
         SendMessageW(window_, WM_SETREDRAW, TRUE, 0);
         if (flags_)
         {
             RedrawWindow(window_, nullptr, nullptr, flags_);
         }
+        SetLastError(error);
     }
 }
 

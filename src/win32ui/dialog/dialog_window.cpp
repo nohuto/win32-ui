@@ -7,6 +7,7 @@
 #include "win32ui/dialog/dialog_layout_internal.h"
 #include "win32ui/dialog/dialog_window_internal.h"
 #include "win32ui/dialog/edit.h"
+#include "win32ui/gdi/fonts_internal.h"
 #include "win32ui/handle_owner.h"
 #include "win32ui/list_view/list_view_internal.h"
 #include "win32ui/system_api.h"
@@ -402,6 +403,25 @@ void ReapplyThemeToDialogs()
     }
 }
 
+void ReapplyFontsToDialogs()
+{
+    const std::vector<HWND> dialogs = g_open_dialogs;
+    for (HWND dialog : dialogs)
+    {
+        if (DialogWindow* window = DialogWindow::FromWindow(dialog))
+        {
+            window->ReapplyFont();
+        }
+    }
+}
+
+bool TranslateModelessDialog(MSG* message)
+{
+    const HWND root = GetAncestor(message->hwnd, GA_ROOT);
+    const DialogWindow* dialog = DialogWindow::FromWindow(root);
+    return dialog && dialog->modeless_ && IsWindowEnabled(root) && (PressDefaultOnReturn(root, *message) || IsDialogMessageW(root, message));
+}
+
 INT_PTR RunProcDialog(HWND owner, const wchar_t* template_name, DLGPROC proc, LPARAM param, ProcDialogLayout layout)
 {
     ProcDialog dialog(proc, param);
@@ -627,15 +647,12 @@ void DialogWindow::CenterOnOwner()
 void DialogWindow::FocusInitial()
 {
     SendMessageW(hwnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
-    HWND first = GetNextDlgTabItem(hwnd_, nullptr, FALSE);
-    HWND preferred = initial_focus();
-    if (!preferred || !IsWindowEnabled(preferred))
+    HWND focus = initial_focus();
+    if (!focus || !IsWindowEnabled(focus))
     {
-        const LRESULT default_id = SendMessageW(hwnd_, DM_GETDEFID, 0, 0);
-        preferred = HIWORD(default_id) == DC_HASDEFID ? GetDlgItem(hwnd_, LOWORD(default_id)) : nullptr;
+        focus = GetNextDlgTabItem(hwnd_, nullptr, FALSE);
     }
-    SetFocus(preferred && IsWindowEnabled(preferred) ? preferred : first ? first
-                                                                         : hwnd_);
+    SetFocus(focus ? focus : hwnd_);
 }
 
 bool DialogWindow::OpenModeless(HWND owner, const wchar_t* template_name)
@@ -679,7 +696,6 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
         const BOOL got = GetMessageW(&message, nullptr, 0, 0);
         if (got == 0)
         {
-            PostQuitMessage(static_cast<int>(message.wParam));
             break;
         }
         if (got == -1)
@@ -713,6 +729,11 @@ INT_PTR DialogWindow::RunModal(HWND owner, const wchar_t* template_name)
     if (IsWindow(hwnd_))
     {
         DestroyWindow(hwnd_);
+    }
+    // a dialog that empties its queue on close would take an earlier one
+    if (message.message == WM_QUIT)
+    {
+        PostQuitMessage(static_cast<int>(message.wParam));
     }
     if (result_ == -1)
     {
@@ -783,6 +804,53 @@ void DialogWindow::ApplyFonts(HFONT previous)
         },
         reinterpret_cast<LPARAM>(&pass)
     );
+}
+
+void DialogWindow::ChangeFonts(FontSet& next, int from, int to, const RECT* rect)
+{
+    // scale controls before changing fonts, combo boxes remeasure height with the new font
+    ScaleControls(from, to);
+    resizer_.Rescale(from, to);
+    if (next.ui())
+    {
+        std::swap(fonts_, next);
+        ApplyFonts(next.ui());
+    }
+    ApplySuggestedRect(hwnd_, rect);
+    if (created_)
+    {
+        LayOutAgain(hwnd_);
+    }
+}
+
+void LayOutAgain(HWND window)
+{
+    if (!IsIconic(window))
+    {
+        RECT client = {};
+        GetClientRect(window, &client);
+        SendMessageW(window, WM_SIZE, SIZE_RESTORED, MAKELPARAM(client.right, client.bottom));
+    }
+}
+
+void DialogWindow::ReapplyFont()
+{
+    if (IsUIFont(fonts_.ui(), fonts_.dpi()))
+    {
+        return;
+    }
+    FontSet next;
+    next.Create(fonts_.dpi());
+    const int from = fonts_.line_height();
+    const int to = next.ui() ? next.line_height() : from;
+    RECT rect = {};
+    RECT client = {};
+    GetWindowRect(hwnd_, &rect);
+    GetClientRect(hwnd_, &client);
+    rect.right += MulDiv(client.right, to, from) - client.right;
+    rect.bottom += MulDiv(client.bottom, to, from) - client.bottom;
+    ChangeFonts(next, from, to, &rect);
+    FitDialogText(hwnd_);
 }
 
 void DialogWindow::Relayout()
@@ -908,17 +976,7 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
             const UINT previous = fonts_.dpi();
             FontSet next;
             next.Create(HIWORD(wparam));
-            const UINT target = next.ui() ? next.dpi() : previous;
-            // scale controls before changing fonts, combo boxes remeasure height with the new font
-            ScaleControls(previous, target);
-            resizer_.Rescale(previous, target);
-            if (next.ui())
-            {
-                std::swap(fonts_, next);
-                ApplyFonts(next.ui());
-            }
-            ApplySuggestedRect(hwnd_, reinterpret_cast<const RECT*>(lparam));
-            Relayout();
+            ChangeFonts(next, previous, next.ui() ? next.dpi() : previous, reinterpret_cast<const RECT*>(lparam));
             return 0;
         }
     default:

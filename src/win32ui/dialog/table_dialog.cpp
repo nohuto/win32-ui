@@ -7,7 +7,7 @@
 #include "win32ui/dialog/dialog_metrics.h"
 #include "win32ui/dialog/dialog_window.h"
 #include "win32ui/dialog/dialog_window_internal.h"
-#include "win32ui/dialog/message_dialog_internal.h"
+#include "win32ui/dialog/message_dialog.h"
 #include "win32ui/gdi/fonts.h"
 #include "win32ui/list_view/list_view.h"
 #include "win32ui/list_view/list_view_internal.h"
@@ -39,7 +39,6 @@ struct State
     std::vector<HWND> titles;
     std::vector<HWND> lists;
     std::vector<int> heights;
-    SortKeys sorts;
     int title_height = 0;
     UINT layout_dpi = 0;
     int min_width_dip = 0;
@@ -268,7 +267,7 @@ bool CreateLists(HWND dialog, State* state)
         least_list = std::max(least_list, chrome + row);
         state->titles.push_back(title);
         state->lists.push_back(list);
-        state->sorts.emplace_back(-1, true);
+        SetListSort(list, CompareTextRows, const_cast<TextRows*>(&table.rows));
     }
     const RECT bottom = ControlRect(dialog, IDOK);
     RECT window = {};
@@ -365,14 +364,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             const auto list = std::find(state->lists.begin(), state->lists.end(), header->hwndFrom);
             const auto* change = reinterpret_cast<const NMLISTVIEW*>(lparam);
             const size_t index = static_cast<size_t>(list - state->lists.begin());
-            if (list != state->lists.end() && header->code == LVN_COLUMNCLICK)
-            {
-                auto& [column, direction] = state->sorts[index];
-                bool ascending = direction;
-                SortListViewItems(*list, change->iSubItem, true, &column, &ascending, nullptr, CompareTextRows, const_cast<TextRows*>(&state->spec->tables[index].rows));
-                direction = ascending;
-                return TRUE;
-            }
             if (list != state->lists.end() && header->code == LVN_ITEMCHANGED && state->ready && HasChecks(*state, index) && ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK) &&
                 change->iItem >= 0)
             {
@@ -404,9 +395,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
             return TRUE;
         case IDOK:
             CopyTextOrShowError(dialog, TablesText(*state));
-            return TRUE;
-        case IDCANCEL:
-            EndDialogWindow(dialog, IDCANCEL);
             return TRUE;
         default:
             return FALSE;

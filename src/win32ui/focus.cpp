@@ -3,6 +3,8 @@
 
 #include "win32ui/focus.h"
 
+#include "win32ui/window.h"
+
 #include <commctrl.h>
 
 #include <algorithm>
@@ -127,7 +129,9 @@ HWND ActivationFocus(HWND window, WPARAM wparam, HWND* last) noexcept
         const HWND focus = GetFocus();
         if (IsChild(window, focus))
         {
-            *last = focus;
+            // a rename box ends with the focus
+            const HWND parent = GetParent(focus);
+            *last = ClassIs(parent, WC_LISTVIEWW) || ClassIs(parent, WC_TREEVIEWW) ? parent : focus;
         }
         return nullptr;
     }

@@ -20,8 +20,6 @@ enum class TextRole
 };
 
 void ApplyThemeToWindow(HWND window);
-void ReapplyTheme(HWND top_level);
-void ReapplyFonts(HWND root, HFONT font);
 HBRUSH ThemeControlColor(UINT message, HDC hdc, HWND control);
 bool ThemeCustomDraw(NMHDR* header, LRESULT* result);
 void SetTextRole(HWND label, TextRole role);
