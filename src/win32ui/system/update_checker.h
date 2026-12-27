@@ -32,6 +32,9 @@ struct UpdateSpec
     std::function<std::wstring()> setup_arguments;
 };
 
+// data next to the exe, empty for a copy the inno setup behind this key installed
+std::wstring PortableDataDirectory(const wchar_t* uninstall_key);
+
 struct UpdatePayload;
 
 // checks the latest release and downloads it after asking, the app closes its work and starts a pending setup itself

@@ -242,6 +242,17 @@ std::wstring RandomFileSuffix(const wchar_t* extension)
     return std::wstring(suffix) + (extension ? extension : L"");
 }
 
+bool IsWritableDirectory(const wchar_t* path)
+{
+    if (EnsureDirectory(path) != ERROR_SUCCESS)
+    {
+        return false;
+    }
+    const std::wstring probe = JoinPath(path, RandomFileSuffix(L".probe"));
+    const UniqueFile file(CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    return static_cast<bool>(file);
+}
+
 DWORD TempDirectory(std::wstring* path)
 {
     static const auto temp_path2 = ImportProc<DWORD(WINAPI*)(DWORD, LPWSTR)>(L"kernel32.dll", "GetTempPath2W");

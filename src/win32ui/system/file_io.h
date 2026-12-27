@@ -30,6 +30,8 @@ std::wstring FileReadErrorText(DWORD error);
 DWORD WriteAll(HANDLE file, std::string_view bytes);
 
 std::wstring RandomFileSuffix(const wchar_t* extension);
+// tries a file in it, a missing directory is created
+bool IsWritableDirectory(const wchar_t* path);
 // GetTempPath2W where it exists, SYSTEM then gets SystemTemp
 DWORD TempDirectory(std::wstring* path);
 DWORD CreateTempFolder(std::wstring_view prefix, std::wstring* path);

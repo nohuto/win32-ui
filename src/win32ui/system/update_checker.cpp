@@ -127,6 +127,23 @@ const wchar_t* InstallScope(const wchar_t* uninstall_key)
     return nullptr;
 }
 
+} // namespace
+
+std::wstring PortableDataDirectory(const wchar_t* uninstall_key)
+{
+    const std::wstring directory = ModuleDirectory();
+    bool installed = directory.empty() || InstallScope(uninstall_key);
+    // the entry of a setup for one user is missing for others, its uninstaller isnt
+    ForEachFile(JoinPath(directory, L"unins???.exe").c_str(), [&](const WIN32_FIND_DATAW&) {
+        installed = true;
+        return false;
+    });
+    return installed ? std::wstring() : JoinPath(directory, L"data");
+}
+
+namespace
+{
+
 std::wstring ReleasePage(const UpdateSpec& spec, const std::wstring& tag)
 {
     std::wstring page = std::wstring(L"https://github.com/") + spec.repository + L"/releases";
