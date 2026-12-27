@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cwchar>
 #include <limits>
 #include <new>
 #include <optional>
@@ -47,6 +48,30 @@ void DeleteSetup(std::wstring& path) noexcept
         path.resize(separator);
         RemoveDirectoryW(path.c_str());
     }
+}
+
+// a setup that closed the app was still running when the app deleted its download
+void DeleteOldSetups(const UpdateSpec& spec)
+{
+    std::wstring temp;
+    if (TempDirectory(&temp) != ERROR_SUCCESS)
+    {
+        return;
+    }
+    const std::wstring prefix = std::wstring(spec.app) + L"-";
+    const size_t length = prefix.size() + RandomFileSuffix(L"").size() - 1;
+    ForEachFile(JoinPath(temp, prefix + L"*").c_str(), [&](const WIN32_FIND_DATAW& folder) {
+        if ((folder.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY && std::wcslen(folder.cFileName) == length)
+        {
+            const std::wstring path = JoinPath(temp, folder.cFileName);
+            ForEachFile(JoinPath(path, prefix + L"Setup-*.exe").c_str(), [&](const WIN32_FIND_DATAW& file) {
+                std::wstring setup = JoinPath(path, file.cFileName);
+                DeleteSetup(setup);
+                return true;
+            });
+        }
+        return true;
+    });
 }
 
 } // namespace
@@ -388,6 +413,10 @@ void UpdateChecker::Check(bool silent)
         payload->installed = InstallScope(spec_.uninstall_key) != nullptr;
         try
         {
+            if (payload->installed)
+            {
+                DeleteOldSetups(spec_);
+            }
             const std::wstring url = std::wstring(L"https://api.github.com/repos/") + spec_.repository + L"/releases/latest";
             std::string json;
             payload->error = FetchRelease(spec_, url, kMaxReleaseJsonBytes, cancel, &json);
@@ -447,7 +476,10 @@ void UpdateChecker::Apply(LPARAM lparam)
     }
     session_.Join();
     const bool downloaded = std::exchange(download_pending_, false);
-    spec_.status({});
+    if (downloaded)
+    {
+        spec_.status({});
+    }
     if (payload->setup_exited)
     {
         setup_running_ = false;
