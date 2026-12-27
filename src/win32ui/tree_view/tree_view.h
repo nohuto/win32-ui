@@ -20,9 +20,9 @@ struct TreeViewHooks
     void* context = nullptr;
 };
 
-// call on the thread of the tree, hooks (may be null) outlive it
+// call on the thread of the tree, hooks can be null or have to outlive it
 bool AttachTreeView(HWND tree, const TreeViewHooks* hooks);
-// typed text still extends, so Backspace belongs to the tree
+// while true typed keys and backspace belong to the tree
 bool TreeTypeSearchActive(HWND tree);
 
 std::wstring TreeItemText(HWND tree, HTREEITEM item);

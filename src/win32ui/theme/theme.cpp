@@ -57,7 +57,7 @@ void AllowDarkForWindow(HWND window, bool dark)
 
 void SetCaptionDark(HWND window, bool dark)
 {
-    // earlier windows builds use attribute 19 for dark captions
+    // DWMWA_USE_IMMERSIVE_DARK_MODE, earlier builds use 19
     const BOOL value = dark ? TRUE : FALSE;
     if (FAILED(DwmSetWindowAttribute(window, 20, &value, sizeof(value))))
     {
@@ -147,7 +147,6 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     const UINT format = (multiline ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS) | (show_cues ? 0 : DT_HIDEPREFIX);
     if (multiline)
     {
-        // native vertical centering requires a single line
         RECT measured = text_rect;
         DrawTextW(hdc, text.c_str(), -1, &measured, format | DT_CALCRECT);
         text_rect.top += std::max(0, static_cast<int>((text_rect.bottom - text_rect.top) - (measured.bottom - measured.top)) / 2);
@@ -155,7 +154,7 @@ LRESULT DrawCheckBox(const NMCUSTOMDRAW* draw)
     SetBkMode(hdc, TRANSPARENT);
     const COLORREF old_color = SetTextColor(hdc, disabled ? colors.muted_text : colors.text);
     DrawTextW(hdc, text.c_str(), -1, &text_rect, format);
-    // the dots of a focus rect depend on the text color
+    // dots of a focus rect depend on the text color
     SetTextColor(hdc, old_color);
 
     if (focused && show_cues)
@@ -267,7 +266,6 @@ void PaintComboBox(HWND combo, HDC hdc, bool hover)
 
 LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR hot)
 {
-    // owner drawn items can store data in place of text
     const LONG_PTR combo_style = GetWindowLongPtrW(combo, GWL_STYLE);
     const bool paint = !ThemeHighContrast() && (combo_style & CBS_DROPDOWNLIST) != CBS_SIMPLE && !(combo_style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE));
     switch (message)
@@ -320,7 +318,7 @@ LRESULT CALLBACK ComboProc(HWND combo, UINT message, WPARAM wparam, LPARAM lpara
     case WM_PAINT:
         if (paint)
         {
-            // editable combo text paints over the buffer
+            // edit area isnt painted here, a buffer would overwrite it
             if ((combo_style & CBS_DROPDOWNLIST) != CBS_DROPDOWN)
             {
                 PaintBuffered(combo);
@@ -359,7 +357,7 @@ void PaintGroupBox(HWND group, HDC hdc)
         text_rect.right = text_rect.left + text_size.cx + 4;
         text_rect.bottom = text_rect.top + text_size.cy;
     }
-    // callers printing the client can supply their own clip region
+    // WM_PRINTCLIENT callers can have their own clip region
     const int saved = text.empty() ? 0 : SaveDC(hdc);
     if (saved)
     {
@@ -422,7 +420,6 @@ LRESULT CALLBACK GroupBoxProc(HWND group, UINT message, WPARAM wparam, LPARAM lp
     return DefSubclassProc(group, message, wparam, lparam);
 }
 
-// dark trees skip native erase to avoid a window color flash
 LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     switch (message)
@@ -472,7 +469,6 @@ void PaintCheckImages(HWND window)
     const int first = tree ? 1 : 0;
     for (int index = first; index < first + 2; ++index)
     {
-        // a new section is transparent
         const UniqueNative<HBITMAP, DeleteObject> bitmap(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, nullptr, nullptr, 0));
         const HGDIOBJ old = SelectObject(dc.get(), bitmap.get());
         const RECT box = {0, 0, width, height};
@@ -482,7 +478,6 @@ void PaintCheckImages(HWND window)
     }
 }
 
-// what lists and trees leave light, the rename box, the check boxes and a disabled list
 LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_THEMECHANGED || message == WM_SYSCOLORCHANGE)
@@ -503,7 +498,7 @@ LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM l
         SetBkColor(hdc, CurrentThemeColors().panel);
         return reinterpret_cast<LRESULT>(ThemeBrush(ThemeFill::kPanel));
     }
-    // a list that hears it is disabled paints a light background, windows blocks the input itself
+    // list that gets WM_ENABLE FALSE paints a light background, windows blocks the input itself
     if (message == WM_ENABLE && ClassIs(owner, WC_LISTVIEWW))
     {
         const bool own = ThemeDark() && !ThemeHighContrast();
@@ -521,7 +516,7 @@ LRESULT CALLBACK LabelEditProc(HWND owner, UINT message, WPARAM wparam, LPARAM l
 
 LPCWSTR RoleProperty();
 
-// a disabled label gets a white edge from the control, drawn as an enabled one it takes the muted color
+// control draws a disabled label with a white edge, an enabled one takes the muted color
 LRESULT CALLBACK StaticProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_NCDESTROY)
@@ -544,7 +539,6 @@ LRESULT CALLBACK StaticProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     return result;
 }
 
-// the frame around the drop-down calendar
 LRESULT CALLBACK DateFrameProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_NCDESTROY)
@@ -587,7 +581,7 @@ LRESULT CALLBACK DateProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
         }
         break;
     case WM_NOTIFY:
-        // the drop-down calendar is there before its first notification
+        // drop down calendar exists before its first notification
         if (HWND calendar = ClassIs(window, DATETIMEPICK_CLASSW) ? DateTime_GetMonthCal(window) : nullptr)
         {
             EnsureSubclass(calendar, DateProc, kDateSubclassId);
@@ -605,12 +599,12 @@ void ApplyControl(HWND window)
     wchar_t name[64] = {};
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
     const ThemeColors& colors = CurrentThemeColors();
-    // keep the header sort arrow visible outside contrast mode
+    // keeps the sort arrow visible
     if (ClassIs(name, WC_HEADERW))
     {
         SetThemeClass(window, L"DarkMode_ItemsView", L"ItemsView");
     }
-    // the class of the other controls takes the visual style from a progress bar
+    // class of the other controls takes the visual style from a progress bar
     else if (!ClassIs(name, PROGRESS_CLASSW))
     {
         SetThemeClass(window);
@@ -636,7 +630,7 @@ void ApplyControl(HWND window)
         ListView_SetTextBkColor(window, background);
         SetThemeClass(ListView_GetToolTips(window));
         EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
-        // a disabled list with rows keeps its old background without the first one
+        // disabled list with rows keeps its old background without the first message
         SendMessageW(window, WM_ENABLE, TRUE, 0);
         SendMessageW(window, WM_ENABLE, IsWindowEnabled(window), 0);
         PaintCheckImages(window);
@@ -675,7 +669,6 @@ void ApplyControl(HWND window)
 
 LPCWSTR RoleProperty()
 {
-    // a global atom reference outlives the process unless it is deleted
     static const UniqueNative<ATOM, GlobalDeleteAtom> atom(GlobalAddAtomW(L"win32ui.TextRole"));
     return MAKEINTATOM(atom.get());
 }
@@ -794,7 +787,7 @@ void ThemeTooltips()
 
 void ReapplyTheme(HWND top_level)
 {
-    // setting a theme sends a synchronous theme change notification
+    // SetWindowTheme sends WM_THEMECHANGED at once
     static bool reapplying = false;
     if (!top_level || !IsWindow(top_level) || reapplying)
     {
@@ -913,7 +906,7 @@ TextRole GetTextRole(HWND label)
 
 bool SetupDialogList(HWND list, const ListViewHooks* hooks, DWORD extra_styles, std::vector<ListColumn> columns)
 {
-    // state images follow the theme of the list when check boxes are enabled
+    // before the check boxes are enabled, their images follow the theme of the list
     ApplyThemeToWindow(list);
     if (!AttachDialogListView(list, hooks, extra_styles))
     {

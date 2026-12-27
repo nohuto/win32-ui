@@ -32,12 +32,12 @@ struct TreeState
 {
     const TreeViewHooks* hooks = nullptr;
     int pins = 1;
-    // class procedure, reads skip the subclass layers (about 0.7 us each per item)
+    // class procedure, each subclass layer costs about 0.7 us per read
     WNDPROC native = nullptr;
     TypedText typed;
     // expanded by the Right key, its children come first while it stays selected
     HTREEITEM descend = nullptr;
-    // character numpad + - * produce isnt search text
+    // numpad + - * also send a character, it isnt search text
     bool skip_char = false;
 };
 
@@ -53,7 +53,7 @@ TreeState* StateOf(HWND tree)
     return reinterpret_cast<TreeState*>(state);
 }
 
-// null for a tree of another thread, which must not run the class procedure here
+// null for a tree of another thread, its class procedure must not run here
 WNDPROC NativeOf(HWND tree)
 {
     const TreeState* state = StateOf(tree);
@@ -98,13 +98,11 @@ std::wstring_view ReadText(HWND tree, WNDPROC native, HTREEITEM item, std::vecto
         {
             return {};
         }
-        // callback item can answer with its own buffer
         if (value.pszText != buffer->data())
         {
             return value.pszText;
         }
         const size_t length = wcsnlen(buffer->data(), buffer->size());
-        // full buffer may have cut the text
         if (length + 1 < buffer->size() || buffer->size() >= kMaxItemText)
         {
             return {buffer->data(), length};
@@ -113,7 +111,6 @@ std::wstring_view ReadText(HWND tree, WNDPROC native, HTREEITEM item, std::vecto
     }
 }
 
-// children of group items included, one pass over the items
 HTREEITEM Search(HWND tree, TreeState* state, HTREEITEM parent, HTREEITEM start)
 {
     // [0] from start on, [1] before start
@@ -131,7 +128,6 @@ HTREEITEM Search(HWND tree, TreeState* state, HTREEITEM parent, HTREEITEM start)
         }
         HTREEITEM* found = text.size() == state->typed.text.size() ? exact : prefix;
         found[side] = found[side] ? found[side] : item;
-        // nothing comes before an exact match from start on
         return found == exact && side == 0;
     };
     for (HTREEITEM item = FirstChild(tree, state->native, parent); item; item = Next(tree, state->native, TVGN_NEXT, item))
@@ -199,7 +195,7 @@ bool TypeToSelect(HWND tree, TreeState* state, wchar_t character)
     {
         target = SearchChildren(tree, state, selected);
     }
-    // search and selection run callbacks that can close the tree, a new tree can then take its handle value
+    // callbacks can close the tree, a new one can take its handle value
     if (!target || StateOf(tree) != state)
     {
         return true;
@@ -221,7 +217,6 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     {
     case WM_KEYDOWN:
         state->skip_char = wparam == VK_ADD || wparam == VK_SUBTRACT || wparam == VK_MULTIPLY;
-        // moving starts new typed text, only Right on a collapsed item descends
         if (wparam == VK_RIGHT || wparam == VK_LEFT || wparam == VK_UP || wparam == VK_DOWN || wparam == VK_HOME || wparam == VK_END || wparam == VK_PRIOR || wparam == VK_NEXT)
         {
             state->typed.text.clear();
@@ -269,7 +264,7 @@ LRESULT CALLBACK TreeProc(HWND tree, UINT message, WPARAM wparam, LPARAM lparam,
     case WM_NCDESTROY:
         RemoveWindowSubclass(tree, TreeProc, kTreeSubclassId);
         state->hooks = nullptr;
-        // reads of a pinned search answer 0, also when a new tree takes the handle value
+        // search still running on this state gets 0 from every read
         state->native = DefWindowProcW;
         --state->pins;
         break;
@@ -303,7 +298,7 @@ bool AttachTreeView(HWND tree, const TreeViewHooks* hooks)
     TreeView_SetExtendedStyle(tree, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
     AttachThemedBorder(tree);
     ApplyThemeToWindow(tree);
-    // a tree doesn't report its window text as its name
+    // trees dont report their window text as accessible name
     if (const std::wstring name = WindowText(tree); !name.empty())
     {
         SetAccessibleName(tree, name);
@@ -382,7 +377,7 @@ HTREEITEM ContextMenuTreeItem(HWND tree, LPARAM screen_point, POINT* screen)
 
 void SetTreeChecksBelow(HWND tree, HTREEITEM item, bool checked)
 {
-    // no recursion for deep chains, a handler that destroys the tree nulls every query and ends the walk
+    // no recursion for deep chains, a destroyed tree answers null and ends the walk
     for (HTREEITEM current = item ? TreeView_GetChild(tree, item) : nullptr; current;)
     {
         TreeView_SetCheckState(tree, current, checked);

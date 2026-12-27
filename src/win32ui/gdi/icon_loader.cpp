@@ -38,7 +38,7 @@ HICON LoadIconImage(HMODULE module, PCWSTR name, int pixels)
     return static_cast<HICON>(LoadImageW(module, name, IMAGE_ICON, pixels, pixels, module ? LR_DEFAULTCOLOR : LR_LOADFROMFILE));
 }
 
-// device errors behind a mapped view surface as in-page faults at the read
+// device errors of a mapped view arrive as in page faults at the read
 int ViewFault(const EXCEPTION_RECORD* record, const BYTE* view, ULONGLONG length)
 {
     const ULONG_PTR offset = record->ExceptionInformation[1] - reinterpret_cast<ULONG_PTR>(view);
@@ -46,7 +46,7 @@ int ViewFault(const EXCEPTION_RECORD* record, const BYTE* view, ULONGLONG length
     return inside ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
 }
 
-// shell resource lookup can silently redirect to satellite files, ntdll resource walks trust every offset in the file
+// own parser, shell lookup can redirect to satellite files, ntdll trusts every offset in the file
 DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, std::vector<BYTE>* copy, UniqueIcon* icon)
 {
     auto* base = static_cast<BYTE*>(file.view.get());
@@ -97,7 +97,6 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, std::vector
             return ERROR_RESOURCE_NAME_NOT_FOUND;
         }
         const ULONGLONG headers = std::min<ULONGLONG>(wide ? pe64.OptionalHeader.SizeOfHeaders : pe32.OptionalHeader.SizeOfHeaders, length);
-        // dword alignment for typed directory reads
         const auto span = [&](DWORD rva, DWORD bytes) -> BYTE* {
             if (ULONGLONG{rva} + bytes <= headers)
             {
@@ -157,7 +156,7 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, std::vector
             {
                 return nullptr;
             }
-            // user32 swallows in-page faults in its input, copying here keeps device errors on the view fault filter
+            // user32 swallows in page faults of its input, the copy brings them to ViewFault
             copy->resize(item->Size);
             std::memcpy(copy->data(), bits, item->Size);
             return copy->data();
@@ -176,13 +175,13 @@ DWORD LoadModuleIcon(const IconFile& file, int selector, int pixels, std::vector
         const auto languages = below(group);
         if (languages.empty())
         {
-            // callers try a companion file on 1814, a damaged directory must not look like a missing group
+            // callers try a companion file for a missing group, not for a damaged directory
             return group || malformed ? ERROR_INVALID_DATA : ERROR_RESOURCE_NAME_NOT_FOUND;
         }
         const auto* preferred = find(languages, GetThreadUILanguage());
         const auto* language = preferred ? preferred : &languages.front();
         ULONG bytes = 0;
-        // lookup takes no size, the directory has a six byte header and fourteen bytes per image
+        // lookup takes no size, six byte header and fourteen bytes per image
         auto* directory = data(language, &bytes);
         const auto* header = reinterpret_cast<const WORD*>(directory);
         if (!directory || bytes < 6 || header[0] || header[1] != 1 || !header[2] || header[2] > (bytes - 6) / 14)
@@ -249,7 +248,6 @@ HICON LoadSystemIcon(PCWSTR id, int size, UINT dpi)
     HICON icon = LoadScaledDown(nullptr, id, IconSize(size, dpi));
     if (!icon)
     {
-        // copy shared icons so callers always own the result
         if (HICON shared = LoadIconW(nullptr, id))
         {
             icon = CopyIcon(shared);

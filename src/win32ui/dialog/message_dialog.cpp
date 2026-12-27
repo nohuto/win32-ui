@@ -86,7 +86,6 @@ class MessageDialog final : public DialogWindow
         {
             SetWindowLongPtrW(hwnd(), GWL_STYLE, GetWindowLongPtrW(hwnd(), GWL_STYLE) | WS_THICKFRAME);
         }
-        // the first layout sets the height
         SetClientSize(hwnd(), client_width(), 0, dpi());
         if (spec_.icon)
         {
@@ -100,7 +99,7 @@ class MessageDialog final : public DialogWindow
         if (!details_.empty())
         {
             const DWORD style = WS_TABSTOP | ES_READONLY | (multiline_ ? ES_MULTILINE | ES_AUTOVSCROLL : ES_AUTOHSCROLL);
-            // edit creation fails when text exceeds the default 32767 character limit
+            // edit creation fails with text beyond the default limit of 32767 characters
             details_box_ = CreateControl(hwnd(), WC_EDITW, L"", style, kMessageDetailsId);
             SendMessageW(details_box_, EM_SETLIMITTEXT, 0, 0);
             SetWindowTextW(details_box_, details_.c_str());
@@ -159,7 +158,7 @@ class MessageDialog final : public DialogWindow
             int lines = 1;
             if (multiline_)
             {
-                // the edit also breaks after hyphens, so it counts its own lines at this width
+                // edit also breaks after hyphens, so it counts its own lines at this width
                 Place(details_box_, text_x, y, text_width, Px(metrics::kControlHeight));
                 lines = static_cast<int>(SendMessageW(details_box_, EM_GETLINECOUNT, 0, 0));
                 if (!sized_ && lines > kMaxDetailLines)
@@ -323,7 +322,7 @@ class AboutDialog final : public DialogWindow
     HWND ok_ = nullptr;
 };
 
-// the font picker and the file dialog share this class, a cancel closes them too
+// font picker and file dialog share this class, a cancel closes them too
 BOOL CALLBACK CancelMessageBox(HWND window, LPARAM)
 {
     if (ClassIs(window, L"#32770"))
@@ -339,7 +338,7 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
 {
     MessageDialog dialog(spec);
     const INT_PTR result = dialog.RunUnreported(owner, L"WIN32UI_MESSAGE");
-    // a notice falls back to the native box, custom button labels have no native match
+    // custom button labels have no match in the native box
     if (result == -1 && spec.buttons.size() <= 1)
     {
         const std::wstring text = spec.details.empty() ? spec.message : spec.message + L"\n\n" + spec.details;
@@ -364,7 +363,7 @@ INT_PTR ShowMessage(HWND owner, const MessageSpec& spec)
         const ModalScope modal([](void*) { EnumThreadWindows(GetCurrentThreadId(), CancelMessageBox, 0); });
         MessageBoxW(box_owner, text.c_str(), spec.title.c_str(), MB_OK | icon);
     }
-    // a question that cant be shown must not count as yes or no
+    // question that cant be shown must not count as yes or no
     return result == -1 ? IDCANCEL : result;
 }
 

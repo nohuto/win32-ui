@@ -112,7 +112,7 @@ void FilterComboItems(HWND combo, std::span<const std::wstring> labels, int kept
     }
     else
     {
-        // a sorted combo moves earlier items while adding
+        // sorted combo moves earlier items while adding
         int kept_index = -1;
         for (int index = 0, count = static_cast<int>(SendMessageW(combo, CB_GETCOUNT, 0, 0)); kept >= 0 && index < count && kept_index < 0; ++index)
         {
@@ -146,7 +146,6 @@ int ComboFitWidth(HWND combo)
     {
         return 0;
     }
-    // frame and arrow use space outside the item rect, item text keeps an inner margin
     const UINT dpi = DpiForWindow(combo);
     COMBOBOXINFO info = {sizeof(info)};
     RECT window = {};

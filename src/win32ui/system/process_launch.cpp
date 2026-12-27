@@ -94,7 +94,7 @@ DWORD OpenSystemToken(DWORD session_id, UniqueHandle* token)
             winlogon_pid = process.ProcessId;
         }
     }
-    // winlogon backs up a protected lsass that can refuse its token, the sid check catches a pid reused by another account since the snapshot
+    // winlogon in case a protected lsass refuses its token, the sid check catches a reused pid
     DWORD error = ERROR_NOT_FOUND;
     for (const DWORD process_id : {lsass_pid, winlogon_pid})
     {
@@ -204,7 +204,7 @@ DWORD LaunchWithToken(HANDLE token, const wchar_t* exe, const wchar_t* arguments
     return ERROR_SUCCESS;
 }
 
-// debug privilege on a thread token copy, then system impersonation to reach the service, source is the system or service token
+// debug privilege only on a thread token copy, the service needs system impersonation
 DWORD OpenSourceToken(DWORD session_id, bool trusted_installer, UniqueHandle* source_token)
 {
     UniqueHandle current_token;
@@ -251,7 +251,7 @@ DWORD SaveThreadToken(UniqueHandle* token)
     return OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE | TOKEN_QUERY, TRUE, token->put()) || GetLastError() == ERROR_NO_TOKEN ? ERROR_SUCCESS : LastError();
 }
 
-// no temporary identity may stay, the process token is the fallback, the process ends when reverting fails too
+// no temporary identity may stay, the process ends when reverting fails too
 DWORD RestoreThreadToken(const UniqueHandle& token)
 {
     if (token ? SetThreadToken(nullptr, token.get()) : RevertToSelf())
@@ -426,7 +426,7 @@ DWORD WaitForProcessExit(DWORD process_id, ULONGLONG creation_time, DWORD timeou
     if (!process)
     {
         const DWORD error = GetLastError();
-        // no process has the id any more
+        // no process has the id
         return error == ERROR_INVALID_PARAMETER ? ERROR_SUCCESS : error;
     }
     const ULONGLONG created = CreationTime(process.get());

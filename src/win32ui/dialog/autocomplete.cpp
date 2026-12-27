@@ -37,7 +37,6 @@ constexpr wchar_t kPopupClass[] = L"Auto-Suggest Dropdown";
 constexpr UINT kSuggestTimeoutMs = 2000;
 
 std::atomic<bool> autocomplete_enabled = true;
-// size loop of the popup itself, alignment stays out of it
 thread_local bool popup_sizing = false;
 
 struct SuggestCall
@@ -46,7 +45,7 @@ struct SuggestCall
     std::shared_ptr<const AutoCompleteSuggest> suggest;
     std::wstring query;
     std::optional<std::wstring> last;
-    // the sender can time out before the provider returns
+    // empty when the sender timed out before the provider returned
     std::optional<HRESULT> hr;
     std::vector<std::wstring> result;
 };
@@ -96,7 +95,7 @@ void RunSuggestCall(HWND edit, SuggestCall& call)
             DWORD start = 0;
             DWORD end = 0;
             SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
-            // a selected tail may be an appended suggestion
+            // selected tail can be an appended suggestion
             if (end > start && end == call.query.size())
             {
                 call.query.resize(start);
@@ -164,7 +163,6 @@ class SuggestSource final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::
         for (; fetched < celt && index_ + fetched < suggestions_.size(); ++fetched)
         {
             const std::wstring& item = suggestions_[index_ + fetched];
-            // the caller frees strings with the com task allocator
             auto* buffer = static_cast<wchar_t*>(CoTaskMemAlloc((item.size() + 1) * sizeof(wchar_t)));
             if (!buffer)
             {
@@ -207,7 +205,7 @@ class SuggestSource final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::
 
     HRESULT STDMETHODCALLTYPE Reset() override
     {
-        // the provider source can change between enumerations of the same text
+        // provider can give other results for the same text
         last_.reset();
         return Refresh();
     }
@@ -277,7 +275,6 @@ class SuggestSource final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::
         const DWORD error = answered ? ERROR_SUCCESS : GetLastError();
         TakePending(call->id);
         const std::lock_guard lock(Pending().lock);
-        // a published provider status takes precedence over the send status
         const HRESULT hr = call->hr.value_or(error == ERROR_TIMEOUT ? S_OK : HRESULT_FROM_WIN32(error));
         if (!call->hr || FAILED(hr))
         {
@@ -360,7 +357,6 @@ LRESULT CALLBACK PopupProc(HWND popup, UINT message, WPARAM wparam, LPARAM lpara
         break;
     case WM_DRAWITEM:
         {
-            // suggestions are owner drawn, in system colors without this
             auto* draw = reinterpret_cast<DRAWITEMSTRUCT*>(lparam);
             if (draw->CtlType != ODT_LISTVIEW)
             {
@@ -437,7 +433,6 @@ BOOL CALLBACK ThemePopup(HWND window, LPARAM)
     EnumChildWindows(
         window,
         [](HWND child, LPARAM) -> BOOL {
-            // the theme walk gives the list the panel color
             if (ClassIs(child, WC_LISTVIEWW))
             {
                 ListView_SetBkColor(child, CurrentThemeColors().surface);
@@ -498,10 +493,10 @@ bool AttachAutoComplete(HWND edit, AutoCompleteSuggest suggest)
         }
         return false;
     }
-    // autocomplete would take the selected text for its own suggestion and delete it
+    // autocomplete would take selected text for its own suggestion and delete it
     RaiseSelectAllShortcut(edit);
     EnumThreadWindows(GetCurrentThreadId(), SubclassPopup, 0);
-    // the edit keeps the autocomplete object alive
+    // edit keeps the autocomplete object alive
     return true;
 }
 

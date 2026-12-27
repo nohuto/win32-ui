@@ -67,7 +67,7 @@ void Paint(HWND splitter, const SplitterState* state, HDC hdc)
     SelectObject(hdc, old_pen);
 }
 
-// use screen coordinates as layout moves the bar under the mouse
+// screen coordinates, layout moves the bar under the mouse
 int Along(HWND splitter, const SplitterState* state, LPARAM lparam)
 {
     POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};

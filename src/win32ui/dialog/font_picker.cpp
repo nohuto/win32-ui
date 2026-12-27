@@ -80,7 +80,7 @@ void UpdateSample(HWND dialog, PickerState* state)
     SendMessageW(sample, WM_SETFONT, reinterpret_cast<WPARAM>(font.get()), TRUE);
     SetWindowTextW(sample, L"AaBbYyZz");
     InvalidateRect(sample, nullptr, TRUE);
-    // previous font is deleted after the sample switched away from it
+    // after WM_SETFONT, this deletes the previous font
     state->sample_font = std::move(font);
 }
 
@@ -181,7 +181,7 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, U
         }
         break;
     case WM_DRAWITEM:
-        // both dialogs draw their owner drawn items with the light system colors
+        // both dialogs draw these items in the light system colors
         if (auto draw = *reinterpret_cast<const DRAWITEMSTRUCT*>(lparam); draw.CtlType == ODT_COMBOBOX && draw.itemID != static_cast<UINT>(-1) && ThemeDark() && !ThemeHighContrast())
         {
             PaintTurned(draw.hDC, draw.rcItem, [&](HDC hdc) {
@@ -216,7 +216,6 @@ void InitDialog(HWND dialog, PickerState* state)
     state->dialog = dialog;
     SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(state));
     ThemeDialog(dialog);
-    // once, a theme set again on every selection change costs a WM_THEMECHANGED each
     for (const int combo : {cmb1, cmb2, cmb3, cmb5})
     {
         ThemeCombo(GetDlgItem(dialog, combo));
@@ -245,7 +244,7 @@ UINT_PTR CALLBACK HookProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     case kUpdatePreviewMessage:
         UpdateSample(hwnd, state);
         return 0;
-    // WM_DPICHANGED, not in the targeted SDK
+    // WM_DPICHANGED
     case 0x02E0:
         PostMessageW(hwnd, kUpdatePreviewMessage, 0, 0);
         break;
@@ -254,7 +253,7 @@ UINT_PTR CALLBACK HookProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         {
             break;
         }
-        // drop-down list gets its border back when it opens
+        // list gets its border back when it opens
         if (HIWORD(wparam) == CBN_DROPDOWN)
         {
             ThemeCombo(reinterpret_cast<HWND>(lparam));
@@ -321,7 +320,7 @@ bool ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_f
         }
         return false;
     }
-    // the dialog reports the script it shows, for DEFAULT_CHARSET that is the realized one
+    // dialog reports the script it shows, for DEFAULT_CHARSET that is the realized one
     const UniqueFont realized(CreateFontIndirectW(&default_font));
     out->use_default = SameChoice(chosen, default_font) && chosen.lfCharSet == FontMetrics(realized.get()).tmCharSet;
     out->font = out->use_default ? default_font : chosen;

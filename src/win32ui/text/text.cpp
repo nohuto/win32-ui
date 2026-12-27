@@ -50,7 +50,7 @@ void TranslateWindowTexts(HWND window)
     EnumChildWindows(
         window,
         [](HWND child, LPARAM) -> BOOL {
-            // a dialog names its lists by their text
+            // window text of a list becomes its accessible name
             if (ClassIs(child, L"Static") || ClassIs(child, L"Button") || ClassIs(child, L"SysListView32"))
             {
                 TranslateWindowText(child);

@@ -40,7 +40,7 @@ struct MessageSpec
 };
 
 INT_PTR ShowMessage(HWND owner, const MessageSpec& spec);
-// the Windows text of the error goes below the message, GetLastError keeps the error
+// adds the Windows text of the error, GetLastError keeps it
 void ShowError(HWND owner, const std::wstring& message, DWORD error);
 void CopyTextOrShowError(HWND owner, std::wstring_view text);
 void SplitMessageText(std::wstring_view text, std::wstring* message, std::wstring* details);
@@ -53,7 +53,7 @@ struct AboutSpec
 
 void ShowAbout(HWND owner, const AboutSpec& spec);
 
-// readers of CF_UNICODETEXT stop at an embedded NUL, GetLastError has the reason of a failure
+// other programs read only up to an embedded NUL, GetLastError has the reason of a failure
 bool CopyTextToClipboard(HWND owner, std::wstring_view text);
 
 } // namespace win32ui

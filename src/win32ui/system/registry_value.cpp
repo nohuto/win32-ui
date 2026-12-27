@@ -17,9 +17,7 @@ DWORD ReadRegistryStringWith(RegGetValueFunction get_value, HKEY root, const wch
     {
         return ERROR_INVALID_PARAMETER;
     }
-    // without RRF_NOEXPAND RegGetValueW expands a REG_EXPAND_SZ value and reports it as REG_SZ
     const DWORD types = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | flags;
-    // one call for most values, RegGetValueW reports the size it needs otherwise
     wchar_t buffer[256];
     DWORD size = sizeof(buffer);
     LSTATUS result = get_value(root, subkey, name, types, nullptr, buffer, &size);
@@ -28,7 +26,6 @@ DWORD ReadRegistryStringWith(RegGetValueFunction get_value, HKEY root, const wch
         value->assign(buffer, wcsnlen_s(buffer, size / sizeof(wchar_t)));
         return ERROR_SUCCESS;
     }
-    // value can grow between two calls
     for (int attempt = 0; attempt < 3 && result == ERROR_MORE_DATA; ++attempt)
     {
         const size_t length = size / sizeof(wchar_t) + 1;

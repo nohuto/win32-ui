@@ -14,7 +14,7 @@ namespace win32ui
 namespace
 {
 
-// one replacement character, a full copy means the text grew meanwhile and is read again with more room
+// room for one more character, a full copy means the text grew and is read again
 std::wstring ReadText(HWND window, int length)
 {
     constexpr int kMaxLength = INT_MAX - 2;
@@ -80,7 +80,6 @@ void BringToFront(HWND window) noexcept
 
 bool ClassIs(HWND window, const wchar_t* name) noexcept
 {
-    // class names have up to 256 characters
     wchar_t buffer[257];
     return window && GetClassNameW(window, buffer, static_cast<int>(std::size(buffer))) > 0 && ClassIs(buffer, name);
 }
@@ -116,7 +115,6 @@ DWORD RegisterWindowClass(HINSTANCE instance, const wchar_t* name, WNDPROC proc,
     window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     if (icon)
     {
-        // shared icons are never destroyed by hand, so no path leaks one
         window_class.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(icon));
         window_class.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(icon), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR | LR_SHARED));
     }

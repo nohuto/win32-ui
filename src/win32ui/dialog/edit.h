@@ -10,14 +10,13 @@ namespace win32ui
 
 void KeepSingleLine(HWND edit);
 void AllowLineBreaks(HWND edit);
-// suppresses control character beep
 void AddSelectAllShortcut(HWND window);
 void SelectAllOnFocus(HWND edit);
 void SetEditPadding(HWND edit);
 
 struct EditMenuCommand
 {
-    // id must differ from EM_SETSEL, WM_CUT, WM_COPY, WM_PASTE, WM_CLEAR and WM_UNDO
+    // has to differ from EM_SETSEL, WM_CUT, WM_COPY, WM_PASTE, WM_CLEAR and WM_UNDO
     UINT id = 0;
     const wchar_t* text = nullptr;
     const wchar_t* shortcut = nullptr;

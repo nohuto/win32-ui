@@ -31,7 +31,7 @@ class Sha256Hash
   private:
     static constexpr auto kClose = [](BCRYPT_ALG_HANDLE handle) { BCryptCloseAlgorithmProvider(handle, 0); };
     UniqueNative<BCRYPT_ALG_HANDLE, kClose> algorithm_;
-    // vista needs caller supplied storage that outlives the hash handle
+    // vista needs this storage, it has to outlive the hash handle
     std::vector<UCHAR> object_;
     UniqueNative<BCRYPT_HASH_HANDLE, BCryptDestroyHash> hash_;
 };

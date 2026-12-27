@@ -142,7 +142,6 @@ ThemePresetResult ParseThemePresets(std::wstring_view content, std::vector<Theme
         presets->clear();
         return ThemePresetResult{error, line, 0, std::wstring(text)};
     };
-    // a preset is applied by name, a second one with the same name would never be
     const auto finish = [&] {
         if (section_line == 0)
         {
@@ -308,7 +307,7 @@ std::wstring ThemePresetErrorText(const ThemePresetResult& result)
 ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name, bool write_missing)
 {
     ThemePresetResult result = ReadThemePresets(path, presets);
-    // an empty file has no code
+    // empty file fails with ERROR_SUCCESS
     const bool missing = result.error == ThemePresetError::kReadFailed &&
                          (result.code == ERROR_SUCCESS || result.code == ERROR_FILE_NOT_FOUND || result.code == ERROR_PATH_NOT_FOUND);
     if (result.error != ThemePresetError::kNone && !missing)

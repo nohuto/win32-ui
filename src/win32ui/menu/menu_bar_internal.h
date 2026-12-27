@@ -21,7 +21,7 @@ class MenuBar
     MenuBar(const MenuBar&) = delete;
     MenuBar& operator=(const MenuBar&) = delete;
 
-    // replaces and destroys the previous menu, window owns bar, a refused bar is destroyed
+    // destroys the previous menu, takes over bar, also when it fails
     bool Attach(HWND window, HMENU bar);
     void ApplyTheme();
     bool Measure(MEASUREITEMSTRUCT* info) const;

@@ -170,7 +170,7 @@ class PresetEditor final : public DialogWindow
                 const bool dark = Button_GetCheck(dark_check_) == BST_CHECKED;
                 Change([dark](ThemePreset& preset) {
                     preset.colors.dark = dark;
-                    // file has no error color, choose the built in color for the preset dark flag
+                    // preset file has no error color
                     preset.colors.error = BuiltInThemeColors(dark).error;
                 });
                 return true;
@@ -547,7 +547,6 @@ class PresetEditor final : public DialogWindow
         {
             return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, Text(kColorFields[static_cast<size_t>(left)].label), -1, Text(kColorFields[static_cast<size_t>(right)].label), -1, nullptr, nullptr, 0) - CSTR_EQUAL;
         }
-        // displayed hex starts with red, native colors store blue in the high byte
         const auto shown = [preset](LPARAM field) {
             const COLORREF color = preset->colors.*kColorFields[static_cast<size_t>(field)].member;
             return (static_cast<DWORD>(GetRValue(color)) << 16) | (static_cast<DWORD>(GetGValue(color)) << 8) | GetBValue(color);

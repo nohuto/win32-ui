@@ -13,7 +13,6 @@ namespace win32ui
 
 std::vector<BYTE> TokenInformation(HANDLE token, TOKEN_INFORMATION_CLASS type);
 bool EnablePrivilege(HANDLE token, const wchar_t* name, TOKEN_PRIVILEGES* previous = nullptr);
-// match holds the identity only when the token query returns ERROR_SUCCESS
 DWORD CheckSystemToken(HANDLE token, bool* match);
 DWORD CheckTrustedInstallerToken(HANDLE token, bool enabled_group, bool* match);
 std::wstring ProcessImagePath(DWORD process_id);

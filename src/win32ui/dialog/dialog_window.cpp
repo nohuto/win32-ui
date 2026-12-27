@@ -36,10 +36,8 @@ namespace win32ui
 namespace
 {
 
-// the vista target hides the dpi change constants
 constexpr UINT kDpiChangedMessage = 0x02E0;
 constexpr DWORD kDialogDpiDisableAll = 0x0001;
-// object pointer follows the dialog manager window bytes
 constexpr int kObjectOffset = (DLGWINDOWEXTRA + 7) & ~7;
 
 std::wstring g_class_name;
@@ -108,7 +106,6 @@ void ApplyThemeToDialog(HWND dialog)
     }
 }
 
-// leave control return to the edit
 bool PressDefaultOnReturn(HWND dialog, const MSG& message)
 {
     if (message.message != WM_KEYDOWN || message.wParam != VK_RETURN || GetKeyState(VK_CONTROL) < 0 || !IsChild(dialog, message.hwnd))
@@ -127,7 +124,7 @@ bool PressDefaultOnReturn(HWND dialog, const MSG& message)
     }
     const WORD id = LOWORD(default_id);
     const HWND button = GetDlgItem(dialog, id);
-    // the dialog manager also sends default commands without a matching control
+    // dialog manager also sends default commands without a matching control
     if (!button || IsWindowEnabled(button))
     {
         SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
@@ -143,7 +140,7 @@ std::vector<BYTE> LoadDialogTemplate(const wchar_t* name)
     const auto* data = loaded ? static_cast<const BYTE*>(LockResource(loaded)) : nullptr;
     const size_t size = data ? SizeofResource(instance, resource) : 0;
     const auto word = [&](size_t offset) { return offset + 2 <= size ? *reinterpret_cast<const WORD*>(data + offset) : WORD{0}; };
-    // extended templates have a 26 byte header with style at byte 12 and item count at byte 16
+    // DLGTEMPLATEEX, 26 byte header, style at byte 12, item count at byte 16
     if (size < 26 || word(0) != 1 || word(2) != 0xFFFF)
     {
         if (data)
@@ -176,7 +173,7 @@ std::vector<BYTE> LoadDialogTemplate(const wchar_t* name)
         }
         items += 2;
     }
-    // strings end inside the resource, one without items can end before the padding
+    // template without items can end before the padding
     const size_t aligned = (items + 3) & ~size_t{3};
     if (items > size || (aligned > size && word(16) != 0))
     {
@@ -244,7 +241,7 @@ class ProcDialog final : public DialogWindow
         {
             return false;
         }
-        // closing an owned modeless dialog deletes this object with the window
+        // closing an owned modeless dialog deletes this object
         HWND dialog = hwnd();
         SetWindowLongPtrW(dialog, DWLP_MSGRESULT, 0);
         const INT_PTR handled = proc_(dialog, message, wparam, lparam);
@@ -257,7 +254,6 @@ class ProcDialog final : public DialogWindow
         {
             return false;
         }
-        // these messages bypass the dialog result slot
         const bool direct = message == WM_CHARTOITEM || message == WM_COMPAREITEM || message == WM_QUERYDRAGICON || message == WM_VKEYTOITEM ||
                             (message >= WM_CTLCOLORMSGBOX && message <= WM_CTLCOLORSTATIC);
         *result = direct ? handled : GetWindowLongPtrW(dialog, DWLP_MSGRESULT);
@@ -284,7 +280,7 @@ class ProcDialog final : public DialogWindow
     bool started_ = false;
 };
 
-// windows names a field only by a label or group box before it, never by an option or the own text of a list
+// windows takes the name of a field only from a label or group box before it
 void NameControls(const std::vector<HWND>& controls)
 {
     for (HWND control : controls)
@@ -319,7 +315,7 @@ bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool pre
     {
         return true;
     }
-    // the class atom identifies our dialogs, a name collision must fail
+    // class atom identifies our dialogs, a name collision has to fail
     WNDCLASSEXW window_class = {sizeof(window_class)};
     window_class.lpfnWndProc = &DialogWindow::WindowProc;
     window_class.style = CS_HREDRAW | CS_VREDRAW;
@@ -372,7 +368,7 @@ void CancelOpenDialogs()
             PostMessageW(dialog, WM_CLOSE, 0, 0);
         }
     }
-    // innermost first, a cancel may end inner scopes at once, those are skipped
+    // innermost first, a cancel can end several scopes at once
     for (size_t index = g_modal_scopes.size(); index-- > 0;)
     {
         if (index < g_modal_scopes.size() && g_modal_scopes[index].cancel)
@@ -425,7 +421,7 @@ HMONITOR OpeningMonitor(HWND dialog, RECT* target)
 
 void ReapplyThemeToDialogs()
 {
-    // dialogs may close or open others during theme changes
+    // copy, dialogs can close or open others during theme changes
     const std::vector<HWND> dialogs = g_open_dialogs;
     for (HWND dialog : dialogs)
     {
@@ -434,7 +430,7 @@ void ReapplyThemeToDialogs()
             continue;
         }
         ApplyThemeToDialog(dialog);
-        // direct child lists can have a toolbar or tooltip outside their subtree
+        // lists can have a toolbar and tooltip outside their subtree
         for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
             RefreshLibraryControl(child, 0);
@@ -573,7 +569,7 @@ bool DialogWindow::CreateTemplateWindow(HWND root_owner, const wchar_t* template
     done_ = false;
     result_ = IDCANCEL;
     fonts_.Create(WindowDpi(root_owner));
-    // the first message binds the object, initialization requires a dialog procedure
+    // no WM_INITDIALOG without a dialog procedure
     g_creating = this;
     const HWND created = CreateDialogIndirectParamW(g_class_instance, reinterpret_cast<const DLGTEMPLATE*>(dialog.data()), root_owner, [](HWND, UINT, WPARAM, LPARAM) -> INT_PTR { return FALSE; }, 0);
     g_creating = nullptr;
@@ -597,7 +593,7 @@ void DialogWindow::InitTemplate()
     {
         dpi_behavior(hwnd_, kDialogDpiDisableAll, kDialogDpiDisableAll);
     }
-    // the dialog manager uses monitor dpi even with a layout override
+    // dialog manager uses the monitor dpi even with a layout override
     if (WindowDpi(hwnd_) != fonts_.dpi())
     {
         fonts_.Create(WindowDpi(hwnd_));
@@ -609,7 +605,7 @@ void DialogWindow::InitTemplate()
     {
         PrepareDialog(hwnd_);
     }
-    // fit template controls before the dialog can hide them
+    // before OnCreate, it can hide template controls
     FitDialogText(hwnd_);
     std::vector<HWND> from_template;
     EnumChildWindows(
@@ -658,7 +654,7 @@ void DialogWindow::ScaleControls(UINT from_dpi, UINT to_dpi)
     {
         RECT rect = {};
         ChildRect(hwnd_, child, &rect);
-        // drop down window height includes the list
+        // height of a drop down combo includes the list
         RECT dropped = {};
         if (ClassIs(child, WC_COMBOBOXW) && SendMessageW(child, CB_GETDROPPEDCONTROLRECT, 0, reinterpret_cast<LPARAM>(&dropped)))
         {
@@ -676,7 +672,7 @@ void DialogWindow::ScaleControls(UINT from_dpi, UINT to_dpi)
 
 void DialogWindow::CenterOnOwner()
 {
-    // layout can resize the window, center after it finishes
+    // only after the layout, it can resize the window
     RECT window = {};
     if (!GetWindowRect(hwnd_, &window))
     {
@@ -748,13 +744,11 @@ INT_PTR DialogWindow::RunUnreported(HWND owner, const wchar_t* template_name)
         return -1;
     }
 
-    // reenable only owners disabled here, another modal window may still need them disabled
     const bool owner_was_enabled = !done_ && root_owner && IsWindowEnabled(root_owner);
     if (owner_was_enabled)
     {
         EnableWindow(root_owner, FALSE);
     }
-    // creation or layout can close the dialog before it appears
     if (!done_)
     {
         ShowWindow(hwnd_, SW_SHOW);
@@ -779,7 +773,7 @@ INT_PTR DialogWindow::RunUnreported(HWND owner, const wchar_t* template_name)
         {
             continue;
         }
-        // an enabled modeless dialog keeps the key handling its owner pump gives it
+        // keys of an enabled modeless dialog stay with it
         HWND dialog = hwnd_;
         const HWND root = GetAncestor(message.hwnd, GA_ROOT);
         if (const DialogWindow* other = FromWindow(root); other && other->modeless_ && IsWindowEnabled(root))
@@ -801,7 +795,7 @@ INT_PTR DialogWindow::RunUnreported(HWND owner, const wchar_t* template_name)
     {
         DestroyWindow(hwnd_);
     }
-    // a dialog that empties its queue on close would take an earlier one
+    // after DestroyWindow, a dialog that empties its queue on close would take it
     if (message.message == WM_QUIT)
     {
         PostQuitMessage(static_cast<int>(message.wParam));
@@ -865,7 +859,6 @@ void DialogWindow::ApplyFonts(HFONT previous)
         hwnd_,
         [](HWND child, LPARAM parameter) -> BOOL {
             const auto* fonts = reinterpret_cast<const Pass*>(parameter);
-            // keep fonts chosen by the dialog for individual controls
             const HFONT current = reinterpret_cast<HFONT>(SendMessageW(child, WM_GETFONT, 0, 0));
             if (!current || current == fonts->previous || current == fonts->template_font)
             {
@@ -879,7 +872,7 @@ void DialogWindow::ApplyFonts(HFONT previous)
 
 void DialogWindow::ChangeFonts(FontSet& next, int from, int to, const RECT* rect)
 {
-    // scale controls before changing fonts, combo boxes remeasure height with the new font
+    // before the new fonts, combo boxes measure their height again with them
     ScaleControls(from, to);
     resizer_.Rescale(from, to);
     if (next.ui())
@@ -926,7 +919,6 @@ void DialogWindow::ReapplyFont()
 
 void DialogWindow::Relayout()
 {
-    // dpi changes can arrive before initialization creates the controls
     if (!created_)
     {
         return;
@@ -959,7 +951,7 @@ LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam
         const LRESULT result = DefDlgProcW(hwnd, message, wparam, lparam);
         SetWindowLongPtrW(hwnd, kObjectOffset, 0);
         self->hwnd_ = nullptr;
-        // wake the modal pump with a thread message, window messages die with the window
+        // wakes the modal pump, messages to the window die with it
         if (!self->modeless_)
         {
             PostMessageW(nullptr, WM_NULL, 0, 0);

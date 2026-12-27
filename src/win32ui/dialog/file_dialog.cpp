@@ -56,7 +56,6 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
     {
         return;
     }
-    // file dialogs show Location is not available without it, asked once
     static bool asked = false;
     const std::wstring own_desktop = asked ? std::wstring() : KnownFolderPath(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY);
     if (!own_desktop.empty() && IsMissing(own_desktop.c_str()))
@@ -77,7 +76,7 @@ void PrepareForSystem(HWND owner, IFileDialog* dialog)
     SetFolder(dialog, ShellUserDocuments(), true);
 }
 
-// IFileDialog::Close is meant for callbacks of the dialog, a cancel can come from anywhere
+// IFileDialog::Close is only for callbacks of the dialog, a cancel can come from anywhere
 void CloseFileDialog(void* dialog)
 {
     UniqueCom<IOleWindow> window;
@@ -204,7 +203,7 @@ class ChoiceEvents final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::R
         return true;
     }
 
-    // a sink the dialog keeps after a failed Unadvise reads no caller data
+    // dialog can keep the sink after a failed Unadvise
     void Detach() noexcept
     {
         choices_ = {};
@@ -246,7 +245,7 @@ class ChoiceEvents final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::R
             return S_OK;
         }
         const HRESULT hr = customize.get()->SetSelectedControlItem(kChoiceCombo, shown);
-        // let the user review a corrected choice before accepting
+        // S_FALSE keeps the dialog open to review the corrected choice
         return FAILED(hr) ? hr : S_FALSE;
     }
 
@@ -484,7 +483,7 @@ DWORD ChooseComputer(HWND owner, std::wstring* name)
     }
     UniqueCom<IDataObject> selection;
     {
-        // no cancel callback, IDsObjectPicker has no event sink that would hand over its window
+        // no cancel callback, IDsObjectPicker never gives its window
         const ModalScope modal;
         hr = picker.get()->InvokeDialog(owner, selection.put());
     }

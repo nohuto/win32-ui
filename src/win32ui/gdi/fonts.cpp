@@ -104,7 +104,7 @@ int FontHeight(int point_size, UINT dpi)
 void FontSet::Create(UINT dpi)
 {
     dpi_ = dpi ? dpi : 96;
-    // preserve font quality, message font follows Windows smoothing, custom fonts follow app settings
+    // lfQuality stays, the message font follows the smoothing set in Windows
     const LOGFONTW base = UIFontLogFont(dpi_);
     ui_.reset(CreateFontIndirectW(&base));
     grow_percent_ = 100;
@@ -114,7 +114,7 @@ void FontSet::Create(UINT dpi)
     {
         line_height_ = tm.tmHeight + tm.tmExternalLeading;
         average_char_width_ = std::max<int>(1, tm.tmAveCharWidth);
-        // Segoe UI 9 pt has 16 pixel lines at 96 DPI, dialog units also follow text height
+        // Segoe UI 9 pt has 16 pixel lines at 96 dpi
         grow_percent_ = std::max(100, MulDiv(line_height_, 100 * 96, 16 * static_cast<int>(dpi_)));
     }
 }

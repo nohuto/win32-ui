@@ -45,7 +45,6 @@ bool ReadCellNumber(std::wstring_view text, CellNumber* number)
     {
         return false;
     }
-    // wcstod needs a terminated copy, of the characters a number can hold only
     text = text.substr(0, text.find_first_not_of(L"0123456789abcdefABCDEFpPxX+-."));
     wchar_t short_text[64];
     std::wstring long_text;
@@ -65,20 +64,18 @@ bool ReadCellNumber(std::wstring_view text, CellNumber* number)
     {
         return false;
     }
-    // exact only when the integer read covers what wcstod read, 0x prefixes as wcstod reads them
     const wchar_t* digits = terminated[0] == L'-' ? terminated + 1 : terminated;
     const bool hex = digits[0] == L'0' && (digits[1] == L'x' || digits[1] == L'X');
     wchar_t* integer_end = nullptr;
     const int saved_errno = errno;
     errno = 0;
     number->magnitude = _wcstoui64_l(digits, &integer_end, hex ? 16 : 10, c_locale.get());
-    // int64 holds a negative magnitude only up to 2^63
     number->exact = integer_end == end && errno != ERANGE && (digits == terminated || number->magnitude <= 0x8000000000000000ull);
     errno = saved_errno;
     return true;
 }
 
-// wcstod rounds past 2^53, different doubles keep their order, ties need the exact integers
+// wcstod rounds past 2^53, ties need the exact integers
 int CompareNumbers(const CellNumber& left, const CellNumber& right)
 {
     if (left.value != right.value)
@@ -89,7 +86,7 @@ int CompareNumbers(const CellNumber& left, const CellNumber& right)
     {
         return 0;
     }
-    // tied doubles share the sign and are whole numbers, 2^64 is past every exact magnitude
+    // tied doubles are whole numbers, 2^64 is past every exact magnitude
     const double tied = left.value < 0 ? -left.value : left.value;
     int order = 0;
     if (tied >= 0x1p64 && left.exact != right.exact)
@@ -196,7 +193,7 @@ bool SortListViewItems(HWND list, int column, bool toggle, int* sort_column, boo
     sort.column = sorted_column;
     sort.ascending = sorted_ascending;
     sort.earlier = earlier && !toggle ? &sorted_earlier : &none;
-    // selection mark is a row index and must follow the moved item
+    // selection mark is a row index, sorting doesnt move it with the item
     LPARAM mark = 0;
     const bool has_mark = ListViewItemData(list, ListView_GetSelectionMark(list), &mark);
     if (!ListView_SortItems(list, CompareItems, reinterpret_cast<LPARAM>(&sort)))

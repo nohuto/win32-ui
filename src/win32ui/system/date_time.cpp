@@ -22,7 +22,7 @@ namespace
 using ZoneConvertFn = BOOL(WINAPI*)(const DYNAMIC_TIME_ZONE_INFORMATION*, const SYSTEMTIME*, LPSYSTEMTIME);
 using YearRulesFn = BOOL(WINAPI*)(USHORT, PDYNAMIC_TIME_ZONE_INFORMATION, LPTIME_ZONE_INFORMATION);
 
-// vista lacks the short time pattern
+// LOCALE_SSHORTTIME, vista lacks it
 constexpr LCTYPE kShortTime = 0x00000079;
 
 std::wstring LocaleText(LCTYPE type)
@@ -38,7 +38,6 @@ std::wstring TimePattern(bool with_seconds)
     return pattern.empty() ? LocaleText(LOCALE_STIMEFORMAT) : pattern;
 }
 
-// expanded date and time fields can outgrow the stack buffer
 template <typename Format>
 std::optional<std::wstring> Formatted(const Format& format)
 {
@@ -62,13 +61,12 @@ std::optional<std::wstring> Formatted(const Format& format)
     return text;
 }
 
-// fixed rules ignore changes to daylight saving dates across years
 bool DynamicZone(DYNAMIC_TIME_ZONE_INFORMATION* zone) noexcept
 {
     return GetDynamicTimeZoneInformation(zone) != TIME_ZONE_ID_INVALID && !zone->DynamicDaylightTimeDisabled;
 }
 
-// cache offset changes by year to avoid repeated registry reads
+// offset changes are cached per year, each conversion would read the registry
 constexpr ULONGLONG kTicksPerMs = 10'000;
 constexpr ULONGLONG kTicksPerDay = 86'400'000 * kTicksPerMs;
 // adjacent years can have different rules near the boundary
@@ -76,7 +74,6 @@ constexpr ULONGLONG kYearMargin = 2 * kTicksPerDay;
 constexpr ULONGLONG kSampleStep = 7 * kTicksPerDay;
 constexpr size_t kMaxChanges = 8;
 constexpr size_t kCachedYears = 32;
-// refresh the zone between bursts of conversions
 constexpr LONGLONG kSeriesGapPerSecond = 500;
 
 struct YearOffsets
@@ -101,7 +98,7 @@ struct OffsetCache
 };
 
 OffsetCache g_offsets;
-// per thread, a series on another thread must not keep a single conversion here on an old zone
+// per thread, a series on another thread must not keep an old zone here
 thread_local LONGLONG t_last_conversion = 0;
 
 bool SameZone(const DYNAMIC_TIME_ZONE_INFORMATION& left, const DYNAMIC_TIME_ZONE_INFORMATION& right) noexcept
@@ -127,7 +124,6 @@ bool ProbeOffset(const DYNAMIC_TIME_ZONE_INFORMATION& zone, ULONGLONG tick, LONG
 
 bool YearRules(const DYNAMIC_TIME_ZONE_INFORMATION& zone, WORD year, TIME_ZONE_INFORMATION* rules) noexcept
 {
-    // vista service pack one exports this despite the version guard in the headers
     static const auto year_rules = ImportProc<YearRulesFn>(L"kernel32.dll", "GetTimeZoneInformationForYear");
     DYNAMIC_TIME_ZONE_INFORMATION copy = zone;
     return year_rules && year_rules(year, &copy, rules);
@@ -309,7 +305,6 @@ bool ZoneTimeToLocal(const DYNAMIC_TIME_ZONE_INFORMATION& zone, const SYSTEMTIME
     {
         return to_local(&zone, &utc, local);
     }
-    // year specific rules on vista can differ near the year boundary
     TIME_ZONE_INFORMATION rules = {};
     return YearRules(zone, utc.wYear, &rules) && SystemTimeToTzSpecificLocalTime(&rules, &utc, local);
 }

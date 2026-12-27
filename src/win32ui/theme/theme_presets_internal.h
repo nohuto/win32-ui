@@ -45,12 +45,12 @@ inline constexpr ColorField kColorFields[] = {
 };
 
 const std::vector<ThemePreset>& BuiltInThemePresets();
-// the first preset for an unknown name
+// gives the first preset for an unknown name
 const ThemePreset* FindThemePreset(const std::vector<ThemePreset>& presets, std::wstring_view name);
 
 ThemePresetResult ReadThemePresets(const std::wstring& path, std::vector<ThemePreset>* presets);
 ThemePresetResult WriteThemePresets(const std::wstring& path, const std::vector<ThemePreset>& presets);
-// a file that cant be read or has a bad line leaves presets empty and active_name unchanged
+// error in the file leaves presets empty and active_name unchanged
 ThemePresetResult LoadThemePresetFile(const std::wstring& path, std::vector<ThemePreset>* presets, std::wstring* active_name, bool write_missing);
 
 std::wstring FormatThemePresets(const std::vector<ThemePreset>& presets);

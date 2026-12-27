@@ -12,7 +12,7 @@ namespace win32ui
 namespace
 {
 
-// shared generation prevents recreated sessions from accepting old completions for the same source
+// shared by all sessions, a recreated one would accept old completions
 std::atomic<uint64_t> g_generation{0};
 
 } // namespace
@@ -30,7 +30,6 @@ DWORD NameThread(HANDLE thread, const wchar_t* name) noexcept
 
 bool PostWhenRoom(HWND window, UINT message, WPARAM wparam, LPARAM lparam, const std::atomic_bool& cancel) noexcept
 {
-    // null window would post a thread message nobody takes
     while (window && !cancel.load())
     {
         if (PostMessageW(window, message, wparam, lparam))
@@ -51,7 +50,7 @@ void DiscardPayloads(HWND window, UINT message) noexcept
     MSG queued;
     while (PeekMessageW(&queued, window, message, message, PM_REMOVE))
     {
-        // a filter doesn't hold the quit message back
+        // message filter doesnt hold WM_QUIT back
         if (queued.message == WM_QUIT)
         {
             PostQuitMessage(static_cast<int>(queued.wParam));

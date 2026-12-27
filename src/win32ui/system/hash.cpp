@@ -30,7 +30,6 @@ DWORD Sha256Hash::Start()
 
 DWORD Sha256Hash::Update(std::string_view bytes)
 {
-    // the input can exceed the 32 bit byte count
     while (!bytes.empty())
     {
         const ULONG count = static_cast<ULONG>(std::min<size_t>(bytes.size(), 0x40000000));

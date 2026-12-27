@@ -45,7 +45,7 @@ HWND FocusTarget(HWND window)
     {
         return last;
     }
-    // gives any child when none has a tab stop
+    // returns any child when none has a tab stop
     const HWND next = GetNextDlgTabItem(window, nullptr, FALSE);
     return next && (GetWindowLongPtrW(next, GWL_STYLE) & WS_TABSTOP) ? next : nullptr;
 }
@@ -59,7 +59,7 @@ bool SetMainMenu(HWND window, HMENU menu)
     {
         return false;
     }
-    // the first refresh themes the first menu
+    // first RefreshMainWindow themes the first menu
     if (state.fonts.ui())
     {
         state.menu.ApplyTheme();
@@ -69,7 +69,7 @@ bool SetMainMenu(HWND window, HMENU menu)
 
 void RefreshMainWindow(HWND window)
 {
-    // the fonts of a null window would go to every top level window
+    // null would set the fonts of every top level window
     if (!IsWindow(window))
     {
         return;

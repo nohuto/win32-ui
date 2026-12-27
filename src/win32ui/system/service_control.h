@@ -13,7 +13,7 @@ namespace win32ui
 using UniqueService = UniqueNative<SC_HANDLE, CloseServiceHandle>;
 
 DWORD QueryServiceProcess(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
-// stopped service gives its win32 exit code, a service-specific one stays in the status
+// stopped service gives its win32 exit code, its own code stays in the status
 DWORD StartServiceAndWait(SC_HANDLE service, SERVICE_STATUS_PROCESS* status);
 
 } // namespace win32ui

@@ -18,7 +18,7 @@ namespace win32ui
 // prepare translates template texts, lifts text limits and keeps editable template fields to one line
 bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool prepare, int icon);
 
-// ui thread only, cancellation must not pump messages
+// ui thread only, cancel must not pump messages
 class ModalScope
 {
   public:
@@ -32,14 +32,13 @@ int ModalDepth();
 // modeless dialogs stay open
 void CancelOpenDialogs();
 
-// drop-down lists get the height of the first single-line edit
 class DialogWindow
 {
   public:
     virtual ~DialogWindow() = default;
-    // both show the error of a dialog that can't open or ends with -1
+    // both show the error of a dialog that cant open or ends with -1
     INT_PTR RunModal(HWND owner, const wchar_t* template_name);
-    // the owner must route keyboard messages for modeless dialogs
+    // gets its keys only through TranslateShortcuts in the message loop
     bool OpenModeless(HWND owner, const wchar_t* template_name);
     void End(INT_PTR result);
 
@@ -64,7 +63,7 @@ class DialogWindow
         return nullptr;
     }
 
-    // the object may delete itself here
+    // object can delete itself here
     virtual void OnDestroyed()
     {
     }

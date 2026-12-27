@@ -61,7 +61,7 @@ std::wstring HeaderText(HWND header, int index, std::wstring_view fallback)
     }
 }
 
-// subclass above the list can send its own messages first, only this exact call passes untranslated
+// subclass above the list can send messages first, only this exact call passes untranslated
 LRESULT ColumnModel::Native(HWND list, UINT message, WPARAM wparam, LPARAM lparam)
 {
     const Pending outer = pending_;
@@ -74,7 +74,7 @@ LRESULT ColumnModel::Native(HWND list, UINT message, WPARAM wparam, LPARAM lpara
     return result;
 }
 
-// class procedure past the subclass layers, only on the list thread
+// past all subclass layers, only on the thread of the list
 LRESULT ColumnModel::Direct(HWND list, UINT message, WPARAM wparam, LPARAM lparam) const
 {
     return CallWindowProcW(native_, list, message, wparam, lparam);
@@ -240,7 +240,7 @@ void ColumnModel::RecordSort(int subitem, int bits)
     }
 }
 
-// user drags reorder native columns, hidden ones keep their place between them
+// drags reorder only the native columns
 void ColumnModel::SyncOrder(HWND list)
 {
     std::vector<int> native(subitems_.size());
@@ -282,7 +282,7 @@ bool ColumnModel::Hide(HWND list, int subitem)
         return true;
     }
     SyncOrder(list);
-    // a subclass can destroy the list during a native call
+    // subclass can destroy the list during a native call
     if (!IsWindow(list))
     {
         return false;
@@ -299,7 +299,7 @@ bool ColumnModel::Hide(HWND list, int subitem)
     HWND header = ListView_GetHeader(list);
     if (header && Header_GetItem(header, position, &header_item))
     {
-        // format change can clear the arrow first, the recorded sort stays then
+        // format change can clear the arrow first, the recorded sort stays
         if (const int sort = header_item.fmt & (HDF_SORTUP | HDF_SORTDOWN))
         {
             column.sort = sort;
@@ -310,7 +310,6 @@ bool ColumnModel::Hide(HWND list, int subitem)
     decltype(column.texts) texts;
     if (!OwnerData(list))
     {
-        // deleting a column loses stored text, callback cells still get text on demand
         const int rows = static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0));
         std::vector<wchar_t> buffer(1024);
         for (int row = 0; row < rows; ++row)
@@ -331,7 +330,6 @@ bool ColumnModel::Hide(HWND list, int subitem)
                 {
                     break;
                 }
-                // list may point at its own copy instead of filling the buffer
                 const wchar_t* text = item.pszText ? item.pszText : L"";
                 const bool own = text != buffer.data();
                 const size_t length = wcsnlen(text, own ? kMaxTitle - 1 : buffer.size());
@@ -350,7 +348,7 @@ bool ColumnModel::Hide(HWND list, int subitem)
     {
         return false;
     }
-    // pending cells have no native copy, merge keeps them over the snapshot
+    // merge keeps pending cells, they have no native copy
     column.texts.merge(texts);
     column.shown = false;
     Rebuild();
@@ -362,7 +360,7 @@ bool ColumnModel::RestoreTexts(HWND list, int subitem, bool rollback)
 {
     Column& column = columns_[static_cast<size_t>(subitem)];
     const int position = Position(subitem);
-    // native id lookup scans the rows, repeating it here would take quadratic time
+    // LVM_MAPIDTOINDEX scans the rows, one lookup per cell would take quadratic time
     const int rows = column.texts.empty() ? 0 : static_cast<int>(Direct(list, LVM_GETITEMCOUNT, 0, 0));
     std::vector<UINT> written;
     for (int row = 0; row < rows && written.size() < column.texts.size(); ++row)
@@ -476,7 +474,7 @@ bool ColumnModel::HiddenText(HWND list, UINT message, LVITEMW* item, LRESULT* re
         *result = TRUE;
         return true;
     }
-    // the list checks the row, a caller can leave the fields it does not ask for uninitialized
+    // callers can leave fields they dont ask for uninitialized
     LVITEMW fields = {};
     if (message == LVM_GETITEMW)
     {
@@ -628,7 +626,7 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
                 entry -= entry > index ? 1 : 0;
             }
             Rebuild();
-            // new first column holds the item text and must be in place
+            // first column holds the item text and has to be shown
             if (!columns_.empty() && !columns_[0].shown)
             {
                 Show(list, 0, 0);
@@ -852,7 +850,7 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
 
 void ColumnModel::ForgetCells(HWND list, UINT message, UINT id)
 {
-    // a subclass can insert rows while the delete is forwarded
+    // subclass can insert rows while the delete is forwarded
     const bool rows_left = message == LVM_DELETEALLITEMS && Direct(list, LVM_GETITEMCOUNT, 0, 0) > 0;
     for (Column& column : columns_)
     {

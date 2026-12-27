@@ -42,7 +42,6 @@ LRESULT CALLBACK SelectAllProc(HWND edit, UINT message, WPARAM wparam, LPARAM lp
     {
         return 0;
     }
-    // the balloon of a number field is a light tooltip
     if (message == EM_SHOWBALLOONTIP)
     {
         const LRESULT result = DefSubclassProc(edit, message, wparam, lparam);
@@ -73,12 +72,12 @@ void AddSelectAll(HWND edit)
 
 LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
-    // a multiline edit types the tab of ctrl+tab at key down
+    // multiline edit types the tab of ctrl+tab at key down
     if ((message == WM_CHAR && (wparam == L'\r' || wparam == L'\n' || wparam == L'\t')) || (message == WM_KEYDOWN && wparam == VK_TAB))
     {
         return 0;
     }
-    // replacing the selection can bypass the read only style
+    // EM_REPLACESEL ignores the read only style
     if (message == WM_PASTE && !(GetWindowLongPtrW(edit, GWL_STYLE) & ES_READONLY))
     {
         std::wstring text;
@@ -88,7 +87,6 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
             HANDLE handle = GetClipboardData(CF_UNICODETEXT);
             if (const auto* data = handle ? static_cast<const wchar_t*>(GlobalLock(handle)) : nullptr)
             {
-                // clipboard data may lack a terminator
                 try
                 {
                     text.assign(data, wcsnlen(data, GlobalSize(handle) / sizeof(wchar_t)));
@@ -122,7 +120,7 @@ LRESULT CALLBACK SingleLineProc(HWND edit, UINT message, WPARAM wparam, LPARAM l
 
 LRESULT CALLBACK SelectOnFocusProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
-    // a click places the caret after the edit gains focus
+    // click places the caret after the edit gets the focus
     if (message == WM_SETFOCUS || (message == WM_LBUTTONDOWN && GetFocus() != edit))
     {
         const LRESULT result = DefSubclassProc(edit, message, wparam, lparam);
@@ -162,7 +160,6 @@ void PadEdit(HWND edit)
     SendMessageW(edit, EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
 }
 
-// the edit resets its text rectangle itself
 LRESULT CALLBACK PaddingProc(HWND edit, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
 {
     if (message == WM_NCDESTROY)

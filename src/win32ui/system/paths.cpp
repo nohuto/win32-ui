@@ -48,7 +48,7 @@ bool IsDeviceName(std::wstring_view name) noexcept
     return (EqualsInsensitive(stem.substr(0, 3), L"COM") || EqualsInsensitive(stem.substr(0, 3), L"LPT")) && ((digit >= L'0' && digit <= L'9') || digit == L'\x00B9' || digit == L'\x00B2' || digit == L'\x00B3');
 }
 
-// roots like PathCchRemoveFileSpec, \\.\C: is the volume
+// same roots as PathCchRemoveFileSpec, \\.\C: is the volume
 size_t RootLength(std::wstring_view path) noexcept
 {
     const auto is_separator = [&](size_t index) { return IsSeparator(path, index); };
@@ -63,7 +63,7 @@ size_t RootLength(std::wstring_view path) noexcept
         {
             return share_end(8);
         }
-        // \\?\GLOBALROOT\Device\HarddiskVolume1 is the volume, other GLOBALROOT paths have the plain device root
+        // \\?\GLOBALROOT\Device\HarddiskVolume1 is the volume
         if (path.size() > 22 && EqualsInsensitive(path.substr(4, 10), L"GLOBALROOT") && is_separator(14) && EqualsInsensitive(path.substr(15, 6), L"Device") &&
             is_separator(21) && !is_separator(22))
         {
@@ -89,7 +89,7 @@ size_t RootLength(std::wstring_view path) noexcept
     return is_separator(0) ? 1 : 0;
 }
 
-// attributes describe a link itself and can fail on a share root, only those need the handle that follows the link
+// attributes are those of the link itself and can fail on a share root
 bool IsUsableDirectory(const wchar_t* path) noexcept
 {
     const DWORD attributes = GetFileAttributesW(path);
@@ -142,7 +142,6 @@ std::wstring FullPath(const wchar_t* path)
         {
             return path;
         }
-        // needed size includes the null, the written length doesnt
         if (length < full.size())
         {
             full.resize(length);
@@ -324,7 +323,6 @@ DWORD EnsureDirectory(const wchar_t* path)
         }
         else if (error != ERROR_SUCCESS && !IsUsableDirectory(directory.c_str()))
         {
-            // an ancestor in the way keeps the error of the requested path
             return error == ERROR_ALREADY_EXISTS && ends.size() > 1 ? ERROR_PATH_NOT_FOUND : error;
         }
         else

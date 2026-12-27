@@ -45,7 +45,6 @@ struct AsyncRequest
     AsyncRequest(const AsyncRequest&) = delete;
     AsyncRequest& operator=(const AsyncRequest&) = delete;
 
-    // cancel leaves the pending operation to the close
     DWORD Wait(const std::atomic_bool& cancel) const
     {
         for (;;)
@@ -67,7 +66,7 @@ struct AsyncRequest
     }
 };
 
-// with callbacks installed it deletes once HANDLE_CLOSING signals, a failed close or wait leaks the state since callbacks can still come
+// callbacks can come until HANDLE_CLOSING, a failed close or wait leaks the state
 struct RequestCloser
 {
     void operator()(AsyncRequest* request) const noexcept
@@ -128,7 +127,7 @@ DWORD CrackUrl(const wchar_t* url, UrlParts* parts)
     {
         return GetLastError();
     }
-    // it also cracks ftp and others, which would go out as http to their ports
+    // WinHttpCrackUrl takes ftp and others too, they would go out as http
     if (components.nScheme != INTERNET_SCHEME_HTTP && components.nScheme != INTERNET_SCHEME_HTTPS)
     {
         return ERROR_WINHTTP_UNRECOGNIZED_SCHEME;
@@ -194,7 +193,7 @@ DWORD ContentLength(HINTERNET request, unsigned long long* length)
     return value ? ERROR_SUCCESS : ERROR_INVALID_DATA;
 }
 
-// tls 1.2 is off by default on windows 7 and 8.0, windows 7 has it with KB3140245, other systems keep their defaults
+// tls 1.2 is off by default on windows 7 and 8.0, windows 7 needs KB3140245
 void EnableTls12(HINTERNET session)
 {
     const RTL_OSVERSIONINFOW& os = OsVersion();
@@ -273,7 +272,7 @@ DWORD Download(std::wstring_view url, const wchar_t* user_agent, const HttpHostC
             return failure();
         }
         request.callbacks = true;
-        // a reset connection can wake the wait early
+        // reset connection can wake the wait before it sees the cancel
         const auto run = [&](auto start) {
             if (cancel.load())
             {

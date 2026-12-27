@@ -118,7 +118,6 @@ bool CheckRowMenu(void*, HWND list, int row, POINT screen)
     {
         row_id = ListView_MapIndexToID(list, row);
         checked = ListView_GetCheckState(list, row) != FALSE;
-        // row text is a label, not a mnemonic or a shortcut column
         std::wstring label = MenuName(ListCellText(list, row, 0));
         std::replace(label.begin(), label.end(), L'\t', L' ');
         AppendMenuItem(menu, MF_STRING | (checked ? MF_CHECKED : 0), kMenuCheck, label.c_str(), L"Space");
@@ -278,12 +277,11 @@ bool CreateLists(HWND dialog, State* state)
     GetMonitorInfoW(OpeningMonitor(dialog), &monitor);
     const int count = static_cast<int>(state->lists.size());
     const int needed_height = content_height + Gap(dialog) * (count + 1);
-    // the minimum size keeps a header and a row in every list while the work area allows
     const int least_height = client.bottom - bottom.top + top.bottom + Gap(dialog) * (count + 1) + count * (state->title_height + least_list);
     state->min_height_dip = std::max(state->min_height_dip, Unscale(least_height, state->layout_dpi));
     const int extra_width = std::max(0, std::min(content_width - static_cast<int>(top.right - top.left), static_cast<int>(monitor.rcWork.right - monitor.rcWork.left) * 9 / 10 - static_cast<int>(window.right - window.left)));
     const int extra_height = std::max(0, std::min(needed_height - static_cast<int>(bottom.top - top.bottom), static_cast<int>(monitor.rcWork.bottom - monitor.rcWork.top) * 85 / 100 - static_cast<int>(window.bottom - window.top)));
-    // anchors are captured after WM_INITDIALOG, set opening positions at the grown size
+    // anchors are captured after WM_INITDIALOG, controls have to fit the grown size by then
     for (const int id : {kIdentifierId, kActionId, IDOK, IDCANCEL})
     {
         RECT rect = ControlRect(dialog, id);
@@ -341,7 +339,6 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wparam, LPARAM lpa
     {
         auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
         RaiseMinTrackSize(dialog, info, {state->min_width_dip, state->min_height_dip}, DpiForWindow(dialog), true);
-        // a minimum beyond the work area would keep the window under the taskbar
         MONITORINFO monitor = {sizeof(monitor)};
         if (GetMonitorInfoW(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST), &monitor))
         {

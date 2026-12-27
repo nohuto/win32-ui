@@ -17,7 +17,7 @@ struct FontChoice
 // false when cancelled or after it showed its error
 bool ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_font, FontChoice* out);
 
-// false when cancelled, custom_colors has 16 entries
+// custom_colors has 16 entries
 bool ChooseUiColor(HWND owner, COLORREF* custom_colors, COLORREF* color);
 
 } // namespace win32ui

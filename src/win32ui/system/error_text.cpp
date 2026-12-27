@@ -18,7 +18,6 @@ namespace win32ui
 namespace
 {
 
-// system allocates the buffer, so long messages arent cut off
 std::wstring Format(DWORD flags, HMODULE module, DWORD code)
 {
     UniqueLocal<wchar_t*> buffer;

@@ -59,7 +59,6 @@ class CheckListDialog final : public DialogWindow
         SetWindowTextW(clear_all_, Text(L"Clear All"));
         SetWindowTextW(ok_button_, Text(L"OK"));
         SetWindowTextW(cancel_button_, Text(L"Cancel"));
-        // check boxes precede template buttons in tab order
         HWND previous = HWND_TOP;
         for (size_t index = 0; index < spec_.labels.size(); ++index)
         {
@@ -74,11 +73,11 @@ class CheckListDialog final : public DialogWindow
             previous = check;
             const bool checked = std::find(checked_.begin(), checked_.end(), index) != checked_.end();
             Button_SetCheck(check, checked ? BST_CHECKED : BST_UNCHECKED);
-            // measurement needs the dialog font before creation finishes
+            // measuring needs the dialog font before creation finishes
             SendMessageW(check, WM_SETFONT, reinterpret_cast<WPARAM>(fonts().ui()), FALSE);
             checks_.push_back(check);
         }
-        // a dpi change can make the rows outgrow the work area
+        // dpi change can make the rows outgrow the work area
         scroll_ = CreateControl(hwnd(), WC_SCROLLBARW, L"", SBS_VERT, 0);
         if (!scroll_)
         {
@@ -115,7 +114,7 @@ class CheckListDialog final : public DialogWindow
             const int column_width = ColumnWidth(column, columns_);
             for (int row = 0; row < rows_per_column_ && column * rows_per_column_ + row < static_cast<int>(checks_.size()); ++row)
             {
-                // rows outside the viewport wait above the client, tab and arrow keys still reach them
+                // other rows wait above the client area, tab and arrow keys have to reach them
                 const bool shown = row >= top_row_ && row < top_row_ + visible_rows_;
                 Place(checks_[static_cast<size_t>(column * rows_per_column_ + row)], x, shown ? padding + (row - top_row_) * row_step : -row_step, column_width, TextPx(metrics::kCheckHeight));
             }

@@ -95,7 +95,7 @@ struct HandleTraits
         return NullDefault ? nullptr : INVALID_HANDLE_VALUE;
     }
 
-    // invalid handle value also represents the current process
+    // INVALID_HANDLE_VALUE is also the handle of the current process
     static bool Valid(HANDLE handle) noexcept
     {
         return handle != nullptr && handle != INVALID_HANDLE_VALUE;
@@ -182,7 +182,6 @@ using UniqueCom = UniqueNullable<T*, detail::ComCloser>;
 
 using UniqueImageList = UniqueNative<HIMAGELIST, ImageList_Destroy>;
 
-// a repeated successful initialization also needs a matching uninitialize
 class ComInit
 {
   public:
@@ -211,7 +210,7 @@ class ComInit
     HRESULT hr_;
 };
 
-// the window holds one pin, a send or callback can destroy the window and the last pin frees its state
+// window holds one pin, a send or callback can destroy it, the last pin frees the state
 template <typename State>
 class StatePin
 {

@@ -30,7 +30,7 @@ bool Usable(HWND window, HWND pane)
 
 } // namespace
 
-// disabled parent disables its children without changing their own state, top is checked too
+// children of a disabled parent still report enabled
 bool EnabledUpTo(HWND window, HWND top)
 {
     for (HWND current = window; current; current = GetAncestor(current, GA_PARENT))
@@ -49,7 +49,6 @@ bool EnabledUpTo(HWND window, HWND top)
 
 bool IsTextInput(HWND window) noexcept
 {
-    // truncation preserves the richedit prefix and cannot match the shorter exact names
     wchar_t name[32] = {};
     if (!window || !GetClassNameW(window, name, static_cast<int>(std::size(name))))
     {
@@ -64,7 +63,7 @@ bool IsTextInput(HWND window) noexcept
     {
         return true;
     }
-    // superclassed edits select text like an edit, asked only on this thread, a cross-thread send would wait
+    // finds superclassed edits, a send to another thread would wait
     return GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() && (SendMessageW(window, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0;
 }
 
@@ -103,9 +102,8 @@ HWND CyclePane(HWND window, std::span<const HWND> panes, bool forward) noexcept
     const auto found = std::ranges::find_if(panes, [window, focus](HWND pane) {
         return Usable(window, pane) && (pane == focus || IsChild(pane, focus));
     });
-    // without a focused pane the first step reaches the first or the last one
     const size_t current = found != panes.end() ? static_cast<size_t>(found - panes.begin()) : (forward ? count - 1 : 0);
-    // focused pane that is the only usable one comes back to itself
+    // full round, a single usable pane comes back to itself
     for (size_t step = 1; step <= count; ++step)
     {
         const size_t index = (forward ? current + step : current + count - step) % count;
@@ -129,13 +127,12 @@ HWND ActivationFocus(HWND window, WPARAM wparam, HWND* last) noexcept
         const HWND focus = GetFocus();
         if (IsChild(window, focus))
         {
-            // a rename box ends with the focus
+            // rename box ends when it loses the focus
             const HWND parent = GetParent(focus);
             *last = ClassIs(parent, WC_LISTVIEWW) || ClassIs(parent, WC_TREEVIEWW) ? parent : focus;
         }
         return nullptr;
     }
-    // like DefWindowProc, a minimized window gets no focus
     const HWND remembered = *last;
     return !HIWORD(wparam) && IsChild(window, remembered) && IsWindowVisible(remembered) && EnabledUpTo(remembered, window) ? remembered : nullptr;
 }

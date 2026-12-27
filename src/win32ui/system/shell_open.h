@@ -10,7 +10,7 @@
 namespace win32ui
 {
 
-// both show an error, a cancel shows none
+// both show their error
 void ShellOpen(HWND owner, const wchar_t* target, const wchar_t* file_class = nullptr);
 void RevealInExplorer(HWND owner, const std::wstring& path);
 

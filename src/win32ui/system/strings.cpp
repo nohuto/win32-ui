@@ -24,9 +24,8 @@ namespace
 
 using FindStringOrdinalFn = int(WINAPI*)(DWORD, LPCWSTR, int, LPCWSTR, int, BOOL);
 
-// ordinal comparisons take signed lengths
 constexpr size_t kMaxPiece = INT_MAX;
-// match the decimal digit sets accepted by wcstoul
+// decimal digits wcstoul accepts
 constexpr wchar_t kDigitZeros[] = {0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0C66, 0x0CE6, 0x0D66, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x17E0, 0x1810, 0xFF10};
 
 int DigitValue(wchar_t character) noexcept
@@ -124,7 +123,6 @@ std::wstring ToLowerText(std::wstring_view text)
     for (size_t at = 0; at < result.size();)
     {
         size_t chunk = std::min<size_t>(result.size() - at, MAXDWORD);
-        // a surrogate pair split between two calls stays unlowered
         if (at + chunk < result.size() && IS_HIGH_SURROGATE(result[at + chunk - 1]))
         {
             --chunk;
@@ -231,7 +229,7 @@ std::optional<uint64_t> ParseUnsigned(std::wstring_view text, int base, bool hex
         base = 10;
     }
     text = TrimView(text);
-    // any zero digit can start a prefix in the crt
+    // crt takes any unicode zero digit as the start of a prefix
     const bool prefix = text.size() > 2 && DigitValue(text[0]) == 0;
     if ((base == 16 || hex_prefix) && prefix && (text[1] == L'x' || text[1] == L'X'))
     {
@@ -434,7 +432,6 @@ bool DecodeBase64Body(std::wstring_view unpadded, std::vector<unsigned char>* by
             bytes->push_back(static_cast<unsigned char>(bits >> count));
         }
     }
-    // unused padding bits must be zero
     if ((bits & ((1u << count) - 1)) != 0)
     {
         bytes->clear();

@@ -39,7 +39,7 @@ struct StatusState
     const StatusBarHooks* hooks = nullptr;
     int pins = 1;
     std::vector<StatusPart> parts;
-    // a read back would trust the text length a subclass reports
+    // reading them back would trust the text length a subclass reports
     std::vector<std::wstring> texts;
     HWND tip = nullptr;
     std::wstring tip_text;
@@ -57,7 +57,7 @@ StatusState* StateOf(HWND bar)
     return bar && GetWindowSubclass(bar, StatusProc, kStatusSubclassId, &data) ? reinterpret_cast<StatusState*>(data) : nullptr;
 }
 
-// a theme change can restore the sunken edge on a classic progress bar
+// theme change can restore the sunken edge on a classic progress bar
 LRESULT CALLBACK ProgressProc(HWND progress, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_THEMECHANGED)
@@ -86,7 +86,7 @@ void ThemeProgress(const StatusState* state)
     }
     const bool custom = ThemeOwnColors();
     const ThemeColors colors = custom ? CurrentThemeColors() : ThemeColors{};
-    // no visual style provides a dark progress track, classic mode uses bar colors
+    // no visual style has a dark progress track, only the classic bar takes colors
     const wchar_t* theme = custom ? L"" : nullptr;
     SetWindowTheme(state->progress, theme, theme);
     SendMessageW(state->progress, PBM_SETBKCOLOR, 0, custom ? colors.surface : CLR_DEFAULT);
@@ -179,7 +179,7 @@ void PlaceProgress(HWND bar, StatusState* state)
 
 void LayoutParts(HWND bar, StatusState* state)
 {
-    // before the parts are read, the font read can replace them
+    // before the parts are read, this can replace them
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(bar, WM_GETFONT, 0, 0));
     if (!state->parts.empty())
     {
@@ -213,7 +213,6 @@ void LayoutParts(HWND bar, StatusState* state)
             std::partial_sum(first, edges.end(), first, [](int left, int right) { return std::max(left, right); });
         }
         edges.back() = -1;
-        // the native bar drops the text of removed parts
         state->texts.resize(std::min(state->texts.size(), edges.size()));
         SendMessageW(bar, SB_SETPARTS, edges.size(), reinterpret_cast<LPARAM>(edges.data()));
     }
@@ -224,7 +223,6 @@ void LayoutParts(HWND bar, StatusState* state)
     PlaceProgress(bar, state);
 }
 
-// line height plus margin, native bars would keep their initial height
 void SetMinHeight(HWND bar)
 {
     SendMessageW(bar, SB_SETMINHEIGHT, FontMetrics(nullptr, bar).tmHeight + Scale(kHeightMarginDip, WindowDpi(bar)), 0);
@@ -342,7 +340,7 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
                     state->tip_text = text;
                 }
             }
-            // the pin can free a closed bar before the tooltip copies the text
+            // state of a closed bar is gone before the tooltip copies the text
             if (IsWindow(bar))
             {
                 reinterpret_cast<NMTTDISPINFOW*>(lparam)->lpszText = state->tip_text.data();
@@ -351,7 +349,6 @@ LRESULT CALLBACK StatusProc(HWND bar, UINT message, WPARAM wparam, LPARAM lparam
         }
         break;
     case WM_NCDESTROY:
-        // top level tooltip would otherwise outlive the bar
         DestroyWindow(state->tip);
         RemoveWindowSubclass(bar, StatusProc, kStatusSubclassId);
         state->hooks = nullptr;
@@ -425,7 +422,7 @@ void ShowStatusMessage(HWND bar, std::wstring_view text, UINT ms)
 {
     if (StatusState* state = StateOf(bar))
     {
-        // a queued expiry must not clear the next message
+        // queued WM_TIMER must not clear the next message
         const UINT_PTR timer = state->message_timer + 1;
         if (!text.empty() && ms != 0 && !SetTimer(bar, timer, ms, nullptr))
         {
@@ -458,7 +455,6 @@ void ShowStatusProgress(HWND bar, int part, bool shown)
         {
             SetWindowSubclass(state->progress, ProgressProc, kProgressSubclassId, 0);
         }
-        // native bar painting would cover the progress bar
         SetWindowLongPtrW(bar, GWL_STYLE, GetWindowLongPtrW(bar, GWL_STYLE) | WS_CLIPCHILDREN);
         ThemeProgress(state);
     }

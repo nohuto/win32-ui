@@ -20,7 +20,7 @@ Fn ImportProc(const wchar_t* module, const char* name) noexcept
     return ImportProc<Fn>(GetModuleHandleW(module), name);
 }
 
-// RtlGetVersion avoids GetVersionEx manifest dependency
+// GetVersionExW depends on the manifest
 inline const RTL_OSVERSIONINFOW& OsVersion() noexcept
 {
     static const RTL_OSVERSIONINFOW version = [] {

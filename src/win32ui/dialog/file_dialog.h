@@ -33,8 +33,7 @@ struct FileDialogSpec
     bool overwrite_prompt = true;
 };
 
-// STA thread only, as SYSTEM the default folder is the Documents of the shell user
-// each shows its error, ChooseComputer returns it
+// STA thread only, each shows its error, ChooseComputer returns it
 bool ChooseFileToOpen(HWND owner, const FileDialogSpec& spec, std::wstring* path);
 bool ChooseFileToSave(HWND owner, const FileDialogSpec& spec, std::wstring* path);
 bool ChooseFolder(HWND owner, std::wstring* path);

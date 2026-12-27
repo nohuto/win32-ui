@@ -20,7 +20,7 @@ LOGFONTW UIFontLogFont(UINT dpi);
 int FontPointSize(const LOGFONTW& font, int zero_height_fallback = 0);
 int FontHeight(int point_size, UINT dpi = 0);
 
-// sized like the dialog font, follows its changes, the dialog owns the font
+// follows the size of the dialog font, the dialog owns the font
 void SetMonoFont(HWND dialog, std::initializer_list<int> controls);
 TEXTMETRICW FontMetrics(HFONT font, HWND window = nullptr);
 

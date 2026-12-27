@@ -36,7 +36,6 @@ namespace
 {
 
 constexpr UINT_PTR kTabSubclassId = 1;
-// button tabs have their own gaps, so use little padding
 constexpr int kPadXDip = 10;
 constexpr int kPadYDip = 2;
 constexpr int kCloseDip = 14;
@@ -81,7 +80,6 @@ TabState* StateOf(HWND strip)
     return strip && GetWindowSubclass(strip, TabProc, kTabSubclassId, &data) ? reinterpret_cast<TabState*>(data) : nullptr;
 }
 
-// the control may return its own text instead of filling the buffer
 std::wstring_view TabText(HWND strip, int index, std::wstring* buffer)
 {
     if (buffer->size() < 256)
@@ -98,7 +96,6 @@ std::wstring_view TabText(HWND strip, int index, std::wstring* buffer)
         {
             return {};
         }
-        // native control truncates labels to the supplied buffer
         const size_t length = wcsnlen(item.pszText, buffer->size());
         if (length + 1 < buffer->size() || buffer->size() >= kMaxLabel)
         {
@@ -130,10 +127,10 @@ bool CloseRect(HWND strip, const TabState* state, int index, RECT* rect)
     return true;
 }
 
-// padding applies to every tab, so the x space comes from an item image
+// padding applies to every tab, the room for the x comes from an item image
 void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
 {
-    // tab control adds the image width plus the horizontal padding
+    // tab control adds the horizontal padding to the image width
     const int width = std::max(1, Scale(kCloseDip + 2 * kCloseGapDip, dpi) - 2 * Scale(kPadXDip, dpi));
     if (!state->close_room || state->close_room_width != width)
     {
@@ -172,7 +169,7 @@ RECT LabelRect(HWND strip, const TabState* state, int index, const RECT& item)
 
 std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
 {
-    // a font callback can rename or resize the strip, so geometry follows it
+    // before the geometry, this can rename or resize the strip
     const HFONT font = reinterpret_cast<HFONT>(SendMessageW(strip, WM_GETFONT, 0, 0));
     RECT item = {};
     if (!TabCtrl_GetItemRect(strip, index, &item))
@@ -729,7 +726,6 @@ int RowsHeight(HWND strip, int width, int row_height)
     return std::max(row_height, last_bottom + 1);
 }
 
-// notify parent like a click so it can keep the current tab
 void SelectFocused(HWND strip)
 {
     const int focus = TabCtrl_GetCurFocus(strip);
@@ -746,7 +742,6 @@ void SelectFocused(HWND strip)
         TabCtrl_SetCurFocus(strip, current);
         return;
     }
-    // a selection callback can invalidate the focus index
     if (!IsWindow(strip) || TabCtrl_GetItemCount(strip) != count)
     {
         return;
@@ -763,7 +758,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     const POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
     if (message == CloseMessage())
     {
-        // inserts and deletes can shift a posted close index, ignore those presses and disabled strips
+        // inserts and deletes can shift a posted close index
         if (const int index = static_cast<int>(wparam); lparam == state->tab_changes && EnabledUpTo(strip, GetAncestor(strip, GA_ROOT)) && index < TabCtrl_GetItemCount(strip) && CanClose(state, index))
         {
             ForgetTabs(strip, state);
@@ -790,7 +785,7 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         {
             const int index = static_cast<int>(header->idFrom);
             std::wstring label = ClippedLabel(strip, state, index);
-            // the pin can free a closed strip before the tooltip copies the text
+            // state of a closed strip is gone before the tooltip copies the text
             if (!IsWindow(strip))
             {
                 return 0;
@@ -874,7 +869,6 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         }
         break;
     case WM_KEYDOWN:
-        // arrow keys move button tab focus and selection together
         if (wparam == VK_LEFT || wparam == VK_RIGHT || wparam == VK_UP || wparam == VK_DOWN || wparam == VK_HOME || wparam == VK_END)
         {
             const LRESULT result = DefSubclassProc(strip, message, wparam, lparam);
@@ -899,14 +893,13 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
         state->row_height = 0;
         break;
     case WM_PARENTNOTIFY:
-        // single row scroll arrows appear dynamically and need the theme
+        // scroll arrows of a single row are created on demand
         if (LOWORD(wparam) == WM_CREATE)
         {
             ApplyThemeToWindow(reinterpret_cast<HWND>(lparam));
         }
         break;
     case WM_NCDESTROY:
-        // top level tooltip would otherwise outlive the strip
         if (state->tip && IsWindow(state->tip))
         {
             DestroyWindow(state->tip);
@@ -956,7 +949,7 @@ void RefreshTabStrip(HWND strip)
     {
         return;
     }
-    // a nested install would leave a list this call then adopts and frees, requests during the refresh get one whole replay
+    // nested install would leave an image list this call then adopts and frees
     if (state->installing)
     {
         state->rerun = true;
@@ -966,7 +959,7 @@ void RefreshTabStrip(HWND strip)
     state->installing = true;
     for (int pass = 0; pass == 0 || (pass == 1 && std::exchange(state->rerun, false)); ++pass)
     {
-        // renames and font changes can change rows without changing cached fit inputs
+        // renames and font changes can change rows without changing these inputs
         state->fit_inputs = {};
         state->row_height = 0;
         state->hot = -1;

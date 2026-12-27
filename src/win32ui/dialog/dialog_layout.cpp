@@ -112,7 +112,7 @@ int Measure(HWND control, Kind kind, LONG_PTR style, const std::wstring& text, H
     if (kind == Kind::kButton)
     {
         const LONG_PTR type = style & BS_TYPEMASK;
-        // buttons without text or an image report their current size as ideal
+        // buttons without text and image report their current size as ideal
         const bool empty = text.empty() && !(style & (BS_ICON | BS_BITMAP));
         if (empty || type == BS_GROUPBOX || type == BS_OWNERDRAW || !SendMessageW(control, BCM_GETIDEALSIZE, 0, reinterpret_cast<LPARAM>(&ideal)))
         {
@@ -175,7 +175,6 @@ void MatchComboHeight(HWND combo, HWND edit)
     SendMessageW(combo, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), (edit_rect.bottom - edit_rect.top) - frame);
 }
 
-// theme and font changes remeasure combo height, so match it again afterwards
 LRESULT CALLBACK ComboHeightProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
 {
     if (message == WM_NCDESTROY)
@@ -299,12 +298,12 @@ bool GrowDialogWidth(HWND dialog, int client_width)
     }
     const LONG before = client.right;
     window.right += client_width - client.right;
-    // a hidden one is centered later, except when its minimized owner hides it
+    // hidden dialog is centered later, except when its minimized owner hides it
     if (IsWindowVisible(dialog) || IsIconic(GetWindow(dialog, GW_OWNER)))
     {
         ClampToWorkArea(&window, MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST));
     }
-    // maximum tracking width can prevent a resize and its layout pass
+    // maximum tracking width can prevent the resize and its layout pass
     SetWindowPos(dialog, nullptr, window.left, window.top, window.right - window.left, window.bottom - window.top, SWP_NOZORDER | SWP_NOACTIVATE);
     return GetClientRect(dialog, &client) && client.right > before;
 }
@@ -331,7 +330,6 @@ std::vector<int> ShareSpace(std::span<const int> wanted, int total, int minimum)
     std::iota(order.begin(), order.end(), size_t{0});
     std::stable_sort(order.begin(), order.end(), [&](size_t left, size_t right) { return wanted[left] < wanted[right]; });
     std::vector<int> sizes(wanted.size());
-    // wide, the rest can pass the int range at the extremes
     long long remaining = total;
     for (size_t position = 0; position < order.size(); ++position)
     {
@@ -362,7 +360,7 @@ void FitDialogText(HWND dialog)
     };
 
     std::vector<Control> controls;
-    // a group box over an equal earlier one takes its final rect, alone each would contain the other
+    // group box over an equal earlier one takes its final rect, else each would contain the other
     std::vector<std::pair<HWND, size_t>> overlays;
     for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {

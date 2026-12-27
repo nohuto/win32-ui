@@ -58,7 +58,6 @@ void AdjustWindowRectForDpi(RECT* rect, HWND window, UINT dpi)
     static const auto adjust_for_dpi = ImportProc<BOOL(WINAPI*)(RECT*, DWORD, BOOL, DWORD, UINT)>(L"user32.dll", "AdjustWindowRectExForDpi");
     const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
     const auto ex_style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
-    // GetMenu is only meaningful for top level windows
     const BOOL menu = !(style & WS_CHILD) && GetMenu(window);
     if (!adjust_for_dpi || !adjust_for_dpi(rect, style, menu, ex_style, dpi))
     {

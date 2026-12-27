@@ -43,7 +43,6 @@ HANDLE StreamHandle(ConsoleStream stream)
     return stream == ConsoleStream::kError && Usable(error) ? error : GetStdHandle(STD_OUTPUT_HANDLE);
 }
 
-// both write calls may take less than asked
 template <typename Write>
 DWORD WriteAll(size_t count, Write write)
 {
@@ -69,7 +68,6 @@ DWORD WriteAll(size_t count, Write write)
 DWORD WriteConsoleText(HANDLE console, std::wstring_view text)
 {
     return WriteAll(text.size(), [&](size_t offset, DWORD count, DWORD* written) {
-        // surrogate pair split over two writes shows as two replacement characters
         if (offset + count < text.size() && count > 1 && IS_HIGH_SURROGATE(text[offset + count - 1]))
         {
             --count;

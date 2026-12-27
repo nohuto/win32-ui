@@ -20,7 +20,7 @@ namespace
 {
 
 constexpr uint64_t kMaxPackBytes = 64ull * 1024 * 1024;
-// vista lacks native display names and shows the language code
+// LOCALE_SNATIVEDISPLAYNAME, vista lacks it
 constexpr LCTYPE kNativeDisplayName = 0x00000073;
 
 // never freed, so translations stay valid through static destruction
@@ -215,7 +215,7 @@ std::vector<LanguagePack> InstalledLanguages(const wchar_t* folder)
 {
     std::vector<LanguagePack> packs;
     ForEachFile(JoinPath(folder, L"*.po").c_str(), [&](const WIN32_FIND_DATAW& data) {
-        // the pattern also matches short names
+        // pattern also matches short names
         if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && HasFileExtension(data.cFileName, L".po") && wcslen(data.cFileName) > 3)
         {
             std::wstring code(data.cFileName, wcslen(data.cFileName) - 3);

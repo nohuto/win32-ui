@@ -23,7 +23,7 @@ constexpr int kTipCursorGapDip = 18;
 LRESULT CALLBACK ToolProc(HWND control, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data)
 {
     const HWND tip = reinterpret_cast<HWND>(id);
-    // the vista target hides wm_dpichanged_beforeparent
+    // WM_DPICHANGED_BEFOREPARENT
     if (message == 0x02E2)
     {
         SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(control)));
@@ -87,7 +87,6 @@ HWND AddTooltip(HWND owner, HWND control, const wchar_t* text, bool parent_rect)
         return nullptr;
     }
     SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, Scale(kTipMaxWidthDip, WindowDpi(owner)));
-    // without the destroy link the control would keep sending to a destroyed tip
     if (!SetWindowSubclass(control, ToolProc, reinterpret_cast<UINT_PTR>(tip), parent_rect ? reinterpret_cast<DWORD_PTR>(owner) : 0) ||
         !SetWindowSubclass(tip, TipDestroyProc, 1, reinterpret_cast<DWORD_PTR>(control)))
     {

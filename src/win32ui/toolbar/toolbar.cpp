@@ -52,7 +52,7 @@ ToolbarState* StateOf(HWND toolbar)
 
 bool LoadIcons(HWND toolbar, ToolbarState* state)
 {
-    // a nested load would install a list this call then adopts and frees, requests during the load get one replay
+    // nested load would install an image list this call then adopts and frees
     if (state->installing)
     {
         state->rerun = true;
@@ -271,7 +271,6 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
     const StatePin pin(state);
     state->hooks = hooks;
     SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
-    // keep button names for accessibility without drawing them
     SendMessageW(toolbar, TB_SETMAXTEXTROWS, 0, 0);
     const bool dropdown = std::ranges::any_of(buttons, [](const ToolbarButton& button) { return button.dropdown; });
     SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_DOUBLEBUFFER | (dropdown ? TBSTYLE_EX_DRAWDDARROWS : 0));
@@ -300,7 +299,7 @@ HWND CreateToolbar(HWND parent, int id, const wchar_t* name, const ToolbarHooks*
         return nullptr;
     }
     SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
-    // toolbar does not retain window text
+    // toolbar doesnt keep its window text
     SetAccessibleName(toolbar, name ? name : L"");
     ApplyThemeToWindow(toolbar);
     return toolbar;
@@ -363,7 +362,7 @@ bool ToolbarNotify(NMHDR* header, LRESULT* result)
         {
             tip.append(L" (").append(shortcut).append(L")");
         }
-        // the hook can close the toolbar, which owns the text buffer
+        // hook can close the toolbar, which owns the text buffer
         if (!IsWindow(toolbar))
         {
             return false;

@@ -68,7 +68,7 @@ std::unique_ptr<T> TakePayload(LPARAM lparam)
     return std::unique_ptr<T>(static_cast<T*>(reinterpret_cast<PostedPayload*>(lparam)));
 }
 
-// deletes what is still queued for a window that closes
+// call it when the window closes, deletes what is still queued
 void DiscardPayloads(HWND window, UINT message) noexcept;
 
 // one thread calls Start, Cancel and Join, never the task itself
@@ -119,7 +119,7 @@ class LatestTask
     LatestTask(const LatestTask&) = delete;
     LatestTask& operator=(const LatestTask&) = delete;
 
-    // does nothing while it runs, with a delay the processor gets the newest task once nothing new came for that long
+    // does nothing while it runs, delay waits until no new task came for that long
     void Start(const wchar_t* name, Processor processor, std::chrono::milliseconds delay = {})
     {
         if (running())

@@ -58,12 +58,11 @@ std::vector<PrivilegeHold>::iterator FindHold(const LUID& luid)
     });
 }
 
-// NT SERVICE\TrustedInstaller, a service sid follows from the service name
 constexpr wchar_t kTrustedInstallerSid[] = L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 
 constexpr ACCESS_MASK kWriteAccess = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES |
                                      FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
-// drive root counts only with rights to replace its content, users may add folders to the system drive
+// for a drive root, users may add folders to the system drive
 constexpr ACCESS_MASK kReplaceChildAccess = FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
 
 bool GrantsWriteToNonAdmins(const std::wstring& path, const std::vector<std::vector<BYTE>>& trusted_sids, ACCESS_MASK write_access)
@@ -184,7 +183,7 @@ bool IsProcessSystem()
     return OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()) && CheckSystemToken(token.get(), &match) == ERROR_SUCCESS && match;
 }
 
-// a disabled or deny-only trustedinstaller group still counts here
+// disabled or deny only trustedinstaller group counts too
 bool IsProcessTrustedInstaller()
 {
     UniqueHandle token;
@@ -251,7 +250,7 @@ PrivilegeScope::~PrivilegeScope()
         {
             continue;
         }
-        // failed restore keeps the hold, the next last scope retries with the state from before the first
+        // failed restore keeps the hold, the next last scope retries it
         if (hold->previous.PrivilegeCount != 0 &&
             (!AdjustTokenPrivileges(token_.get(), FALSE, &hold->previous, sizeof(hold->previous), nullptr, nullptr) || GetLastError() != ERROR_SUCCESS))
         {
@@ -386,7 +385,7 @@ bool ShellUserMatchesProcess()
 std::wstring ShellUserDocuments()
 {
     const UniqueHandle token = OpenShellToken(TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE);
-    // null token means this process user
+    // null token would give the folder of the process user
     return token ? KnownFolderPath(FOLDERID_Documents, 0, token.get()) : std::wstring();
 }
 

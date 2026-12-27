@@ -16,7 +16,7 @@ struct TypedText
     std::wstring text;
     DWORD at = 0;
 
-    // clock of the message being handled, a slow scan does not age a queued key, an out of order message may be up to the timeout older
+    // message time, a slow scan doesnt age queued keys, an out of order message can be up to 1000 ms older
     bool Alive() const noexcept
     {
         return !text.empty() && static_cast<DWORD>(GetMessageTime()) - at + 1000 <= 2000;

@@ -10,7 +10,7 @@
 namespace win32ui
 {
 
-// first call of the exe, static imports are resolved before it, link with /DEPENDENTLOADFLAG:0x800
+// first call of the exe, static imports load before it, link with /DEPENDENTLOADFLAG:0x800
 void HardenProcess() noexcept;
 
 class GuiRuntime

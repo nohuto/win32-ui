@@ -49,7 +49,7 @@ enum class ThemeFill
 };
 
 const ThemeColors& BuiltInThemeColors(bool dark);
-// call before creating windows and on user changes
+// first call before creating windows
 bool SetThemeMode(ThemeMode mode, const ThemeColors* custom = nullptr);
 ThemeMode CurrentThemeMode();
 const ThemeColors& CurrentThemeColors();

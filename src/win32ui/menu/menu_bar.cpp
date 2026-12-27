@@ -78,7 +78,7 @@ void MenuBar::ApplyTheme()
         return;
     }
     const bool contrast = ThemeHighContrast();
-    // keep the borrowed brush alive until replacement or menu destruction
+    // menu only borrows the brush
     UniqueBrush background(contrast ? nullptr : CreateSolidBrush(CurrentThemeColors().background));
     MENUINFO info = {sizeof(info)};
     info.fMask = MIM_BACKGROUND;
@@ -139,7 +139,7 @@ void MenuBar::ApplyTheme()
         DrawMenuBar(window_);
         return;
     }
-    // native menu rows use window dpi even with a layout override
+    // native menu rows use the window dpi even with a layout override
     const UINT dpi = DpiForWindow(window_);
     const LOGFONTW menu_font = MenuFontLogFont(dpi);
     font_.reset(CreateFontIndirectW(&menu_font));

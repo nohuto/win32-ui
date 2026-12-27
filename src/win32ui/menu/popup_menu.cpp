@@ -64,7 +64,7 @@ bool UpdateMenuPopup(HMENU popup, const MenuHooks& hooks)
         const UINT position = static_cast<UINT>(index);
         if (hooks.enabled)
         {
-            // command lookup could stop at a duplicate in an earlier submenu
+            // lookup by command could stop at a duplicate in an earlier submenu
             EnableMenuItem(popup, position, MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED));
         }
         any_enabled = any_enabled || enabled;
@@ -150,7 +150,6 @@ void RemoveMenuCommands(HMENU menu, std::span<const int> commands)
 
 int SubMenuWithCommand(HMENU menu, UINT command)
 {
-    // the count of a null menu is -1
     const int count = GetMenuItemCount(menu);
     for (int position = 0; position < count; ++position)
     {

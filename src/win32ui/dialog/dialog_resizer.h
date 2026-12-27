@@ -29,7 +29,7 @@ class DialogResizer
   public:
     void Attach(HWND dialog, const std::vector<AnchorRule>& rules);
     void Apply(HWND dialog) const;
-    // call after scaling the dialog and controls to the new DPI
+    // call after the dialog and its controls are scaled
     void Rescale(UINT from_dpi, UINT to_dpi);
 
   private:

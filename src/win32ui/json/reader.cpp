@@ -57,7 +57,7 @@ bool JsonReader::Reject(const wchar_t* message, wchar_t expected, std::wstring_v
 {
     const bool report = !failed_ && error_ && error_->empty();
     const std::size_t offset = cursor_;
-    // a text hook may read this reader again
+    // before Text, a hook can read this reader again
     cursor_ = text_.size();
     failed_ = true;
     if (report)
@@ -83,7 +83,7 @@ bool JsonReader::Reject(const wchar_t* message, wchar_t expected, std::wstring_v
         else
         {
             error_->assign(Text(message));
-            // replaced by hand, a translated format must not reach printf
+            // translated format must not reach printf
             if (const size_t mark = error_->find(L"%c"); expected && mark != std::wstring::npos)
             {
                 error_->replace(mark, 2, 1, expected);

@@ -21,8 +21,8 @@ struct KeyedListSelection
     std::optional<Key> mark;
 };
 
-// for rows that move, get filtered or replaced, key_at(row) gives what a row stands for
-// all_as_flag is faster with many rows, but when everything was selected rows added later get selected too
+// key_at(row) gives what a row stands for
+// all_as_flag is faster with many rows, but when all were selected, rows added later get selected too
 template <typename KeyAt>
 auto CaptureKeyedSelection(HWND list, KeyAt key_at, bool all_as_flag = false)
 {
@@ -47,7 +47,7 @@ auto CaptureKeyedSelection(HWND list, KeyAt key_at, bool all_as_flag = false)
     return kept;
 }
 
-// gives the focused row
+// returns the focused row
 template <typename Key, typename KeyAt>
 int RestoreKeyedSelection(HWND list, const KeyedListSelection<Key>& kept, KeyAt key_at)
 {

@@ -23,7 +23,7 @@ bool IsProcessPrivileged();
 std::wstring ProcessRightsName();
 bool IsUacEnabled();
 
-// scopes on any thread share the token, the last one restores the state from before the first, a failed restore is retried by the next last one
+// shared by all threads, the last scope restores the privileges from before the first
 class PrivilegeScope
 {
   public:
@@ -46,7 +46,7 @@ class PrivilegeScope
 std::wstring TokenUserSid(HANDLE token);
 const std::wstring& ProcessUserSid();
 std::wstring AccountName(std::wstring_view sid_text);
-// netbios name read once, windows changes it only at restart, empty when unknown
+// netbios name, empty when unknown
 const std::wstring& ComputerName();
 // folder above it counts too
 bool IsWritableByNonAdmins(std::wstring_view path);

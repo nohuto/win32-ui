@@ -25,7 +25,7 @@ constexpr int HexDigitValue(wchar_t character) noexcept
 std::wstring_view TrimView(std::wstring_view text) noexcept;
 std::wstring TrimWhitespace(std::wstring_view text);
 bool IsBlank(std::wstring_view text) noexcept;
-// registry names compare per UTF-16 unit, so ToLower leaves surrogate pairs alone, ToLowerText is for free text
+// ToLower leaves surrogate pairs alone like registry names, ToLowerText is for free text
 std::wstring ToLower(std::wstring_view text);
 std::wstring ToLowerText(std::wstring_view text);
 
@@ -42,7 +42,7 @@ bool ParseBool(std::wstring_view text) noexcept;
 std::wstring FormatHex(uint64_t value, int min_digits = 0);
 std::wstring FormatFixed(double value, int digits);
 std::wstring HexBytes(std::span<const unsigned char> data, wchar_t separator = L' ', bool uppercase = false, size_t max_bytes = 0);
-// edits wrap huge lines very slowly
+// for edit controls, they wrap huge lines very slowly
 std::wstring HexByteLines(std::span<const unsigned char> data);
 std::wstring HexDump(std::span<const unsigned char> data, int group_bytes, bool utf16);
 bool ParseHexBytes(std::wstring_view text, std::vector<unsigned char>* bytes, size_t* error_at = nullptr);

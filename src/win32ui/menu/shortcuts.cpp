@@ -28,7 +28,7 @@ DWORD ShortcutTable::Create(std::span<const Shortcut> shortcuts)
         {
             continue;
         }
-        // native accelerator tables hold at most 32767 entries
+        // limit of CreateAcceleratorTableW
         if (shortcut.command != static_cast<WORD>(shortcut.command) || table.size() == 32767)
         {
             return ERROR_INVALID_PARAMETER;

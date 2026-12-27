@@ -37,7 +37,7 @@ void ShowStatusMessage(HWND bar, std::wstring_view text, UINT ms = 8000);
 
 std::wstring StatusMessage(HWND bar);
 
-// moves the bar to the bottom of its parent and returns its height
+// returns the height of the bar
 int PlaceStatusBar(HWND bar);
 void ShowStatusProgress(HWND bar, int part, bool shown);
 void RefreshStatusBar(HWND bar);

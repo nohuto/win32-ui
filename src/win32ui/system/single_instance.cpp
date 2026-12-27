@@ -18,7 +18,7 @@ namespace win32ui
 namespace
 {
 
-// both sides read the image path the same way, subst drives and short names dont matter
+// both image paths are read the same way, so subst drives and short names dont matter
 bool RunsThisExe(DWORD process_id)
 {
     static const std::wstring own_image = ProcessImagePath(GetCurrentProcessId());
@@ -75,7 +75,6 @@ void AcceptInstanceText(HWND window, const wchar_t* property)
 {
     if (IsProcessPrivileged() && IsUacEnabled())
     {
-        // vista only has the process wide filter
         static const auto filter_window = ImportProc<BOOL(WINAPI*)(HWND, UINT, DWORD, void*)>(L"user32.dll", "ChangeWindowMessageFilterEx");
         if (filter_window)
         {
@@ -109,7 +108,6 @@ DWORD SendInstanceText(HWND window, ULONG_PTR id, std::wstring_view text, DWORD 
     copy.cbData = static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t));
     copy.lpData = const_cast<wchar_t*>(data.c_str());
     DWORD_PTR accepted = 0;
-    // send can fail without an error
     SetLastError(ERROR_SUCCESS);
     if (!SendMessageTimeoutW(window, WM_COPYDATA, reinterpret_cast<WPARAM>(sender.get()), reinterpret_cast<LPARAM>(&copy), SMTO_ABORTIFHUNG, timeout_ms, &accepted))
     {

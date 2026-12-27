@@ -22,7 +22,7 @@ namespace
 constexpr UINT_PTR kNameSubclassId = 1;
 const MSAAPROPID kNameProperties[] = {PROPID_ACC_NAME};
 
-// no owner type, its static destructor would release after CoUninitialize unloaded the server
+// no owner type, a static destructor would release after CoUninitialize unloaded the server
 IAccPropServices* g_services = nullptr;
 
 IAccPropServices* Services()
@@ -52,7 +52,6 @@ LRESULT CALLBACK NameProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
 void SetAccessibleName(HWND window, std::wstring_view name)
 {
     IAccPropServices* services = Services();
-    // the subclass clears the property on destruction, so no name without it
     if (!services || !window || name.empty() || !EnsureSubclass(window, NameProc, kNameSubclassId))
     {
         return;
@@ -66,7 +65,6 @@ void ReleaseAccessibility()
     if (g_services)
     {
         g_services->Release();
-        // next call on a thread with COM recreates the services
         g_services = nullptr;
     }
 }

@@ -32,9 +32,7 @@ struct ThemePresetResult
 
 std::wstring ThemePresetErrorText(const ThemePresetResult& result);
 
-// kCustom takes the colors of a preset in the file, a missing or empty file is written with the built in presets
-// the built in presets stand in for a file with an error and for an empty path
-// preset_name gets the name of the preset found, a file with an error keeps it
+// error in the file gives the built in presets and keeps preset_name, else it gets the preset found
 ThemePresetResult SetThemeMode(ThemeMode mode, const std::wstring& preset_path, std::wstring* preset_name, bool write_missing = true);
 
 } // namespace win32ui

@@ -92,7 +92,7 @@ bool CaptureNormalRect(HWND window, RECT* normal, bool* maximized)
     *normal = placement.rcNormalPosition;
     if (maximized)
     {
-        // the flag stays set on a normal window that was maximized before
+        // WPF_RESTORETOMAXIMIZED stays set on a normal window that was maximized before
         *maximized = IsZoomed(window) || (placement.showCmd == SW_SHOWMINIMIZED && (placement.flags & WPF_RESTORETOMAXIMIZED));
     }
     return true;
@@ -124,7 +124,7 @@ void RestoreNormalRect(HWND window, const RECT* normal, UINT saved_dpi, SIZE def
         rect.right = rect.left + width;
         rect.bottom = rect.top + height;
     }
-    // a nested dpi change suggests scaling the destination pixels again
+    // dpi change during the move would scale the rect again
     const HWND previous = std::exchange(t_restoring_window, window);
     SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
     t_restoring_window = previous;

@@ -35,7 +35,7 @@ constexpr DWORD kMoveRetryMs = 25;
 
 std::atomic<unsigned> g_suffix_sequence;
 
-// MoveFileExW reports a held target as access denied too, a read-only file or a directory never clears
+// MoveFileExW gives access denied for a held target too, a read only file or directory never clears
 bool Replaceable(const wchar_t* path)
 {
     const DWORD attributes = GetFileAttributesW(path);
@@ -157,7 +157,6 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
 {
     text->clear();
     std::vector<unsigned char> bytes;
-    // decoding takes int lengths
     if (const DWORD error = ReadFileBytes(path, &bytes, std::min<uint64_t>(max_bytes, INT_MAX), cancel); error != ERROR_SUCCESS)
     {
         return error;
@@ -182,7 +181,7 @@ DWORD ReadTextFile(const wchar_t* path, std::wstring* text, uint64_t max_bytes, 
             *text = std::move(*wide);
             found = bom ? TextEncoding::kUtf8Bom : TextEncoding::kUtf8;
         }
-        // a utf8 acp would retry with replacement characters
+        // utf8 acp would retry with replacement characters
         else if (!bom && ansi_fallback && GetACP() != CP_UTF8)
         {
             *text = MultiByteToWide(view, CP_ACP);
@@ -233,7 +232,6 @@ std::wstring RandomFileSuffix(const wchar_t* extension)
     unsigned low = 0;
     if (rand_s(&high) != 0 || rand_s(&low) != 0)
     {
-        // the sequence keeps retries within one tick apart
         high = GetTickCount() + g_suffix_sequence.fetch_add(1, std::memory_order_relaxed);
         low = GetCurrentProcessId();
     }

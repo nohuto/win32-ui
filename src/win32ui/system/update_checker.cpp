@@ -50,7 +50,7 @@ void DeleteSetup(std::wstring& path) noexcept
     }
 }
 
-// a setup that closed the app was still running when the app deleted its download
+// setup still runs when the app it closed tries to delete the download
 void DeleteOldSetups(const UpdateSpec& spec)
 {
     std::wstring temp;
@@ -133,7 +133,7 @@ std::wstring PortableDataDirectory(const wchar_t* uninstall_key)
 {
     const std::wstring directory = ModuleDirectory();
     bool installed = directory.empty() || InstallScope(uninstall_key);
-    // the entry of a setup for one user is missing for others, its uninstaller isnt
+    // entry of a setup for one user is missing for others, its uninstaller isnt
     ForEachFile(JoinPath(directory, L"unins???.exe").c_str(), [&](const WIN32_FIND_DATAW&) {
         installed = true;
         return false;
@@ -418,7 +418,7 @@ void UpdateChecker::Cancel()
 
 void UpdateChecker::Check(bool silent)
 {
-    // a newer generation would discard an undelivered completion
+    // newer generation would discard an undelivered completion
     if (download_pending_ || SetupPending() || SetupRunning())
     {
         return;
@@ -655,7 +655,6 @@ bool UpdateChecker::StartSetup()
             payload->failed = true;
             payload->exit_code = GetLastError();
         }
-        // losing it would leave the window disabled
         PostPayload(owner_, spec_.message, static_cast<WPARAM>(generation), payload, cancel);
     });
     if (!watcher)
