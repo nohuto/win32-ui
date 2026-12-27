@@ -57,6 +57,7 @@ constexpr size_t kDrawnTextLimit = 512;
 constexpr size_t kCopiedTextLimit = 259;
 // the control draws text this far into a cell, in pixels at every scaling
 constexpr int kCellTextInset = 6;
+constexpr int kRightTextInset = 8;
 constexpr int kLabelTextInset = 2;
 constexpr int kGridButtonWidth = 22;
 constexpr int kGridGlyphSize = 16;
@@ -113,6 +114,7 @@ struct ListState
     std::wstring tip_text;
     int tip_row = -1;
     int tip_column = -1;
+    std::vector<ListMatch> matches;
     // match left out of the cell the control draws next
     std::wstring match_text;
     RECT match_cell = {};
@@ -1016,8 +1018,9 @@ LRESULT ScrollKeepingGrid(HWND list, UINT message, WPARAM wparam, LPARAM lparam)
 }
 
 // adds to what the parent draws, result is its answer
-bool LeaveOutMatch(HWND list, ListState* state, HDC dc, int row, int subitem, int start, int length)
+bool LeaveOutMatch(HWND list, ListState* state, HDC dc, int row, const ListMatch& match)
 {
+    const auto [subitem, start, length] = match;
     std::wstring& text = state->match_text;
     text = ListCellText(list, row, subitem);
     text.resize(text.size() > kDrawnTextLimit ? kCopiedTextLimit : text.size());
@@ -1028,13 +1031,19 @@ bool LeaveOutMatch(HWND list, ListState* state, HDC dc, int row, int subitem, in
     {
         return false;
     }
-    cell = {subitem == 0 ? label.left + kLabelTextInset : cell.left + kCellTextInset, label.top, cell.right - kCellTextInset, label.bottom};
+    LVCOLUMNW column = {.mask = LVCF_FMT};
+    const bool right = ListView_GetColumn(list, subitem, &column) && (column.fmt & LVCFMT_JUSTIFYMASK) == LVCFMT_RIGHT;
+    cell = {subitem == 0 ? label.left + kLabelTextInset : cell.left + kCellTextInset, label.top, cell.right - (right ? kRightTextInset : kCellTextInset), label.bottom};
     const int available = cell.right - cell.left;
     const HGDIOBJ old_font = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0)));
     SIZE extent = {};
     int visible = GetTextExtentPoint32W(dc, text.c_str(), size, &extent) ? size : 0;
-    // the match stays in the space before the ellipsis of a cut text
-    if (extent.cx > available && (!GetTextExtentPoint32W(dc, L"...", 3, &extent) || extent.cx >= available || !GetTextExtentExPointW(dc, text.c_str(), size, available - extent.cx, &visible, nullptr, &extent)))
+    if (right)
+    {
+        cell.left = cell.right - extent.cx;
+    }
+    // the match stays in the space before the ellipsis of a cut text, a right aligned one has none
+    if (extent.cx > available && (right || !GetTextExtentPoint32W(dc, L"...", 3, &extent) || extent.cx >= available || !GetTextExtentExPointW(dc, text.c_str(), size, available - extent.cx, &visible, nullptr, &extent)))
     {
         visible = 0;
     }
@@ -1056,8 +1065,6 @@ LRESULT DrawMatch(HWND list, ListState* state, const NMLVCUSTOMDRAW* draw, LRESU
     const ListViewHooks* hooks = state->hooks;
     const HDC dc = draw->nmcd.hdc;
     const int row = static_cast<int>(draw->nmcd.dwItemSpec);
-    int start = 0;
-    int length = 0;
     switch (draw->nmcd.dwDrawStage)
     {
     case CDDS_PREPAINT:
@@ -1066,12 +1073,17 @@ LRESULT DrawMatch(HWND list, ListState* state, const NMLVCUSTOMDRAW* draw, LRESU
         {
             const ThemeColors& colors = CurrentThemeColors();
             const bool readable = colors.focus != colors.selection || !ListView_GetItemState(list, row, LVIS_SELECTED);
-            return draw->dwItemType == LVCDI_ITEM && readable && hooks->row_match(hooks->context, list, row, &start, &length) >= 0 ? result | CDRF_NOTIFYSUBITEMDRAW : result;
+            state->matches.clear();
+            if (draw->dwItemType == LVCDI_ITEM && readable)
+            {
+                hooks->row_matches(hooks->context, list, row, &state->matches);
+            }
+            return state->matches.empty() ? result : result | CDRF_NOTIFYSUBITEMDRAW;
         }
     case CDDS_ITEMPREPAINT | CDDS_SUBITEM:
         {
-            const int subitem = hooks->row_match(hooks->context, list, row, &start, &length);
-            return subitem == state->model.Subitem(draw->iSubItem) && LeaveOutMatch(list, state, dc, row, subitem, start, length) ? result | CDRF_NOTIFYPOSTPAINT : result;
+            const auto match = std::ranges::find(state->matches, state->model.Subitem(draw->iSubItem), &ListMatch::subitem);
+            return match != state->matches.end() && LeaveOutMatch(list, state, dc, row, *match) ? result | CDRF_NOTIFYPOSTPAINT : result;
         }
     case CDDS_ITEMPOSTPAINT | CDDS_SUBITEM:
         if (!IsRectEmpty(&state->match))
@@ -1121,7 +1133,7 @@ LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
         }
     }
     const StatePin pin(state);
-    if (state->hooks && state->hooks->row_match && !(result & CDRF_SKIPDEFAULT))
+    if (state->hooks && state->hooks->row_matches && !(result & CDRF_SKIPDEFAULT))
     {
         result = DrawMatch(list, state, draw, result);
     }

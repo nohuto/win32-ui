@@ -14,6 +14,14 @@
 namespace win32ui
 {
 
+// start and length count characters
+struct ListMatch
+{
+    int subitem = 0;
+    int start = 0;
+    int length = 0;
+};
+
 struct ListViewHooks
 {
     void (*columns_changed)(void* context, HWND list) = nullptr;
@@ -24,8 +32,8 @@ struct ListViewHooks
     bool (*row_menu)(void* context, HWND list, int row, POINT screen) = nullptr;
     // posted once for all changes of selected and focused rows until then, not when rows are removed
     void (*selection_changed)(void* context, HWND list) = nullptr;
-    // left aligned column whose text has a match in the accent color, -1 for none, start and length count characters
-    int (*row_match)(void* context, HWND list, int row, int* start, int* length) = nullptr;
+    // adds the parts of the row to draw in the accent color, one per cell, not in centered columns
+    void (*row_matches)(void* context, HWND list, int row, std::vector<ListMatch>* matches) = nullptr;
     void* context = nullptr;
 };
 
