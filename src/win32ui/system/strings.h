@@ -46,8 +46,6 @@ std::wstring HexBytes(std::span<const unsigned char> data, wchar_t separator = L
 std::wstring HexByteLines(std::span<const unsigned char> data);
 std::wstring HexDump(std::span<const unsigned char> data, int group_bytes, bool utf16);
 bool ParseHexBytes(std::wstring_view text, std::vector<unsigned char>* bytes, size_t* error_at = nullptr);
-bool DecodeBase64(std::wstring_view text, bool url, std::vector<unsigned char>* bytes, std::wstring* error);
-bool DecodePercent(std::wstring_view text, std::vector<unsigned char>* bytes, std::wstring* error);
 
 std::string WideToMultiByte(std::wstring_view text, unsigned code_page);
 std::wstring MultiByteToWide(std::string_view text, unsigned code_page);

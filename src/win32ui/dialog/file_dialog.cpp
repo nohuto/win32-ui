@@ -14,14 +14,10 @@
 
 #include <objsel.h>
 #include <shlobj.h>
-#include <shlwapi.h>
-#include <wrl/implements.h>
 
 #include <algorithm>
-#include <iterator>
 #include <memory>
 #include <new>
-#include <ranges>
 #include <utility>
 
 namespace win32ui
@@ -108,173 +104,12 @@ HRESULT AddChoices(IFileDialogCustomize* customize, const FileDialogSpec& spec)
     return SUCCEEDED(hr) ? customize->SetSelectedControlItem(kChoiceCombo, *spec.choice) : hr;
 }
 
-bool Hidden(const FileDialogChoice& choice, const COMDLG_FILTERSPEC& filter)
-{
-    if (!choice.file_pattern)
-    {
-        return false;
-    }
-    auto patterns = std::views::split(std::wstring_view(filter.pszSpec), L';');
-    return std::ranges::none_of(patterns, [&](const auto part) {
-        const std::wstring_view pattern(part.begin(), part.end());
-        return pattern == choice.file_pattern || pattern == L"*.*";
-    });
-}
-
-class ChoiceEvents final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IFileDialogEvents>
-{
-  public:
-    ChoiceEvents(std::span<const FileDialogChoice> choices, std::span<const COMDLG_FILTERSPEC> filters)
-        : choices_(choices), filters_(filters)
-    {
-    }
-
-    HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog* dialog) override
-    {
-        Correct(dialog);
-        return S_OK;
-    }
-
-    HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog* dialog) override
-    {
-        const HRESULT hr = Correct(dialog);
-        if (SUCCEEDED(hr))
-        {
-            return hr;
-        }
-        HWND owner = nullptr;
-        IUnknown_GetWindow(dialog, &owner);
-        ShowError(owner, Text(L"The selection couldn't be changed."), Win32FromHResult(hr));
-        return S_FALSE;
-    }
-
-    HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog*, IShellItem*) override
-    {
-        return E_NOTIMPL;
-    }
-
-    HRESULT STDMETHODCALLTYPE OnFolderChange(IFileDialog*) override
-    {
-        return E_NOTIMPL;
-    }
-
-    HRESULT STDMETHODCALLTYPE OnSelectionChange(IFileDialog*) override
-    {
-        return E_NOTIMPL;
-    }
-
-    HRESULT STDMETHODCALLTYPE OnShareViolation(IFileDialog*, IShellItem*, FDE_SHAREVIOLATION_RESPONSE*) override
-    {
-        return E_NOTIMPL;
-    }
-
-    HRESULT STDMETHODCALLTYPE OnOverwrite(IFileDialog*, IShellItem*, FDE_OVERWRITE_RESPONSE*) override
-    {
-        return E_NOTIMPL;
-    }
-
-    bool ShownChoice(DWORD* selected, bool known, UINT type) const
-    {
-        if (type == 0 || type > filters_.size())
-        {
-            return false;
-        }
-        const auto shown = [&](const FileDialogChoice& choice) { return !Hidden(choice, filters_[type - 1]); };
-        auto at = known ? std::ranges::find(choices_, *selected, &FileDialogChoice::id) : choices_.end();
-        if (at == choices_.end())
-        {
-            at = choices_.begin();
-        }
-        else if (shown(*at))
-        {
-            return true;
-        }
-        else if (const auto earlier = std::find_if(std::make_reverse_iterator(at), choices_.rend(), shown); earlier != choices_.rend())
-        {
-            *selected = earlier->id;
-            return true;
-        }
-        const auto later = std::find_if(at, choices_.end(), shown);
-        if (later == choices_.end())
-        {
-            return false;
-        }
-        *selected = later->id;
-        return true;
-    }
-
-    // dialog can keep the sink after a failed Unadvise
-    void Detach() noexcept
-    {
-        choices_ = {};
-        filters_ = {};
-    }
-
-  private:
-    HRESULT Correct(IFileDialog* dialog)
-    {
-        if (choices_.empty())
-        {
-            return S_OK;
-        }
-        UniqueCom<IFileDialogCustomize> customize;
-        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(customize.put()))))
-        {
-            return S_OK;
-        }
-        UINT type = 0;
-        if (FAILED(dialog->GetFileTypeIndex(&type)))
-        {
-            return S_OK;
-        }
-        // hiding the selected item can make its id unreadable
-        DWORD selected = 0;
-        const bool known = SUCCEEDED(customize.get()->GetSelectedControlItem(kChoiceCombo, &selected));
-        for (const FileDialogChoice& choice : choices_)
-        {
-            const bool hidden = type > 0 && type <= filters_.size() && Hidden(choice, filters_[type - 1]);
-            const HRESULT hr = customize.get()->SetControlItemState(kChoiceCombo, choice.id, hidden ? CDCS_ENABLED : CDCS_ENABLEDVISIBLE);
-            if (hidden && FAILED(hr))
-            {
-                return hr;
-            }
-        }
-        DWORD shown = selected;
-        if (!ShownChoice(&shown, known, type) || (known && shown == selected))
-        {
-            return S_OK;
-        }
-        const HRESULT hr = customize.get()->SetSelectedControlItem(kChoiceCombo, shown);
-        // S_FALSE keeps the dialog open to review the corrected choice
-        return FAILED(hr) ? hr : S_FALSE;
-    }
-
-    std::span<const FileDialogChoice> choices_;
-    std::span<const COMDLG_FILTERSPEC> filters_;
-};
-
 DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec, std::wstring* path)
 {
     if (!path || std::ranges::any_of(spec.filters, [](const COMDLG_FILTERSPEC& filter) { return !filter.pszName || !filter.pszSpec; }) ||
         (spec.choice && std::none_of(spec.choices.begin(), spec.choices.end(), [&](const FileDialogChoice& choice) { return choice.id == *spec.choice; })))
     {
         return ERROR_INVALID_PARAMETER;
-    }
-    UniqueCom<ChoiceEvents> events;
-    if (spec.choice && !spec.filters.empty() && std::ranges::any_of(spec.choices, &FileDialogChoice::file_pattern))
-    {
-        for (const COMDLG_FILTERSPEC& filter : spec.filters)
-        {
-            if (std::ranges::all_of(spec.choices, [&](const FileDialogChoice& choice) { return Hidden(choice, filter); }))
-            {
-                return ERROR_INVALID_PARAMETER;
-            }
-        }
-        events.reset(Microsoft::WRL::Make<ChoiceEvents>(spec.choices, spec.filters).Detach());
-        if (!events)
-        {
-            return ERROR_OUTOFMEMORY;
-        }
     }
     std::vector<COMDLG_FILTERSPEC> filters;
     for (const COMDLG_FILTERSPEC& filter : spec.filters)
@@ -305,15 +140,6 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
             return Win32FromHResult(hr);
         }
     }
-    DWORD cookie = 0;
-    if (events)
-    {
-        hr = dialog.get()->Advise(events.get(), &cookie);
-        if (FAILED(hr))
-        {
-            return Win32FromHResult(hr);
-        }
-    }
     try
     {
         const ModalScope modal(CloseFileDialog, dialog.get());
@@ -327,21 +153,6 @@ DWORD ShowFileDialog(HWND owner, FileDialogKind kind, const FileDialogSpec& spec
     if (SUCCEEDED(hr) && customize)
     {
         hr = customize.get()->GetSelectedControlItem(kChoiceCombo, &chosen);
-        if (events)
-        {
-            const bool known = SUCCEEDED(hr);
-            UINT type = 0;
-            hr = dialog.get()->GetFileTypeIndex(&type);
-            if (SUCCEEDED(hr) && !events.get()->ShownChoice(&chosen, known, type))
-            {
-                hr = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-            }
-        }
-    }
-    if (events)
-    {
-        events.get()->Detach();
-        dialog.get()->Unadvise(cookie);
     }
     UniqueCom<IShellItem> item;
     UniqueCoTask<PWSTR> text;
