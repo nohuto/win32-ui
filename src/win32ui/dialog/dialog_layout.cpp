@@ -298,8 +298,14 @@ bool GrowDialogWidth(HWND dialog, int client_width)
         return false;
     }
     const LONG before = client.right;
+    window.right += client_width - client.right;
+    // a hidden one is centered later, except when its minimized owner hides it
+    if (IsWindowVisible(dialog) || IsIconic(GetWindow(dialog, GW_OWNER)))
+    {
+        ClampToWorkArea(&window, MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST));
+    }
     // maximum tracking width can prevent a resize and its layout pass
-    SetWindowPos(dialog, nullptr, 0, 0, window.right - window.left + client_width - client.right, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(dialog, nullptr, window.left, window.top, window.right - window.left, window.bottom - window.top, SWP_NOZORDER | SWP_NOACTIVATE);
     return GetClientRect(dialog, &client) && client.right > before;
 }
 

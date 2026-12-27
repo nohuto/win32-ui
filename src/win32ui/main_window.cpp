@@ -91,8 +91,17 @@ void RefreshMainWindow(HWND window)
     RedrawWindow(window, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 
-void ShowMainWindow(HWND window, int show_command)
+void ShowMainWindow(HWND window, int show_command, bool maximized)
 {
+    if (maximized)
+    {
+        show_command = SW_SHOWMAXIMIZED;
+    }
+    else if (show_command != SW_SHOWMAXIMIZED && show_command != SW_SHOWNOACTIVATE && show_command != SW_SHOWNA)
+    {
+        // windows replaces the first SW_SHOWNORMAL with the state the process was started with
+        show_command = SW_RESTORE;
+    }
     BOOL cloak = TRUE;
     DwmSetWindowAttribute(window, DWMWA_CLOAK, &cloak, sizeof(cloak));
     ShowWindow(window, show_command);

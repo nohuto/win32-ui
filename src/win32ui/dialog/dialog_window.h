@@ -29,6 +29,7 @@ class ModalScope
 };
 
 int ModalDepth();
+// modeless dialogs stay open
 void CancelOpenDialogs();
 
 // drop-down lists get the height of the first single-line edit
@@ -102,6 +103,7 @@ class DialogWindow
   private:
     friend bool RegisterDialogClass(HINSTANCE instance, const wchar_t* class_name, bool prepare, int icon);
     friend void EndDialogWindow(HWND dialog, INT_PTR result);
+    friend void CancelOpenDialogs();
     friend HWND ModalOwner(HWND owner);
     friend bool TranslateModelessDialog(MSG* message);
     friend void ReapplyFontsToDialogs();

@@ -38,7 +38,7 @@ LRESULT DefMainWindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
 bool SetMainMenu(HWND window, HMENU menu);
 // font, theme and layout through WM_SIZE, once after the controls exist and again after SetThemeMode or SetCustomFont
 void RefreshMainWindow(HWND window);
-// first show without a flash of white panes
-void ShowMainWindow(HWND window, int show_command);
+// first show without a flash of white panes, a start minimized or hidden opens the window too
+void ShowMainWindow(HWND window, int show_command, bool maximized);
 
 } // namespace win32ui

@@ -63,6 +63,9 @@ UINT ColumnsResizedMessage();
 std::wstring SelectedRowsText(HWND list);
 std::vector<int> SelectedListItems(HWND list);
 void SetListRows(HWND list, const TextRows& rows);
+// writes only changed cells, false, or refills the list for another number of rows, true
+// shown keeps the rows for the next call and for CompareTextRows
+bool UpdateListRows(HWND list, TextRows* shown, TextRows rows);
 
 struct ListSelection
 {

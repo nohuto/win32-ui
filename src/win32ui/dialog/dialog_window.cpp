@@ -367,7 +367,10 @@ void CancelOpenDialogs()
 {
     for (HWND dialog : g_open_dialogs)
     {
-        PostMessageW(dialog, WM_CLOSE, 0, 0);
+        if (!DialogWindow::FromWindow(dialog)->modeless_)
+        {
+            PostMessageW(dialog, WM_CLOSE, 0, 0);
+        }
     }
     // innermost first, a cancel may end inner scopes at once, those are skipped
     for (size_t index = g_modal_scopes.size(); index-- > 0;)

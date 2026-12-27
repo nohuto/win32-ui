@@ -2058,6 +2058,46 @@ void SetListRows(HWND list, const TextRows& rows)
     }
 }
 
+bool UpdateListRows(HWND list, TextRows* shown, TextRows rows)
+{
+    if (!list || !shown)
+    {
+        return false;
+    }
+    const bool refill = static_cast<size_t>(ListView_GetItemCount(list)) != rows.size() || shown->size() != rows.size();
+    bool changed = refill;
+    if (refill)
+    {
+        const RedrawScope redraw(list, RDW_INVALIDATE);
+        SetListRows(list, rows);
+    }
+    else
+    {
+        for (size_t row = 0; row < rows.size(); ++row)
+        {
+            const std::vector<std::wstring>& before = (*shown)[row];
+            // a shorter row clears its last cells
+            rows[row].resize(std::max(rows[row].size(), before.size()));
+            for (size_t column = 0; column < rows[row].size(); ++column)
+            {
+                if (column >= before.size() || rows[row][column] != before[column])
+                {
+                    const int item = FindListViewItemByData(list, static_cast<LPARAM>(row));
+                    ListView_SetItemText(list, item, static_cast<int>(column), const_cast<wchar_t*>(rows[row][column].c_str()));
+                    changed = true;
+                }
+            }
+        }
+    }
+    *shown = std::move(rows);
+    // earlier sort keys decide ties, so any changed cell can move a row
+    if (changed)
+    {
+        ResortList(list);
+    }
+    return refill;
+}
+
 ListSelection CaptureListSelection(HWND list)
 {
     ListSelection selection;
