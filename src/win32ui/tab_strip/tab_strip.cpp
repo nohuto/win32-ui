@@ -306,13 +306,13 @@ class TabAccessible final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE get_accValue(VARIANT child, BSTR* value) override
+    HRESULT STDMETHODCALLTYPE get_accValue(VARIANT child, BSTR* text) override
     {
         if (!Connected())
         {
             return CO_E_OBJNOTCONNECTED;
         }
-        return CloseIndex(child) < 0 ? standard_.get()->get_accValue(child, value) : Nothing(value);
+        return CloseIndex(child) < 0 ? standard_.get()->get_accValue(child, text) : Nothing(text);
     }
 
     HRESULT STDMETHODCALLTYPE get_accDescription(VARIANT child, BSTR* description) override
