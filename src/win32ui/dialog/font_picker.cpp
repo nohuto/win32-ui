@@ -23,7 +23,9 @@
 #include <dlgs.h>
 #include <uxtheme.h>
 
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace win32ui
 {
@@ -45,6 +47,22 @@ constexpr UINT kUpdatePreviewMessage = WM_APP + 101;
 bool SameChoice(const LOGFONTW& left, const LOGFONTW& right)
 {
     return EqualsInsensitive(left.lfFaceName, right.lfFaceName) && FontPointSize(left) == FontPointSize(right) && left.lfWeight == right.lfWeight && !!left.lfItalic == !!right.lfItalic;
+}
+
+LOGFONTW ListedFont(LOGFONTW font)
+{
+    const UniqueFont realized(CreateFontIndirectW(&font));
+    const UniqueNative<HDC, DeleteDC> dc(CreateCompatibleDC(nullptr));
+    SelectObject(dc.get(), realized.get());
+    std::vector<BYTE> data(GetOutlineTextMetricsW(dc.get(), 0, nullptr));
+    auto* metrics = reinterpret_cast<OUTLINETEXTMETRICW*>(data.data());
+    if (!data.empty() && GetOutlineTextMetricsW(dc.get(), static_cast<UINT>(data.size()), metrics))
+    {
+        const std::wstring_view name(reinterpret_cast<const wchar_t*>(data.data() + reinterpret_cast<size_t>(metrics->otmpFamilyName)));
+        font.lfFaceName[name.copy(font.lfFaceName, LF_FACESIZE - 1)] = L'\0';
+        font.lfWeight = metrics->otmTextMetrics.tmWeight;
+    }
+    return font;
 }
 
 void UpdateSample(HWND dialog, PickerState* state)
@@ -297,7 +315,7 @@ bool ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_f
         SetLastError(ERROR_INVALID_PARAMETER);
         return false;
     }
-    LOGFONTW chosen = initial;
+    LOGFONTW chosen = ListedFont(initial);
     PickerState state;
     state.preview_base = initial;
     CHOOSEFONTW choose = {};
@@ -322,7 +340,7 @@ bool ChooseUiFont(HWND owner, const LOGFONTW& initial, const LOGFONTW& default_f
     }
     // dialog reports the script it shows, for DEFAULT_CHARSET that is the realized one
     const UniqueFont realized(CreateFontIndirectW(&default_font));
-    out->use_default = SameChoice(chosen, default_font) && chosen.lfCharSet == FontMetrics(realized.get()).tmCharSet;
+    out->use_default = SameChoice(chosen, ListedFont(default_font)) && chosen.lfCharSet == FontMetrics(realized.get()).tmCharSet;
     out->font = out->use_default ? default_font : chosen;
     return true;
 }
