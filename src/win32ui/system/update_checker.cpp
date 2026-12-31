@@ -560,7 +560,8 @@ void UpdateChecker::Apply(LPARAM lparam)
         prompt.buttons.push_back({IDNO, Text(L"Open Release")});
     }
     prompt.buttons.push_back({IDCANCEL, Text(L"Close")});
-    prompt.default_id = prompt.buttons.front().id;
+    // nobody asked for it, the Enter can be meant for something else
+    prompt.default_id = payload->silent ? IDCANCEL : prompt.buttons.front().id;
     prompt.outer_width_dip = 420;
     const INT_PTR choice = ShowMessage(owner_, prompt);
     if (choice == IDYES)
