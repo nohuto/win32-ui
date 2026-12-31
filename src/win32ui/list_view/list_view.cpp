@@ -1368,9 +1368,14 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
                 const auto* change = reinterpret_cast<const NMHEADERW*>(lparam);
                 if (change->pitem && (change->pitem->mask & HDI_WIDTH) && GetCapture() == header->hwndFrom)
                 {
-                    // control paints twice per divider movement
-                    PaintBatch batch(list, state, state->model.Subitem(change->iItem));
-                    return DefSubclassProc(list, message, wparam, lparam);
+                    LRESULT result = 0;
+                    {
+                        // control paints twice per divider movement
+                        PaintBatch batch(list, state, state->model.Subitem(change->iItem));
+                        result = DefSubclassProc(list, message, wparam, lparam);
+                    }
+                    UpdateWindow(list);
+                    return result;
                 }
             }
             if (header->code == HDN_ITEMCLICKW && state->sort.compare)
