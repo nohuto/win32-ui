@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $tag = git -C $PSScriptRoot rev-parse HEAD
-foreach ($app in 'thread-sim', 'regkit') {
+foreach ($app in 'thread-sim', 'regkit', 'app-launcher') {
     $repo = Join-Path (Split-Path $PSScriptRoot) $app
     $file = "$repo\CMakeLists.txt"
     $text = [IO.File]::ReadAllText($file)
