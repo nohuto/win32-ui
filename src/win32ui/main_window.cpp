@@ -85,7 +85,12 @@ void RefreshMainWindow(HWND window)
     SetFontTree(window, state.fonts.ui());
     AddSelectAllShortcut(window);
     ReapplyFontsToDialogs();
-    state.menu.ApplyTheme();
+    const auto current = g_states.find(window);
+    if (current == g_states.end())
+    {
+        return;
+    }
+    current->second.menu.ApplyTheme();
     ReapplyTheme(window);
     LayOutAgain(window);
     RedrawWindow(window, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);

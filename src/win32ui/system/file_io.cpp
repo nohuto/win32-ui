@@ -108,6 +108,10 @@ DWORD ReadFileBytes(const wchar_t* path, std::vector<unsigned char>* bytes, uint
     {
         return ERROR_FILE_TOO_LARGE;
     }
+    if (cancel && cancel->load())
+    {
+        return ERROR_CANCELLED;
+    }
     return ReadExactly(file.get(), static_cast<size_t>(size.QuadPart), bytes, cancel);
 }
 

@@ -37,8 +37,15 @@ LRESULT HandleFillPaint(HWND window, UINT message, WPARAM wparam, HBRUSH brush)
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
-        PaintBuffered(window);
-        return 0;
+        {
+            PAINTSTRUCT paint = {};
+            if (const HDC hdc = BeginPaint(window, &paint))
+            {
+                SendMessageW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(hdc), PRF_CLIENT);
+            }
+            EndPaint(window, &paint);
+            return 0;
+        }
     case WM_PRINTCLIENT:
         {
             RECT client = {};

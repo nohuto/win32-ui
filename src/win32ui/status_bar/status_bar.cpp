@@ -101,6 +101,7 @@ std::wstring_view PartText(const StatusState* state, int part)
 std::vector<int> TextWidths(HWND bar, HFONT font, const std::vector<std::wstring_view>& texts)
 {
     std::vector<int> widths;
+    widths.reserve(texts.size());
     HDC dc = GetDC(bar);
     const HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
     for (const std::wstring_view text : texts)
@@ -187,6 +188,7 @@ void LayoutParts(HWND bar, StatusState* state)
         GetClientRect(bar, &client);
         const UINT dpi = WindowDpi(bar);
         std::vector<std::wstring_view> samples;
+        samples.reserve(state->parts.size());
         for (const StatusPart& part : state->parts)
         {
             samples.push_back(part.fill ? std::wstring_view() : std::wstring_view(part.sample));

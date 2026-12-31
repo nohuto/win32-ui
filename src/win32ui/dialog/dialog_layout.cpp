@@ -141,6 +141,42 @@ int Measure(HWND control, Kind kind, LONG_PTR style, const std::wstring& text, H
     return needed.right;
 }
 
+Kind ControlKind(HWND control)
+{
+    wchar_t class_name[16] = {};
+    GetClassNameW(control, class_name, static_cast<int>(std::size(class_name)));
+    return ClassIs(class_name, WC_BUTTONW)   ? Kind::kButton
+           : ClassIs(class_name, WC_LINK)    ? Kind::kLink
+           : ClassIs(class_name, WC_STATICW) ? Kind::kLabel
+                                             : Kind::kOther;
+}
+
+int TextFitWidth(HWND control, Kind kind)
+{
+    if (kind == Kind::kOther)
+    {
+        return 0;
+    }
+    std::wstring text = WindowText(control);
+    const auto font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
+    const LONG_PTR style = GetWindowLongPtrW(control, GWL_STYLE) & 0xFFFF;
+    const UINT dpi = WindowDpi(control);
+    auto cached = fits.find(control);
+    if (cached == fits.end() || cached->second.kind != kind || cached->second.font != font || cached->second.style != style || cached->second.dpi != dpi || cached->second.text != text)
+    {
+        if (fits.size() >= 512)
+        {
+            fits.clear();
+        }
+        Fit fit = {std::move(text), font, style, kind, dpi};
+        fit.width = Measure(control, kind, style, fit.text, font, &fit.line);
+        cached = fits.insert_or_assign(control, std::move(fit)).first;
+    }
+    RECT rect = {};
+    GetClientRect(control, &rect);
+    return cached->second.line && rect.bottom >= 2 * cached->second.line ? 0 : cached->second.width;
+}
+
 bool Resizable(HWND dialog)
 {
     return (GetWindowLongPtrW(dialog, GWL_STYLE) & WS_THICKFRAME) != 0;
@@ -240,34 +276,7 @@ void Place(HWND control, int x, int y, int width, int height)
 
 int TextFitWidth(HWND control)
 {
-    wchar_t class_name[16] = {};
-    GetClassNameW(control, class_name, static_cast<int>(std::size(class_name)));
-    const Kind kind = ClassIs(class_name, WC_BUTTONW)   ? Kind::kButton
-                      : ClassIs(class_name, WC_LINK)    ? Kind::kLink
-                      : ClassIs(class_name, WC_STATICW) ? Kind::kLabel
-                                                        : Kind::kOther;
-    if (kind == Kind::kOther)
-    {
-        return 0;
-    }
-    std::wstring text = WindowText(control);
-    const auto font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
-    const LONG_PTR style = GetWindowLongPtrW(control, GWL_STYLE) & 0xFFFF;
-    const UINT dpi = WindowDpi(control);
-    auto cached = fits.find(control);
-    if (cached == fits.end() || cached->second.kind != kind || cached->second.font != font || cached->second.style != style || cached->second.dpi != dpi || cached->second.text != text)
-    {
-        if (fits.size() >= 512)
-        {
-            fits.clear();
-        }
-        Fit fit = {std::move(text), font, style, kind, dpi};
-        fit.width = Measure(control, kind, style, fit.text, font, &fit.line);
-        cached = fits.insert_or_assign(control, std::move(fit)).first;
-    }
-    RECT rect = {};
-    GetClientRect(control, &rect);
-    return cached->second.line && rect.bottom >= 2 * cached->second.line ? 0 : cached->second.width;
+    return TextFitWidth(control, ControlKind(control));
 }
 
 int PlaceButtonRow(std::initializer_list<HWND> buttons, int right, int y, int min_width, int height, int gap)
@@ -369,16 +378,15 @@ void FitDialogText(HWND dialog)
         {
             continue;
         }
-        wchar_t class_name[16] = {};
-        GetClassNameW(child, class_name, static_cast<int>(std::size(class_name)));
-        const bool button = ClassIs(class_name, WC_BUTTONW);
+        const Kind kind = ControlKind(child);
+        const bool button = kind == Kind::kButton;
         const LONG_PTR type = style & BS_TYPEMASK;
         Control control;
         control.hwnd = child;
         ChildRect(dialog, child, &control.rect);
         control.initial = control.rect;
-        control.fit = TextFitWidth(child);
-        control.field = !button && (!ClassIs(class_name, WC_STATICW) || GetWindowTextLengthW(child) == 0);
+        control.fit = TextFitWidth(child, kind);
+        control.field = !button && (kind != Kind::kLabel || GetWindowTextLengthW(child) == 0);
         control.push = button && (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON);
         control.group = button && type == BS_GROUPBOX;
         control.option = button && (type == BS_AUTORADIOBUTTON || type == BS_RADIOBUTTON || type == BS_AUTOCHECKBOX || type == BS_CHECKBOX);
@@ -418,6 +426,7 @@ void FitDialogText(HWND dialog)
     }
     const LONG designed_right = content_right;
     std::vector<Control*> order;
+    order.reserve(controls.size());
     for (Control& control : controls)
     {
         for (const Control* parent = control.container; parent; parent = parent->container)
@@ -451,6 +460,10 @@ void FitDialogText(HWND dialog)
     };
     auto shift = [&](Control& control, LONG dx) {
         OffsetRect(&control.rect, dx, 0);
+        if (!control.group || dx == 0)
+        {
+            return;
+        }
         for (Control& child : controls)
         {
             if (inside(child, control))
@@ -480,9 +493,15 @@ void FitDialogText(HWND dialog)
     auto right_limit = [&](const Control& control) { return control.container ? control.container->rect.right - gap : content_right; };
     auto shrinkable = [&](const Control& field) { return std::max(0, width(field.rect) - width(field.initial) / 2); };
     auto same_row = [&](const Control& a, const Control& b) { return &a != &b && a.container == b.container && !at_edge(b) && a.rect.top < b.rect.bottom && a.rect.bottom > b.rect.top; };
+    std::vector<Control*> row;
+    std::vector<Control*> right_side;
+    std::vector<int> chained;
+    std::vector<LONG> spacing;
+    std::vector<LONG> slack;
+    std::vector<int> reach;
     auto widen = [&](Control& control, int missing) {
-        std::vector<Control*> row;
-        std::vector<Control*> right_side;
+        row.clear();
+        right_side.clear();
         for (Control& other : controls)
         {
             if (same_row(control, other))
@@ -496,17 +515,17 @@ void FitDialogText(HWND dialog)
         }
         std::sort(right_side.begin(), right_side.end(), [](const Control* a, const Control* b) { return a->rect.left < b->rect.left; });
         const auto first_field = std::find_if(right_side.begin(), right_side.end(), [&](const Control* other) {
-            return other->field && std::count_if(controls.begin(), controls.end(), [&](const Control& field) { return field.field && field.rect.left == other->rect.left; }) > 1;
+            return other->field && std::any_of(controls.begin(), controls.end(), [&](const Control& field) { return &field != other && field.field && field.rect.left == other->rect.left; });
         });
         Control* next = first_field != right_side.end() ? *first_field : right_side.empty() ? nullptr
                                                                                             : right_side.front();
         const LONG end = first_field != right_side.end() ? (*first_field)->rect.left - gap : right_limit(control);
         right_side.erase(first_field, right_side.end());
         const size_t count = right_side.size();
-        std::vector<int> chained(count, -1);
-        std::vector<LONG> spacing(count);
-        std::vector<LONG> slack(count);
-        std::vector<int> reach(count);
+        chained.assign(count, -1);
+        spacing.resize(count);
+        slack.resize(count);
+        reach.resize(count);
         auto previous_right = [&](size_t i) { return chained[i] < 0 ? control.rect.right : right_side[static_cast<size_t>(chained[i])]->rect.right; };
         for (size_t i = 0; i < count; ++i)
         {

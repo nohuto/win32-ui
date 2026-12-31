@@ -649,11 +649,13 @@ void DialogWindow::ScaleControls(UINT from_dpi, UINT to_dpi)
     {
         return;
     }
+    const HWND window = hwnd_;
+    const bool opening = !created_;
     const auto scale = [&](LONG value) { return MulDiv(value, static_cast<int>(to_dpi), static_cast<int>(from_dpi)); };
-    for (HWND child = GetWindow(hwnd_, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+    for (HWND child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
         RECT rect = {};
-        ChildRect(hwnd_, child, &rect);
+        ChildRect(window, child, &rect);
         // height of a drop down combo includes the list
         RECT dropped = {};
         if (ClassIs(child, WC_COMBOBOXW) && SendMessageW(child, CB_GETDROPPEDCONTROLRECT, 0, reinterpret_cast<LPARAM>(&dropped)))
@@ -662,11 +664,11 @@ void DialogWindow::ScaleControls(UINT from_dpi, UINT to_dpi)
         }
         SetWindowPos(child, nullptr, scale(rect.left), scale(rect.top), scale(rect.right - rect.left), scale(rect.bottom - rect.top), SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    if (!created_)
+    if (opening)
     {
         RECT client = {};
-        GetClientRect(hwnd_, &client);
-        SetClientSize(hwnd_, scale(client.right), scale(client.bottom), to_dpi);
+        GetClientRect(window, &client);
+        SetClientSize(window, scale(client.right), scale(client.bottom), to_dpi);
     }
 }
 
@@ -846,7 +848,12 @@ bool DialogWindow::OnMessage(UINT, WPARAM, LPARAM, LRESULT*)
 
 void DialogWindow::ApplyFonts(HFONT previous)
 {
-    SendMessageW(hwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(fonts_.ui()), FALSE);
+    const HWND window = hwnd_;
+    SendMessageW(window, WM_SETFONT, reinterpret_cast<WPARAM>(fonts_.ui()), FALSE);
+    if (FromWindow(window) != this)
+    {
+        return;
+    }
 
     struct Pass
     {
@@ -872,18 +879,29 @@ void DialogWindow::ApplyFonts(HFONT previous)
 
 void DialogWindow::ChangeFonts(FontSet& next, int from, int to, const RECT* rect)
 {
+    const HWND window = hwnd_;
     // before the new fonts, combo boxes measure their height again with them
     ScaleControls(from, to);
+    if (FromWindow(window) != this)
+    {
+        return;
+    }
     resizer_.Rescale(from, to);
     if (next.ui())
     {
         std::swap(fonts_, next);
         ApplyFonts(next.ui());
+        if (FromWindow(window) != this)
+        {
+            return;
+        }
     }
-    ApplySuggestedRect(hwnd_, rect);
-    if (created_)
+    // SetWindowPos normally sends WM_SIZE before it returns
+    layout_pending_ = created_;
+    ApplySuggestedRect(window, rect);
+    if (FromWindow(window) == this && layout_pending_)
     {
-        LayOutAgain(hwnd_);
+        LayOutAgain(window);
     }
 }
 
@@ -909,12 +927,16 @@ void DialogWindow::ReapplyFont()
     const int to = next.ui() ? next.line_height() : from;
     RECT rect = {};
     RECT client = {};
-    GetWindowRect(hwnd_, &rect);
-    GetClientRect(hwnd_, &client);
+    const HWND window = hwnd_;
+    GetWindowRect(window, &rect);
+    GetClientRect(window, &client);
     rect.right += MulDiv(client.right, to, from) - client.right;
     rect.bottom += MulDiv(client.bottom, to, from) - client.bottom;
     ChangeFonts(next, from, to, &rect);
-    FitDialogText(hwnd_);
+    if (FromWindow(window) == this)
+    {
+        FitDialogText(window);
+    }
 }
 
 void DialogWindow::Relayout()
@@ -924,9 +946,10 @@ void DialogWindow::Relayout()
         return;
     }
     RECT client = {};
-    GetClientRect(hwnd_, &client);
+    const HWND window = hwnd_;
+    GetClientRect(window, &client);
     OnLayout(client.right - client.left, client.bottom - client.top);
-    InvalidateRect(hwnd_, nullptr, TRUE);
+    InvalidateRect(window, nullptr, TRUE);
 }
 
 LRESULT CALLBACK DialogWindow::WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
@@ -968,6 +991,10 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     {
         InitTemplate();
         return FALSE;
+    }
+    if (message == WM_SIZE)
+    {
+        layout_pending_ = false;
     }
     LRESULT handled_result = 0;
     if (OnMessage(message, wparam, lparam, &handled_result))
@@ -1020,12 +1047,15 @@ LRESULT DialogWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam)
     case WM_CTLCOLORDLG:
         return reinterpret_cast<LRESULT>(ThemeControlColor(message, reinterpret_cast<HDC>(wparam), reinterpret_cast<HWND>(lparam)));
     case WM_SIZE:
-        if (!created_)
+        if (created_)
         {
-            return 0;
+            const HWND window = hwnd_;
+            resizer_.Apply(window);
+            if (FromWindow(window) == this)
+            {
+                Relayout();
+            }
         }
-        resizer_.Apply(hwnd_);
-        Relayout();
         return 0;
     case WM_GETMINMAXINFO:
         RaiseMinTrackSize(hwnd_, reinterpret_cast<MINMAXINFO*>(lparam), {min_width_dip_, min_height_dip_}, dpi(), true);

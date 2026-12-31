@@ -104,9 +104,18 @@ bool JsonReader::Reject(const wchar_t* message, wchar_t expected, std::wstring_v
 
 void JsonReader::SkipSpace()
 {
-    for (;;)
+    while (cursor_ < text_.size())
     {
-        cursor_ = std::min(text_.find_first_not_of(L" \t\r\n", cursor_), text_.size());
+        const wchar_t ch = text_[cursor_];
+        if (ch == L' ' || ch == L'\t' || ch == L'\r' || ch == L'\n')
+        {
+            ++cursor_;
+            continue;
+        }
+        if (ch != L'/')
+        {
+            return;
+        }
         const std::wstring_view comment = text_.substr(cursor_, 2);
         if (comment == L"//")
         {

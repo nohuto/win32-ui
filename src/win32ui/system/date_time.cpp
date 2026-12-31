@@ -13,6 +13,7 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 namespace win32ui
 {
@@ -278,14 +279,17 @@ bool CachedToLocal(const DYNAMIC_TIME_ZONE_INFORMATION* zone, const FILETIME& ut
 
 std::wstring FormatDateTimeWith(const SYSTEMTIME& time, const wchar_t* date_pattern, const wchar_t* time_pattern)
 {
-    const std::optional<std::wstring> date = Formatted([&](wchar_t* buffer, int size) {
+    std::optional<std::wstring> date = Formatted([&](wchar_t* buffer, int size) {
         return GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, date_pattern ? 0 : DATE_SHORTDATE, &time, date_pattern, buffer, size, nullptr);
     });
-    const std::optional<std::wstring> clock = date ? Formatted([&](wchar_t* buffer, int size) {
+    if (!date)
+    {
+        return {};
+    }
+    const std::optional<std::wstring> clock = Formatted([&](wchar_t* buffer, int size) {
         return GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &time, time_pattern, buffer, size);
-    })
-                                                   : std::nullopt;
-    return clock ? *date + L' ' + *clock : std::wstring();
+    });
+    return clock ? std::move(*date) + L' ' + *clock : std::wstring();
 }
 
 std::wstring FormatDateTime(const SYSTEMTIME& time)

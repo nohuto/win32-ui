@@ -90,7 +90,7 @@ bool Session::StartIfIdle(const wchar_t* name, Task task)
 void Session::Cancel() noexcept
 {
     cancel_.store(true);
-    generation_.store(g_generation.fetch_add(1) + 1);
+    generation_.store(0);
 }
 
 void Session::CancelAndJoin() noexcept

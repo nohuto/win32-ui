@@ -153,16 +153,20 @@ std::wstring FullPath(const wchar_t* path)
 
 std::wstring ExtendedPath(const wchar_t* path)
 {
-    const std::wstring full = FullPath(path);
+    std::wstring full = FullPath(path);
     if (IsDevicePath(full))
     {
         return full;
     }
     if (IsSeparator(full, 0) && IsSeparator(full, 1))
     {
-        return L"\\\\?\\UNC" + full.substr(1);
+        full.replace(0, 1, L"\\\\?\\UNC");
     }
-    return IsDriveAbsolute(full) ? L"\\\\?\\" + full : full;
+    else if (IsDriveAbsolute(full))
+    {
+        full.insert(0, L"\\\\?\\");
+    }
+    return full;
 }
 
 std::wstring ParentDirectory(std::wstring_view path)
@@ -174,11 +178,15 @@ std::wstring ParentDirectory(std::wstring_view path)
 
 std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
 {
-    if (left.empty() || IsDevicePath(right))
+    const size_t right_root = RootLength(right);
+    if (left.empty() || right_root > 1 || (right_root == 1 && RootLength(left) == 0))
     {
         return std::wstring(right);
     }
-    std::wstring path(left);
+    std::wstring path;
+    const size_t separator = right.empty() || IsSeparator(left, left.size() - 1) ? 0 : 1;
+    path.reserve(left.size() + separator + right.size());
+    path.assign(left);
     if (path.back() == L'/')
     {
         path.back() = L'\\';
@@ -186,11 +194,6 @@ std::wstring JoinPath(std::wstring_view left, std::wstring_view right)
     if (right.empty())
     {
         return path;
-    }
-    const size_t right_root = RootLength(right);
-    if (right_root > 1 || (right_root == 1 && RootLength(path) == 0))
-    {
-        return std::wstring(right);
     }
     if (right_root == 1)
     {

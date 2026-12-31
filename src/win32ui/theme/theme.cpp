@@ -604,12 +604,7 @@ void ApplyControl(HWND window)
     {
         SetThemeClass(window, L"DarkMode_ItemsView", L"ItemsView");
     }
-    // class of the other controls takes the visual style from a progress bar
-    else if (!ClassIs(name, PROGRESS_CLASSW))
-    {
-        SetThemeClass(window);
-    }
-    if (ClassIs(name, WC_COMBOBOXW))
+    else if (ClassIs(name, WC_COMBOBOXW))
     {
         EnsureSubclass(window, ComboProc, kComboSubclassId);
         COMBOBOXINFO info = {sizeof(info)};
@@ -619,7 +614,18 @@ void ApplyControl(HWND window)
         }
         SetThemeClass(window, L"CFD");
     }
-    else if (ClassIs(name, WC_EDITW))
+    else if (ClassIs(name, DATETIMEPICK_CLASSW) || ClassIs(name, MONTHCAL_CLASSW))
+    {
+        AllowDarkForWindow(window, false);
+        SetWindowTheme(window, nullptr, nullptr);
+        EnsureSubclass(window, DateProc, kDateSubclassId);
+    }
+    // class of the other controls takes the visual style from a progress bar
+    else if (!ClassIs(name, PROGRESS_CLASSW))
+    {
+        SetThemeClass(window);
+    }
+    if (ClassIs(name, WC_EDITW))
     {
         RedrawWindow(window, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
     }
@@ -632,7 +638,10 @@ void ApplyControl(HWND window)
         EnsureSubclass(window, LabelEditProc, kLabelEditSubclassId);
         // disabled list with rows keeps its old background without the first message
         SendMessageW(window, WM_ENABLE, TRUE, 0);
-        SendMessageW(window, WM_ENABLE, IsWindowEnabled(window), 0);
+        if (!IsWindowEnabled(window))
+        {
+            SendMessageW(window, WM_ENABLE, FALSE, 0);
+        }
         PaintCheckImages(window);
     }
     else if (ClassIs(name, WC_TREEVIEWW))
@@ -649,12 +658,6 @@ void ApplyControl(HWND window)
     else if (ClassIs(name, WC_STATICW))
     {
         EnsureSubclass(window, StaticProc, kStaticSubclassId);
-    }
-    else if (ClassIs(name, DATETIMEPICK_CLASSW) || ClassIs(name, MONTHCAL_CLASSW))
-    {
-        AllowDarkForWindow(window, false);
-        SetWindowTheme(window, nullptr, nullptr);
-        EnsureSubclass(window, DateProc, kDateSubclassId);
     }
     else if (ClassIs(name, WC_BUTTONW) && (GetWindowLongPtrW(window, GWL_STYLE) & BS_TYPEMASK) == BS_GROUPBOX)
     {
@@ -726,8 +729,14 @@ void ApplyThemeToWindow(HWND window)
     );
 }
 
-void PaintTurned(HDC hdc, const RECT& rect, const std::function<void(HDC)>& paint)
+void PaintTurned(HDC hdc, const RECT& bounds, const std::function<void(HDC)>& paint)
 {
+    RECT rect = bounds;
+    RECT clip = {};
+    if (GetClipBox(hdc, &clip) != ERROR && !IntersectRect(&rect, &clip, &bounds))
+    {
+        return;
+    }
     const LONG width = rect.right - rect.left;
     const LONG height = rect.bottom - rect.top;
     const BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
@@ -741,6 +750,8 @@ void PaintTurned(HDC hdc, const RECT& rect, const std::function<void(HDC)>& pain
     }
     const HGDIOBJ old = SelectObject(dc.get(), bitmap.get());
     SetWindowOrgEx(dc.get(), rect.left, rect.top, nullptr);
+    // keep the focus pattern aligned with the full item
+    SetBrushOrgEx(dc.get(), bounds.left - rect.left, bounds.top - rect.top, nullptr);
     PatBlt(dc.get(), rect.left, rect.top, width, height, WHITENESS);
     paint(dc.get());
     GdiFlush();

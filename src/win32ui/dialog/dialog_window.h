@@ -127,6 +127,7 @@ class DialogWindow
     bool created_ = false;
     bool done_ = false;
     bool modeless_ = false;
+    bool layout_pending_ = false;
     INT_PTR result_ = IDCANCEL;
     DWORD error_ = ERROR_SUCCESS;
 };

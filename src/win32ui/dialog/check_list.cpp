@@ -104,14 +104,15 @@ class CheckListDialog final : public DialogWindow
         const int clear_all_width = std::max(Px(90), TextFitWidth(clear_all_));
         const int button_y = height - Px(metrics::kDialogButtonBottomMargin) - button_height;
         PlaceButtonRow({ok_button_, cancel_button_}, width - Px(metrics::kDialogButtonRightMargin), button_y, Px(metrics::kButtonMinWidth), button_height, button_gap);
-        if (GrowDialogWidth(hwnd(), ContentWidth(columns_)))
+        const auto widths = Measure(columns_);
+        if (GrowDialogWidth(hwnd(), widths.total))
         {
             return;
         }
         int x = padding;
         for (int column = 0; column < columns_; ++column)
         {
-            const int column_width = ColumnWidth(column, columns_);
+            const int column_width = widths.column[column];
             for (int row = 0; row < rows_per_column_ && column * rows_per_column_ + row < static_cast<int>(checks_.size()); ++row)
             {
                 // other rows wait above the client area, tab and arrow keys have to reach them
@@ -240,13 +241,13 @@ class CheckListDialog final : public DialogWindow
             const int room = monitor.rcWork.right - monitor.rcWork.left - frame;
             const int rows_room = monitor.rcWork.bottom - monitor.rcWork.top - (window.bottom - window.top - client.bottom) - buttons_height;
             visible_rows_ = std::max(1, rows_room / TextPx(kRowPitch));
-            while (columns_ > 1 && ContentWidth(columns_) > room)
+            while (columns_ > 1 && Measure(columns_).total > room)
             {
                 --columns_;
             }
             if (client.right > room)
             {
-                SetWindowPos(hwnd(), nullptr, 0, 0, ContentWidth(columns_) + frame, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(hwnd(), nullptr, 0, 0, Measure(columns_).total + frame, window.bottom - window.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
         }
         rows_per_column_ = Rows(columns_);
@@ -284,31 +285,35 @@ class CheckListDialog final : public DialogWindow
         return std::max(1, (static_cast<int>(checks_.size()) + columns - 1) / columns);
     }
 
-    int ColumnWidth(int column, int columns) const
+    struct Widths
     {
-        const int count = static_cast<int>(checks_.size());
-        const int rows = Rows(columns);
-        int width = Px(kColumnWidthDip);
-        for (int index = column * rows; index < std::min(count, (column + 1) * rows); ++index)
-        {
-            width = std::max(width, TextFitWidth(checks_[static_cast<size_t>(index)]));
-        }
-        return width;
-    }
+        int column[kColumns] = {};
+        int total = 0;
+    };
 
-    int ContentWidth(int columns) const
+    Widths Measure(int columns) const
     {
+        Widths widths;
         const int gap = Px(metrics::kBlockGap);
         const int button_gap = Px(metrics::kButtonGap);
+        const int rows = Rows(columns);
+        const int count = static_cast<int>(checks_.size());
         int checks_width = 0;
         for (int column = 0; column < columns; ++column)
         {
-            checks_width += ColumnWidth(column, columns) + (column ? gap : 0);
+            int& width = widths.column[column];
+            width = Px(kColumnWidthDip);
+            for (int index = column * rows; index < std::min(count, (column + 1) * rows); ++index)
+            {
+                width = std::max(width, TextFitWidth(checks_[static_cast<size_t>(index)]));
+            }
+            checks_width += width + (column ? gap : 0);
         }
         const int buttons_width = std::max(Px(100), TextFitWidth(select_all_)) + std::max(Px(90), TextFitWidth(clear_all_)) +
                                   2 * std::max(Px(metrics::kButtonMinWidth), std::max(TextFitWidth(ok_button_), TextFitWidth(cancel_button_))) + 3 * button_gap;
-        const int scroll_width = Rows(columns) > visible_rows_ ? gap + SystemMetricForDpi(SM_CXVSCROLL, dpi()) : 0;
-        return Px(metrics::kDialogContentMargin) + std::max(checks_width + scroll_width, buttons_width) + Px(metrics::kDialogButtonRightMargin);
+        const int scroll_width = rows > visible_rows_ ? gap + SystemMetricForDpi(SM_CXVSCROLL, dpi()) : 0;
+        widths.total = Px(metrics::kDialogContentMargin) + std::max(checks_width + scroll_width, buttons_width) + Px(metrics::kDialogButtonRightMargin);
+        return widths;
     }
 
     const CheckListSpec spec_;

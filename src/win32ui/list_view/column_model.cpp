@@ -569,6 +569,8 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
 {
     const int index = static_cast<int>(wparam);
     const bool known = index >= 0 && static_cast<size_t>(index) < columns_.size();
+    // pass unchanged messages down the subclass chain while the column model is still busy
+    const auto forward = [&] { return DefSubclassProc(list, message, wparam, lparam); };
     switch (message)
     {
     case LVM_INSERTCOLUMNW:
@@ -644,7 +646,9 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             Column& column = columns_[static_cast<size_t>(index)];
             if (message == LVM_GETCOLUMNWIDTH)
             {
-                *result = column.shown ? Native(list, message, static_cast<WPARAM>(Position(index)), lparam) : 0;
+                const int position = Position(index);
+                *result = !column.shown ? 0 : position == index ? forward()
+                                                                : Native(list, message, static_cast<WPARAM>(position), lparam);
                 return true;
             }
             const int width = static_cast<int>(static_cast<short>(LOWORD(lparam)));
@@ -807,7 +811,7 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             }
             const int subitem = item->iSubItem;
             item->iSubItem = Position(subitem);
-            *result = Native(list, message, wparam, lparam);
+            *result = item->iSubItem == subitem ? forward() : Native(list, message, wparam, lparam);
             item->iSubItem = subitem;
             if (*result && edit && !column.texts.empty())
             {
@@ -822,14 +826,15 @@ bool ColumnModel::Translate(HWND list, UINT message, WPARAM wparam, LPARAM lpara
             {
                 return false;
             }
-            const int position = Position(rect->top);
+            const int subitem = rect->top;
+            const int position = Position(subitem);
             if (position < 0)
             {
                 *result = FALSE;
                 return true;
             }
             rect->top = position;
-            *result = Native(list, message, wparam, lparam);
+            *result = position == subitem ? forward() : Native(list, message, wparam, lparam);
             return true;
         }
     case LVM_SUBITEMHITTEST:
