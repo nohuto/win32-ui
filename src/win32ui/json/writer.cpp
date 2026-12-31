@@ -87,7 +87,7 @@ void JsonWriter::Number(std::wstring_view key, double value, int digits)
 {
     const std::wstring text = FormatFixed(value, std::min(digits, 16));
     Prefix(key);
-    out_ += text.empty() ? L"null" : text;
+    out_ += text.empty() ? L"null" : std::wstring_view(text);
 }
 
 void JsonWriter::Bool(std::wstring_view key, bool value)

@@ -22,7 +22,6 @@
 #include <wrl/implements.h>
 
 #include <algorithm>
-#include <array>
 #include <cwchar>
 #include <memory>
 #include <string>
@@ -52,7 +51,10 @@ struct TabState
     int close_hot = -1;
     int close_down = -1;
     bool tracking = false;
-    std::array<int, 5> fit_inputs = {};
+    bool fitting = false;
+    int fit_width = 0;
+    int fit_max_height = 0;
+    int fit_style = 0;
     int fit_height = 0;
     int row_height = 0;
     UniqueImageList close_room;
@@ -157,13 +159,11 @@ void ReserveCloseRoom(HWND strip, TabState* state, UINT dpi)
     }
 }
 
-RECT LabelRect(HWND strip, const TabState* state, int index, const RECT& item)
+RECT LabelRect(const RECT& item, const RECT* close, UINT dpi)
 {
-    const UINT dpi = WindowDpi(strip);
-    RECT close = {};
     RECT text = item;
     text.left += Scale(kPadXDip, dpi);
-    text.right = CloseRect(strip, state, index, &close) ? std::max(text.left, close.left - Scale(kCloseGapDip, dpi)) : item.right - Scale(kPadXDip, dpi);
+    text.right = close ? std::max(text.left, close->left - Scale(kCloseGapDip, dpi)) : item.right - Scale(kPadXDip, dpi);
     return text;
 }
 
@@ -176,7 +176,9 @@ std::wstring ClippedLabel(HWND strip, const TabState* state, int index)
     {
         return {};
     }
-    const RECT text = LabelRect(strip, state, index, item);
+    RECT close = {};
+    const bool has_close = CloseRect(strip, state, index, &close);
+    const RECT text = LabelRect(item, has_close ? &close : nullptr, WindowDpi(strip));
     std::wstring label;
     label.assign(TabText(strip, index, &label));
     SIZE size = {};
@@ -639,7 +641,7 @@ void DrawItem(HDC hdc, HWND strip, const TabState* state, const ThemeColors& col
     const UINT dpi = WindowDpi(strip);
     RECT close = {};
     const bool has_close = CloseRect(strip, state, index, &close);
-    RECT text = LabelRect(strip, state, index, item);
+    RECT text = LabelRect(item, has_close ? &close : nullptr, dpi);
     SetTextColor(hdc, label);
     SetBkMode(hdc, TRANSPARENT);
     const std::wstring_view content = TabText(strip, index, label_buffer);
@@ -704,7 +706,7 @@ void SetMultiline(HWND strip, bool multiline)
     }
 }
 
-int RowsHeight(HWND strip, int width, int row_height)
+int RowsHeight(HWND strip, int width, int row_height, int max_height)
 {
     RECT window = {};
     GetWindowRect(strip, &window);
@@ -721,6 +723,10 @@ int RowsHeight(HWND strip, int width, int row_height)
         if (TabCtrl_GetItemRect(strip, index, &item))
         {
             last_bottom = std::max<int>(last_bottom, item.bottom);
+            if (last_bottom >= max_height)
+            {
+                break;
+            }
         }
     }
     return std::max(row_height, last_bottom + 1);
@@ -887,10 +893,24 @@ LRESULT CALLBACK TabProc(HWND strip, UINT message, WPARAM wparam, LPARAM lparam,
     case TCM_DELETEALLITEMS:
         ++state->tab_changes;
         ForgetTabs(strip, state);
+        [[fallthrough]];
+    case WM_SETFONT:
+    case WM_THEMECHANGED:
+    case TCM_SETITEMA:
+    case TCM_SETITEMW:
+    case TCM_SETITEMSIZE:
+    case TCM_SETMINTABWIDTH:
+    case TCM_SETPADDING:
+    case TCM_SETIMAGELIST:
+    case TCM_REMOVEIMAGE:
+        // the same total width can wrap differently after a rename
         state->row_height = 0;
         break;
-    case WM_SETFONT:
-        state->row_height = 0;
+    case WM_SIZE:
+        if (!state->fitting)
+        {
+            state->row_height = 0;
+        }
         break;
     case WM_PARENTNOTIFY:
         // scroll arrows of a single row are created on demand
@@ -959,8 +979,6 @@ void RefreshTabStrip(HWND strip)
     state->installing = true;
     for (int pass = 0; pass == 0 || (pass == 1 && std::exchange(state->rerun, false)); ++pass)
     {
-        // renames and font changes can change rows without changing these inputs
-        state->fit_inputs = {};
         state->row_height = 0;
         state->hot = -1;
         state->close_hot = -1;
@@ -999,30 +1017,24 @@ int FitTabStrip(HWND strip, int width, int max_height)
     {
         return 0;
     }
+    if (state->fitting)
+    {
+        return state->fit_height;
+    }
+    const bool measure = !state->row_height || state->fit_style != LOWORD(GetWindowLongPtrW(strip, GWL_STYLE));
+    if (!measure && state->fit_width == width && state->fit_max_height == max_height)
+    {
+        return state->fit_height;
+    }
     const StatePin pin(state);
-    if (!state->row_height)
+    state->fitting = true;
+    if (measure)
     {
         state->row_height = TabStripRowHeight(strip);
     }
     const int row_height = state->row_height;
-    const int count = TabCtrl_GetItemCount(strip);
-    int widths = 0;
-    for (int index = 0; index < count; ++index)
-    {
-        RECT item = {};
-        if (TabCtrl_GetItemRect(strip, index, &item))
-        {
-            widths += item.right - item.left;
-        }
-    }
-    const std::array<int, 5> inputs = {width, row_height, max_height, count, widths};
-    if (inputs == state->fit_inputs)
-    {
-        return state->fit_height;
-    }
-    state->fit_inputs = inputs;
     SetMultiline(strip, true);
-    state->fit_height = RowsHeight(strip, width, row_height);
+    state->fit_height = RowsHeight(strip, width, row_height, max_height);
     if (state->fit_height > max_height)
     {
         SetMultiline(strip, false);
@@ -1034,6 +1046,10 @@ int FitTabStrip(HWND strip, int width, int max_height)
             TabCtrl_SetCurSel(strip, current);
         }
     }
+    state->fit_width = width;
+    state->fit_max_height = max_height;
+    state->fit_style = LOWORD(GetWindowLongPtrW(strip, GWL_STYLE));
+    state->fitting = false;
     return state->fit_height;
 }
 

@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <utility>
 
 namespace win32ui
 {
@@ -35,6 +36,7 @@ std::wstring Unquote(std::wstring_view line)
     {
         return text;
     }
+    text.reserve(last - first - 1);
     constexpr std::wstring_view kEscapes = L"a\ab\bf\fn\nr\rt\tv\v";
     for (size_t i = first + 1; i < last; ++i)
     {
@@ -93,7 +95,7 @@ DWORD ParseLanguageCatalog(std::wstring_view content, LanguageCatalog* catalog)
             const auto directives = Directives(id);
             if (id.find(L'\0') == std::wstring::npos && str.find(L'\0') == std::wstring::npos && (id.find(L'%') == std::wstring::npos || !directives || directives == Directives(str)))
             {
-                (*catalog)[id] = str;
+                catalog->insert_or_assign(std::move(id), std::move(str));
             }
             else
             {

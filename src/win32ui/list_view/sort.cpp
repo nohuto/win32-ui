@@ -64,6 +64,11 @@ bool ReadCellNumber(std::wstring_view text, CellNumber* number)
     {
         return false;
     }
+    // below 2^53 in magnitude, distinct integers cannot round to the same double
+    if (number->value > -0x1p53 && number->value < 0x1p53)
+    {
+        return true;
+    }
     const wchar_t* digits = terminated[0] == L'-' ? terminated + 1 : terminated;
     const bool hex = digits[0] == L'0' && (digits[1] == L'x' || digits[1] == L'X');
     wchar_t* integer_end = nullptr;
@@ -75,7 +80,6 @@ bool ReadCellNumber(std::wstring_view text, CellNumber* number)
     return true;
 }
 
-// wcstod rounds past 2^53, ties need the exact integers
 int CompareNumbers(const CellNumber& left, const CellNumber& right)
 {
     if (left.value != right.value)

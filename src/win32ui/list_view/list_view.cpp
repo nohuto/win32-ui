@@ -109,6 +109,7 @@ struct ListState
     UniqueImageList grid_images;
     std::vector<int> grid_edges;
     bool grid_rows = false;
+    bool clip_subitems = false;
     HWND tip = nullptr;
     std::wstring tip_text;
     int tip_row = -1;
@@ -1109,14 +1110,25 @@ LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
     {
         return result;
     }
-    if (ThemeDark() && !ThemeHighContrast())
+    const StatePin pin(state);
+    const DWORD stage = draw->nmcd.dwDrawStage;
+    if (stage == CDDS_PREPAINT)
     {
-        if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
+        // only v6 report views give usable subitem rectangles
+        state->clip_subitems = (GetWindowLongPtrW(list, GWL_STYLE) & WS_HSCROLL) && state->model.Direct(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS;
+        if (!(result & CDRF_SKIPDEFAULT) && (state->clip_subitems || (ThemeDark() && !ThemeHighContrast())))
         {
             result |= CDRF_NOTIFYITEMDRAW;
         }
+    }
+    else if (stage == CDDS_ITEMPREPAINT && !(result & CDRF_SKIPDEFAULT))
+    {
+        if (state->clip_subitems && result == CDRF_DODEFAULT && draw->dwItemType == LVCDI_ITEM)
+        {
+            result |= CDRF_NOTIFYSUBITEMDRAW;
+        }
         // dark style hides a selected row without focus, CDIS_SELECTED is set for every row with LVS_SHOWSELALWAYS
-        else if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT && draw->dwItemType == LVCDI_ITEM && !(result & CDRF_SKIPDEFAULT) && ListView_GetItemState(list, draw->nmcd.dwItemSpec, LVIS_SELECTED))
+        if (ThemeDark() && !ThemeHighContrast() && draw->dwItemType == LVCDI_ITEM && ListView_GetItemState(list, draw->nmcd.dwItemSpec, LVIS_SELECTED))
         {
             if (const HWND focus = GetFocus(); focus != list && !IsChild(list, focus))
             {
@@ -1124,7 +1136,10 @@ LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
             }
         }
     }
-    const StatePin pin(state);
+    else if (state->clip_subitems && stage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) && draw->iSubItem > 0 && result == CDRF_DODEFAULT && !RectVisible(draw->nmcd.hdc, &draw->nmcd.rc))
+    {
+        return CDRF_SKIPDEFAULT;
+    }
     if (state->hooks && state->hooks->row_matches && !(result & CDRF_SKIPDEFAULT))
     {
         result = DrawMatch(list, state, draw, result);
@@ -1138,7 +1153,7 @@ LRESULT DrawListExtras(HWND list, NMLVCUSTOMDRAW* draw, LRESULT result)
     {
         return result;
     }
-    switch (draw->nmcd.dwDrawStage)
+    switch (stage)
     {
     case CDDS_PREPAINT:
         ReadGridEdges(list, state);
@@ -1343,10 +1358,20 @@ LRESULT CALLBACK ListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
             {
                 break;
             }
-            // grid lines also move in rows the list doesnt repaint
-            if (g_grid_lines && header->code == HDN_ITEMCHANGEDW)
+            if (header->code == HDN_ITEMCHANGEDW)
             {
-                InvalidateRect(list, nullptr, FALSE);
+                // grid lines also move in rows the list doesnt repaint
+                if (g_grid_lines)
+                {
+                    InvalidateRect(list, nullptr, FALSE);
+                }
+                const auto* change = reinterpret_cast<const NMHEADERW*>(lparam);
+                if (change->pitem && (change->pitem->mask & HDI_WIDTH) && GetCapture() == header->hwndFrom)
+                {
+                    // control paints twice per divider movement
+                    PaintBatch batch(list, state, state->model.Subitem(change->iItem));
+                    return DefSubclassProc(list, message, wparam, lparam);
+                }
             }
             if (header->code == HDN_ITEMCLICKW && state->sort.compare)
             {
@@ -1799,6 +1824,7 @@ bool SetListColumns(HWND list, std::vector<ListColumn> columns)
         return false;
     }
     std::vector<int> default_dip;
+    default_dip.reserve(columns.size());
     for (const ListColumn& column : columns)
     {
         default_dip.push_back(column.default_width_dip);
@@ -1864,16 +1890,17 @@ bool SetListColumns(HWND list, std::vector<ListColumn> columns)
     {
         state->dpi = dpi;
         state->dpi_widths.clear();
-        state->columns = columns;
+        state->columns = std::move(columns);
         state->default_dip = std::move(default_dip);
         if (!state->columns.empty())
         {
             state->columns[0].available = true;
         }
-        state->shown_dip.assign(columns.size(), kDefaultWidthDip);
-        for (size_t index = 0; index < columns.size(); ++index)
+        state->shown_dip.clear();
+        state->shown_dip.reserve(state->columns.size());
+        for (const ListColumn& column : state->columns)
         {
-            state->shown_dip[index] = columns[index].width_dip > 0 ? columns[index].width_dip : columns[index].default_width_dip;
+            state->shown_dip.push_back(column.width_dip > 0 ? column.width_dip : column.default_width_dip);
         }
     }
     return true;

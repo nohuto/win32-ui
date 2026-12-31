@@ -516,6 +516,7 @@ std::vector<std::wstring> SuggestComboPaths(HWND combo, std::wstring_view text)
     const std::wstring_view parent = separator == std::wstring_view::npos ? std::wstring_view() : text.substr(0, separator + 1);
     std::vector<std::wstring> items;
     std::unordered_set<std::wstring> seen;
+    std::wstring path;
     const int count = static_cast<int>(SendMessageW(combo, CB_GETCOUNT, 0, 0));
     for (int index = 0; index < count; ++index)
     {
@@ -524,7 +525,7 @@ std::vector<std::wstring> SuggestComboPaths(HWND combo, std::wstring_view text)
         {
             continue;
         }
-        std::wstring path(static_cast<size_t>(length), L'\0');
+        path.assign(static_cast<size_t>(length), L'\0');
         SendMessageW(combo, CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(path.data()));
         if (!StartsWithInsensitive(path, parent))
         {

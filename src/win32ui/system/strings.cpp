@@ -11,7 +11,6 @@
 #include <charconv>
 #include <climits>
 #include <cmath>
-#include <cwchar>
 #include <cwctype>
 #include <iterator>
 #include <limits>
@@ -24,6 +23,8 @@ namespace
 using FindStringOrdinalFn = int(WINAPI*)(DWORD, LPCWSTR, int, LPCWSTR, int, BOOL);
 
 constexpr size_t kMaxPiece = INT_MAX;
+constexpr size_t kBytesPerLine = 16;
+constexpr wchar_t kHexDigits[] = L"0123456789ABCDEF";
 // decimal digits wcstoul accepts
 constexpr wchar_t kDigitZeros[] = {0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0C66, 0x0CE6, 0x0D66, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x17E0, 0x1810, 0xFF10};
 
@@ -41,6 +42,20 @@ int DigitValue(wchar_t character) noexcept
         }
     }
     return -1;
+}
+
+void AppendHex(std::wstring* output, uint64_t value, int min_digits)
+{
+    constexpr int kMaxDigits = 16;
+    wchar_t text[kMaxDigits];
+    const int width = std::clamp(min_digits, 1, kMaxDigits);
+    int start = kMaxDigits;
+    do
+    {
+        text[--start] = kHexDigits[value & 0x0F];
+        value >>= 4;
+    } while (value || kMaxDigits - start < width);
+    output->append(text + start, kMaxDigits - start);
 }
 
 std::optional<std::string> ToMultiByte(std::wstring_view text, UINT code_page, DWORD flags)
@@ -265,8 +280,8 @@ bool ParseBool(std::wstring_view text) noexcept
 
 std::wstring FormatHex(uint64_t value, int min_digits)
 {
-    wchar_t text[19];
-    swprintf_s(text, L"0x%0*llX", std::clamp(min_digits, 0, 16), static_cast<unsigned long long>(value));
+    std::wstring text = L"0x";
+    AppendHex(&text, value, min_digits);
     return text;
 }
 
@@ -287,15 +302,23 @@ namespace
 
 void AppendHexBytes(std::wstring* output, std::span<const unsigned char> data, wchar_t separator, bool uppercase)
 {
-    const wchar_t* digits = uppercase ? L"0123456789ABCDEF" : L"0123456789abcdef";
-    for (size_t index = 0; index < data.size(); ++index)
+    const wchar_t* digits = uppercase ? kHexDigits : L"0123456789abcdef";
+    size_t index = 0;
+    while (index < data.size())
     {
-        if (index != 0 && separator)
+        wchar_t text[kBytesPerLine * 3];
+        size_t used = 0;
+        const size_t end = index + std::min(kBytesPerLine, data.size() - index);
+        for (; index < end; ++index)
         {
-            output->push_back(separator);
+            if (index != 0 && separator)
+            {
+                text[used++] = separator;
+            }
+            text[used++] = digits[data[index] >> 4];
+            text[used++] = digits[data[index] & 0x0F];
         }
-        output->push_back(digits[data[index] >> 4]);
-        output->push_back(digits[data[index] & 0x0F]);
+        output->append(text, used);
     }
 }
 
@@ -305,7 +328,7 @@ std::wstring HexBytes(std::span<const unsigned char> data, wchar_t separator, bo
 {
     const size_t count = max_bytes == 0 ? data.size() : std::min(max_bytes, data.size());
     std::wstring output;
-    output.reserve(count * (separator ? 3 : 2) + 4);
+    output.reserve(count * (separator ? 3 : 2) + (count < data.size() ? 4 : 0));
     AppendHexBytes(&output, data.first(count), separator, uppercase);
     if (count < data.size())
     {
@@ -317,14 +340,14 @@ std::wstring HexBytes(std::span<const unsigned char> data, wchar_t separator, bo
 std::wstring HexByteLines(std::span<const unsigned char> data)
 {
     std::wstring output;
-    output.reserve(data.size() * 3 + data.size() / 16 * 2);
-    for (size_t start = 0; start < data.size(); start += 16)
+    output.reserve(data.size() * 3 + data.size() / kBytesPerLine * 2);
+    for (size_t start = 0; start < data.size(); start += kBytesPerLine)
     {
         if (start != 0)
         {
             output += L"\r\n";
         }
-        AppendHexBytes(&output, data.subspan(start, std::min<size_t>(16, data.size() - start)), L' ', true);
+        AppendHexBytes(&output, data.subspan(start, std::min(kBytesPerLine, data.size() - start)), L' ', true);
     }
     return output;
 }
@@ -383,8 +406,6 @@ bool ParseHexBytes(std::wstring_view text, std::vector<unsigned char>* bytes, si
 
 std::wstring HexDump(std::span<const unsigned char> data, int group_bytes, bool utf16)
 {
-    constexpr size_t kBytesPerLine = 16;
-    static constexpr wchar_t kHexDigits[] = L"0123456789ABCDEF";
     static const std::array<wchar_t, 256> ansi = [] {
         std::array<wchar_t, 256> entries = {};
         for (int index = 0; index < 256; ++index)
@@ -402,9 +423,8 @@ std::wstring HexDump(std::span<const unsigned char> data, int group_bytes, bool 
     text.reserve(data.size() * 5);
     for (size_t offset = 0; offset < data.size(); offset += kBytesPerLine)
     {
-        wchar_t offset_text[24] = {};
-        swprintf_s(offset_text, L"%0*llX", offset_width, static_cast<unsigned long long>(offset));
-        text.append(offset_text).append(L"  ");
+        AppendHex(&text, offset, offset_width);
+        text.append(L"  ");
         for (size_t start = 0; start < kBytesPerLine; start += group)
         {
             for (size_t index = group; index-- > 0;)
