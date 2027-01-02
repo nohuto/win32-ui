@@ -410,7 +410,11 @@ HMONITOR OpeningMonitor(HWND dialog, RECT* target)
     RECT rect = {};
     if (!around || !GetWindowRect(around, &rect))
     {
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &rect, 0);
+        POINT cursor = {};
+        GetCursorPos(&cursor);
+        MONITORINFO monitor = {sizeof(monitor)};
+        GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &monitor);
+        rect = monitor.rcWork;
     }
     if (target)
     {
